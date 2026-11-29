@@ -2808,7 +2808,7 @@ function docItem(d, showJob) {
     who ? h("div", { class: "muted" }, who) : null,
     h("div", { class: "btns" },
       h("button", { class: "secondary", onclick: () => openDoc(d) }, "Apri"),
-      OWNER() && d.kind !== "foto" ? h("button", { class: "secondary", onclick: () => go({ t: "docEdit", id: d.id }) }, "Modifica dati") : null,
+      d.kind !== "foto" ? h("button", { class: "secondary", onclick: () => go({ t: "docEdit", id: d.id }) }, "Modifica dati") : null,
       OWNER() && d.kind === "fattura" ? h("button", { class: "deny", onclick: async () => { if (await attempt(async () => { chk(await sb.from("documents").update({ paid: !d.paid }).eq("id", d.id)); })) render(); } }, d.paid ? "Segna da pagare" : "Segna pagata") : null,
       mine ? h("button", { class: "deny", onclick: async () => {
         if (!confirm("Eliminare questo documento?")) return;
