@@ -1145,12 +1145,29 @@ async function stockForm(sub) {
 const LIB_CATS = ["Cancelli e automazioni", "Antenne e TV", "Quadri elettrici", "Allarmi", "Centraline", "Orologi e timer", "Termostati", "Moduli e relè", "Router e rete", "Telecamere", "Sensori", "Altro"];
 const BRAND_DOM = { came: "came.com", nice: "niceforyou.com", bft: "bft-automation.com", faac: "faac.it", beninca: "beninca.com", "bénincà": "beninca.com", somfy: "somfy.it", vimar: "vimar.com", bticino: "bticino.it", legrand: "legrand.it", abb: "abb.com", siemens: "siemens.com", schneider: "se.com", gewiss: "gewiss.com", hikvision: "hikvision.com", dahua: "dahuasecurity.com", ajax: "ajax.systems", urmet: "urmet.com", comelit: "comelit.it", fermax: "fermax.com", ezviz: "ezviz.com", "tp-link": "tp-link.com", ubiquiti: "ui.com", mikrotik: "mikrotik.com", shelly: "shelly.cloud", sonoff: "sonoff.tech", fibaro: "fibaro.com", zennio: "zennio.com", fronius: "fronius.com", sma: "sma.de", huawei: "huawei.com", victron: "victronenergy.com", solaredge: "solaredge.com", goodwe: "goodwe.com", growatt: "growatt.com", ekoenergy: "ekoenergy.it", lutron: "lutron.com", dea: "deasistemi.com", "v2": "v2home.com", cardin: "cardin.it", genius: "geniusg.com", ditec: "ditecentrematic.com", "motorline": "motorline.pt", aprimatic: "aprimatic.com", "key automation": "keyautomation.it", roger: "rogertechnology.it", beta: "betaautomazioni.it", gibidi: "gibidi.com", "profelmnet": "profelmnet.it" };
 const brandDom = (b) => BRAND_DOM[normT(b).trim()] || "";
-const brandIcon = (b, sz) => { const d = brandDom(b), l = String(b || "?").trim().charAt(0).toUpperCase() || "?";
+const BRAND_MEM = {};   // marca -> dominio trovato ("" = non trovato in questa sessione)
+const brandLS = () => { try { return JSON.parse(localStorage.getItem("brandlogo") || "{}"); } catch { return {}; } };
+const probe = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im.naturalWidth >= 24); im.onerror = () => res(false); im.src = src; });
+async function findBrandDomain(b) {
+  const key = normT(b).trim(); if (!key) return "";
+  if (BRAND_DOM[key]) return BRAND_DOM[key];
+  const saved = brandLS(); if (saved[key]) return saved[key];
+  if (key in BRAND_MEM) return BRAND_MEM[key];
+  const slug = key.replace(/[^a-z0-9]/g, ""), dash = key.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const cands = [...new Set([slug + ".it", slug + ".com", slug + ".eu", slug + ".net", slug + ".org", dash + ".com", dash + ".it", slug + "group.com", slug + "-group.com", slug + "italia.it"])].filter((d) => d.length > 5);
+  for (const d of cands) { if (await probe("https://icons.duckduckgo.com/ip3/" + d + ".ico")) { BRAND_MEM[key] = d; try { saved[key] = d; localStorage.setItem("brandlogo", JSON.stringify(saved)); } catch { /* ok */ } return d; } }
+  BRAND_MEM[key] = ""; return "";
+}
+const brandIcon = (b, sz) => { const l = String(b || "?").trim().charAt(0).toUpperCase() || "?";
   const ph = h("span", { style: "display:inline-flex;align-items:center;justify-content:center;width:" + sz + "px;height:" + sz + "px;border-radius:10px;background:#E8ECF8;color:#0B1F5C;font-weight:800;font-size:" + Math.round(sz * 0.5) + "px" }, l);
-  if (!d) return ph;
-  const im = h("img", { src: "https://www.google.com/s2/favicons?domain=" + d + "&sz=128", alt: b, style: "width:" + sz + "px;height:" + sz + "px;object-fit:contain;border-radius:10px;background:#fff" });
-  im.onerror = () => { im.replaceWith(ph); };
-  return im; };
+  const box = h("span", { style: "display:inline-flex" }, ph);
+  findBrandDomain(b).then((d) => {
+    if (!d) return;
+    const im = h("img", { src: "https://www.google.com/s2/favicons?domain=" + d + "&sz=128", alt: b, style: "width:" + sz + "px;height:" + sz + "px;object-fit:contain;border-radius:10px;background:#fff" });
+    im.onerror = () => { im.onerror = () => box.replaceChildren(ph); im.src = "https://icons.duckduckgo.com/ip3/" + d + ".ico"; };
+    box.replaceChildren(im);
+  }).catch(() => {});
+  return box; };
 async function libraryView() {
   let cat = S.libCat || "all", q = S.libQ || "", favOnly = !!S.libFav, brand = S.libBrand || "";
   const list = h("div"), inp = h("input", { placeholder: "Cerca marca, modello o una parola dentro il manuale…", value: q });
