@@ -1236,7 +1236,7 @@ async function libForm(sub) {
     const d = h("details", { class: "card", ontoggle: () => { sc.open = d.open; } }, sm, view, edit, tg);
     if (sc.open || secs.length === 1) d.open = true;
     return d;
-  }) : [h("p", { class: "muted" }, "Ancora niente. Fotografa le pagine del manuale: l'IA le scrive qui divise per argomento, poi le foto non servono più.")]),
+  }) : [h("p", { class: "muted" }, "Ancora niente. Fotografa le pagine del manuale o carica il PDF: l'IA le scrive qui divise per argomento, poi le foto non servono più.")]),
     h("button", { type: "button", class: "ghost", onclick: () => { secs.push({ t: "", x: "", open: true }); drawS(); } }, "➕ Aggiungi sezione a mano"));
   const merge = (list) => { for (const x of list) { const t = String(x.title || "").trim() || "Altro", lines = (Array.isArray(x.lines) ? x.lines : []).map((l) => String(l).trim()).filter(Boolean).join("\n"); if (!lines) continue; const ex = secs.find((s2) => normT(s2.t) === normT(t)); if (ex) { ex.x = (ex.x ? ex.x + "\n" : "") + lines; ex.open = true; } else secs.push({ t, x: lines, open: true }); } };
   const pick = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" }), cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" });
@@ -1244,29 +1244,43 @@ async function libForm(sub) {
   const ph2 = h("button", { type: "button", class: "secondary", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per leggere le foto serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } cam.click(); } }, "Scatta una pagina");
   const read = async (inp) => {
     const files = [...inp.files].slice(0, 16); inp.value = ""; if (!files.length) return;
-    ph.disabled = ph2.disabled = true; let unclear = [];
+    ph.disabled = ph2.disabled = ph3.disabled = true; let unclear = [], capped = false;
+    const jpg = async (src, w, h0) => { const k = Math.min(1, 1800 / Math.max(w, h0)), c = document.createElement("canvas"); c.width = Math.round(w * k); c.height = Math.round(h0 * k); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(src, 0, 0, c.width, c.height); return { mime: "image/jpeg", b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))) }; };
     try {
-      for (let i = 0; i < files.length; i += 4) {
-        const grp = files.slice(i, i + 4); say.textContent = "Leggo le pagine " + (i + 1) + "–" + (i + grp.length) + " di " + files.length + "… qualche secondo.";
+      const items = [];   // una voce per pagina: immagine o pagina di PDF
+      for (const f of files) {
+        if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) {
+          say.textContent = "Apro il PDF…"; const L = await pdfLib(), pdf = await L.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+          for (let n = 1; n <= pdf.numPages; n++) items.push({ pdf, n });
+        } else items.push({ f });
+      }
+      if (items.length > 24) { items.length = 24; capped = true; }
+      for (let i = 0; i < items.length; i += 4) {
+        const grp = items.slice(i, i + 4); say.textContent = "Leggo le pagine " + (i + 1) + "–" + (i + grp.length) + " di " + items.length + "… qualche secondo.";
         const images = [];
-        for (const f of grp) { const bmp = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); images.push({ mime: "image/jpeg", b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))) }); }
+        for (const it of grp) {
+          if (it.pdf) { const pg = await it.pdf.getPage(it.n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 1800 / Math.max(v0.width, v0.height) }), cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height); await pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise; images.push(await jpg(cv, cv.width, cv.height)); }
+          else { const bmp = await createImageBitmap(it.f); images.push(await jpg(bmp, bmp.width, bmp.height)); }
+        }
         const x = await aiCall({ task: "manual", images, known: secs.map((s2) => s2.t).filter(Boolean).join(", ") });
         merge(Array.isArray(x.sections) ? x.sections : []); if (Array.isArray(x.unclear)) unclear.push(...x.unclear);
         if (x.title && !$("l_t").value.trim()) $("l_t").value = x.title;
         drawS();
       }
       if (unclear.length) merge([{ title: "⚠️ Da controllare", lines: unclear }]);
-      drawS(); say.textContent = "Fatto. Controlla le sezioni e correggi se serve, poi premi Salva." + (unclear.length ? " Alcuni punti non erano leggibili: li trovi in «Da controllare»." : "");
+      drawS(); say.textContent = "Fatto. Controlla le sezioni e correggi se serve, poi premi Salva." + (capped ? " Ho letto le prime 24 pagine." : "") + (unclear.length ? " Alcuni punti non erano leggibili: li trovi in «Da controllare»." : "");
     } catch (e) { drawS(); say.textContent = "Non riesco: " + (e.message || e) + (secs.length ? " (quello già letto è qui sotto: premi Salva per non perderlo)" : ""); }
-    ph.disabled = ph2.disabled = false;
+    ph.disabled = ph2.disabled = ph3.disabled = false;
   };
-  pick.onchange = () => read(pick); cam.onchange = () => read(cam);
+  const pdfIn = h("input", { type: "file", accept: "application/pdf", multiple: true, style: "display:none" });
+  const ph3 = h("button", { type: "button", class: "secondary", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per leggere il PDF serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } pdfIn.click(); } }, "📄 Scrivi le istruzioni da un PDF");
+  pick.onchange = () => read(pick); cam.onchange = () => read(cam); pdfIn.onchange = () => read(pdfIn);
   drawS();
   return [h("h1", {}, sub.id ? "Scheda" : "Nuova scheda"),
     h("label", { for: "l_c" }, "Categoria"), selC, newC,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "l_b" }, "Marca"), h("input", { id: "l_b", value: r.brand || "" })), h("div", {}, h("label", { for: "l_m" }, "Modello"), h("input", { id: "l_m", value: r.model || "" }))),
     h("label", { for: "l_t" }, "Titolo"), h("input", { id: "l_t", value: r.title || "", placeholder: "Es. Centralina cancello Came" }),
-    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), pick, cam, say, box,
+    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box,
     r.file_path ? h("div", {}, h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri il file caricato in precedenza")) : null,
     h("label", { for: "l_n" }, "Note tue (trucchi, errori comuni…)"), h("textarea", { id: "l_n", rows: "4" }, P.head),
     h("label", { for: "l_u" }, "Link (video o pagina del produttore)"), h("input", { id: "l_u", type: "url", value: r.url || "", placeholder: "https://…" }),
