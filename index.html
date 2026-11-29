@@ -2826,7 +2826,7 @@ async function docsView() {
   if (S.docYear !== "all" && !years.includes(S.docYear)) S.docYear = "all";
   const isPdfD = (d) => /pdf$/i.test(d.file_path || d.file_name || "") || /pdf/i.test(d.mime || "");
   if (S.docKind === "pdf") S.docKind = "all";
-  const needFix = (d) => d.kind !== "foto" && (!d.job_id || (d.kind === "bolla" && d.amount == null));
+  const needFix = (d) => d.kind !== "foto" && !d.job_id;
   const dayOf = (d) => String(d.doc_date || d.created_at || "").slice(0, 10);
   const list = all.filter((d) => (S.docKind === "all" || d.kind === S.docKind) && (S.docYear === "all" || docYear(d) === S.docYear)
     && (!S.docFix || needFix(d)) && (!S.docFrom || dayOf(d) >= S.docFrom) && (!S.docTo || dayOf(d) <= S.docTo));
