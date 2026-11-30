@@ -1588,10 +1588,47 @@ function sketchSvg(dg) {
   for (const n of nodes) { const p = pos[n.id]; const ls = wrap(n.label); g += `<rect x="${p.x}" y="${p.y}" width="${W}" height="${H}" rx="10" fill="#fff" stroke="#0B1F5C" stroke-width="2"/><text x="${p.x + 10}" y="${p.y + 34}" font-size="22">${SK_ICON[n.type]}</text>` + ls.map((t, i) => `<text x="${p.x + 40}" y="${p.y + (ls.length > 1 ? 24 + i * 16 : 32)}" font-size="13" font-weight="600" fill="#14202B">${esc(t)}</text>`).join(""); }
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vw} ${vh}" width="${vw}" height="${vh}" font-family="Roboto,Arial,sans-serif"><defs><marker id="ar" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#33424F"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>${g}</svg>`, w: vw, h: vh };
 }
+const GL_DEF = { MT: "Magnetotermico", MTD: "Magnetotermico differenziale", DIFF: "Differenziale", SPD: "Scaricatore di sovratensione", SEZ: "Sezionatore", FUS: "Fusibile", CONT: "Contattore", TIMER: "Orologio / timer", TVCC: "Videosorveglianza", AUX: "Servizi ausiliari", WC: "Servizi igienici", FV: "Fotovoltaico", QE: "Quadro elettrico", PDC: "Pompa di calore" };
+const UF_DEV = ["MT", "MTD", "DIFF", "SEZ", "FUS", "CONT"];
+function unifSvg(u, gl) {
+  const GL = gl || GL_DEF, esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const fs = (Array.isArray(u.feeders) ? u.feeders : []).filter((f) => f && f.name != null).slice(0, 16), n = fs.length, SP = 78, X0 = 236, W = Math.max(520, X0 + n * SP + 30);
+  const dv = (d) => (UF_DEV.includes(String(d).toUpperCase()) ? String(d).toUpperCase() : "MT"), sers = (f) => (Array.isArray(f.series) ? f.series.map((x) => String(x).toUpperCase()).filter((x) => ["TIMER", "CONT", "DIFF"].includes(x)) : []);
+  const ns = Math.max(0, ...fs.map((f) => sers(f).length)), BUS = 150, YS = BUS + 62, YL = YS + ns * 48 + 16, H = YL + 96;
+  let g = "";
+  const L = (x1, y1, x2, y2, w) => { g += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#14202B" stroke-width="${w || 2}" stroke-linecap="round"/>`; };
+  const T = (x, y, t, sz, col, an, b) => { g += `<text x="${x}" y="${y}" font-size="${sz || 12}" fill="${col || "#14202B"}" text-anchor="${an || "start"}"${b ? ' font-weight="700"' : ""}>${esc(t)}</text>`; };
+  const wrap = (t, m) => { const w = String(t).split(/\s+/), a = [""]; for (const x of w) { if ((a[a.length - 1] + " " + x).trim().length > m && a[a.length - 1]) a.push(x); else a[a.length - 1] = (a[a.length - 1] + " " + x).trim(); } return a.slice(0, 2); };
+  const brk = (x, y, d) => { /* interruttore unifilare: da y a y+62 */
+    L(x, y, x, y + 14);
+    if (d === "FUS") { g += `<rect x="${x - 5}" y="${y + 14}" width="10" height="28" fill="#fff" stroke="#14202B" stroke-width="2"/>`; L(x, y + 42, x, y + 62); return; }
+    L(x, y + 14, x - 11, y + 40); L(x, y + 40, x, y + 62);
+    if (d !== "SEZ") { L(x - 5, y + 8, x + 5, y + 18, 1.6); L(x - 5, y + 18, x + 5, y + 8, 1.6); }
+    if (d === "MTD" || d === "DIFF") g += `<circle cx="${x}" cy="${y + 52}" r="7" fill="#fff" stroke="#14202B" stroke-width="2"/>`;
+    if (d === "CONT") g += `<rect x="${x + 6}" y="${y + 20}" width="12" height="12" fill="#fff" stroke="#14202B" stroke-width="1.6"/>`;
+  };
+  T(14, 18, u.line || "Alimentazione", 13, "#14202B", "start", 1);
+  const m = u.main && u.main.dev ? u.main : null;
+  L(60, 26, 60, 40);
+  if (m) { const d = dv(m.dev); brk(60, 40, d); L(60, 102, 60, BUS); T(80, 62, GL[d] || d, 12, "#14202B", "start", 1); if (m.rating || m.label) T(80, 78, [m.rating, m.label].filter(Boolean).join(" · "), 11, "#4E5A66"); }
+  else L(60, 26, 60, BUS);
+  L(40, BUS, W - 20, BUS, 4);
+  if (u.spd) { L(112, BUS, 112, BUS + 40); g += `<rect x="101" y="${BUS + 40}" width="22" height="30" rx="3" fill="#fff" stroke="#14202B" stroke-width="2"/>`; L(112, BUS + 70, 112, BUS + 94); L(100, BUS + 94, 124, BUS + 94); L(104, BUS + 100, 120, BUS + 100); L(108, BUS + 106, 116, BUS + 106); T(130, BUS + 52, "Scaricatore", 12, "#14202B", "start", 1); T(130, BUS + 66, u.spd.label || "SPD", 11, "#4E5A66"); T(130, BUS + 104, "Terra", 11, "#4E5A66"); }
+  fs.forEach((f, i) => {
+    const x = X0 + i * SP, d = dv(f.dev), se = sers(f);
+    brk(x, BUS, d); T(x + 10, BUS + 20, f.rating || "", 12, "#14202B", "start", 1); T(x + 10, BUS + 34, d, 11, "#4E5A66");
+    L(x, BUS + 62, x, YL);
+    se.forEach((s, k) => { const y = YS + k * 48; if (s === "DIFF") { g += `<circle cx="${x}" cy="${y + 22}" r="9" fill="#fff" stroke="#14202B" stroke-width="2"/>`; T(x + 14, y + 26, "Diff.", 11, "#4E5A66"); } else if (s === "CONT") { g += `<rect x="${x - 12}" y="${y + 8}" width="24" height="28" rx="2" fill="#fff" stroke="#14202B" stroke-width="2"/>`; T(x + 16, y + 26, "Contattore", 11, "#4E5A66"); } else { g += `<rect x="${x - 12}" y="${y + 6}" width="24" height="34" rx="3" fill="#EEF2F6" stroke="#14202B" stroke-width="2"/>`; T(x + 16, y + 20, "Timer", 11, "#4E5A66"); T(x + 16, y + 33, "orologio", 11, "#4E5A66"); } });
+    const nm = String(f.name || ""), ls = wrap(nm, 9); g += `<rect x="${x - 34}" y="${YL}" width="68" height="40" rx="8" fill="#EEF2F6" stroke="#0B1F5C" stroke-width="1.6"/>` + ls.map((t, k) => `<text x="${x}" y="${YL + (ls.length > 1 ? 17 + k * 14 : 24)}" font-size="12" font-weight="700" text-anchor="middle" fill="#14202B">${esc(t)}</text>`).join("");
+    const mean = GL[nm.toUpperCase()]; if (mean && mean.toLowerCase() !== nm.toLowerCase()) wrap(mean, 12).forEach((t, k) => T(x, YL + 56 + k * 13, t, 11, "#4E5A66", "middle"));
+  });
+  return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Roboto,Arial,sans-serif"><rect width="100%" height="100%" fill="#fff"/>${g}</svg>`, w: W, h: H };
+}
 async function sketchView() {
   if (!co().ai_enabled) return [h("h1", {}, "📐 Appunti e schemi"), h("div", { class: "note" }, "Serve l'assistente IA: il titolare lo accende dalle impostazioni.")];
   const jobs = chk(await sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(400));
-  let imgs = [], res = null, items = [];
+  let imgs = [], res = null, items = []; const gl = { ...GL_DEF };
+  try { ((await sb.from("sigle").select("sigla,meaning")).data || []).forEach((x) => { gl[String(x.sigla).toUpperCase()] = x.meaning; }); } catch { /* elenco sigle non disponibile */ }
   const ta = h("textarea", { rows: "3", placeholder: "Facoltativo: scrivi qui cosa correggere o aggiungere (es. «la wallbox è sul quadro AC»)." });
   const say = h("p", { class: "muted", style: "margin:8px 0 0" });
   const thumbs = h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" });
@@ -1601,16 +1638,20 @@ async function sketchView() {
   const gal = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
   const out = h("div");
   const jp = jobPick("sk_job", jobs, "", null, null), msg = h("p", { class: "muted", style: "margin:8px 0 0" });
-  let svgInfo = null;
+  let svgInfo = null, unif = null;
   async function svgBlob() { const im = new Image(); const url = URL.createObjectURL(new Blob([svgInfo.svg], { type: "image/svg+xml" })); await new Promise((ok, ko) => { im.onload = ok; im.onerror = ko; im.src = url; }); const c = document.createElement("canvas"); c.width = svgInfo.w * 2; c.height = svgInfo.h * 2; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(url); return new Promise((ok) => c.toBlob(ok, "image/png")); }
   const draw = () => {
     if (!res) { out.replaceChildren(); return; }
     const kids = [];
     if (res.title) kids.push(h("h2", {}, res.title));
-    if (svgInfo) kids.push(h("h2", {}, "Schema"), h("div", { class: "card", style: "padding:8px;overflow:auto" }, (() => { const d = h("div"); d.innerHTML = svgInfo.svg.replace(/width="\d+" height="\d+"/, 'style="width:100%;height:auto;min-width:' + Math.min(svgInfo.w, 340) + 'px"'); return d; })()),
-      h("div", { class: "muted", style: "font-size:13px;margin:6px 0" }, "Non è giusto? Scrivi la correzione in alto e premi «Rifai»."));
+    if (svgInfo) kids.push(h("h2", {}, "Schema"), h("div", { class: "card", style: "padding:8px;overflow:auto" }, (() => { const d = h("div"); d.innerHTML = svgInfo.svg.replace(/width="\d+" height="\d+"/, unif ? 'style="width:' + svgInfo.w + 'px;max-width:none;height:auto"' : 'style="width:100%;height:auto;min-width:' + Math.min(svgInfo.w, 340) + 'px"'); return d; })()),
+      h("div", { class: "muted", style: "font-size:13px;margin:6px 0" }, (unif ? "Scorri di lato per vedere tutto lo schema. " : "") + "Non è giusto? Scrivi la correzione in alto e premi «Rifai»."));
     if (items.length) kids.push(h("h2", {}, "Materiale (" + items.length + ")"), ...items.map((it, i) => h("div", { class: "card", style: "padding:10px 12px" }, h("input", { value: it.desc, oninput: (e) => { it.desc = e.target.value; } }),
       h("div", { style: "display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:8px" }, h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Quantità", value: it.qty == null ? "" : it.qty, oninput: (e) => { it.qty = e.target.value === "" ? null : Number(e.target.value); } }), h("input", { placeholder: "Unità", value: it.unit || "", oninput: (e) => { it.unit = e.target.value; } }), h("button", { class: "ghost", "aria-label": "Elimina", onclick: () => { items.splice(i, 1); draw(); } }, "✕")))));
+    const terms = unif && Array.isArray(unif.terms) ? unif.terms.filter((t) => t && t.sigla && !gl[String(t.sigla).toUpperCase()]) : [];
+    if (terms.length) { const ins = terms.map((t) => h("input", { placeholder: "Cosa vuol dire?", value: t.meaning || "" }));
+      kids.push(h("h2", {}, "📚 Sigle nuove"), h("div", { class: "card" }, h("p", { class: "muted", style: "margin:0 0 8px" }, "Non conosco queste sigle. Scrivi cosa sono: le imparo e la prossima volta le riconosco da sola."), ...terms.map((t, i) => h("div", { style: "margin-top:8px" }, h("strong", {}, String(t.sigla)), ins[i])),
+        h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: async (e) => { const rows = terms.map((t, i) => ({ company_id: S.p.company_id, sigla: String(t.sigla).trim().toUpperCase().slice(0, 20), meaning: ins[i].value.trim().slice(0, 80) })).filter((x) => x.sigla && x.meaning); if (!rows.length) { msg.textContent = "Scrivi almeno un significato."; return; } e.target.disabled = true; try { chk(await sb.from("sigle").upsert(rows, { onConflict: "company_id,sigla" })); rows.forEach((x) => { gl[x.sigla] = x.meaning; }); svgInfo = unifSvg(unif, gl); msg.textContent = "✅ Imparate " + rows.length + " sigle."; draw(); } catch (er) { msg.textContent = "Non salvate: " + (er.message || er); } e.target.disabled = false; } }, "💾 Insegna le sigle"))); }
     if ((res.notes || []).length) kids.push(h("h2", {}, "Note"), h("div", { class: "card" }, h("ul", { style: "margin:0 0 0 18px;padding:0" }, res.notes.map((n) => h("li", {}, String(n))))));
     if ((res.unclear || []).length) kids.push(h("div", { class: "note" }, h("strong", {}, "Da controllare: "), res.unclear.map(String).join(" · ")));
     if (items.length || svgInfo) kids.push(h("div", { class: "card" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp,
@@ -1625,9 +1666,10 @@ async function sketchView() {
     run.disabled = true; say.textContent = "Leggo l'appunto… può servire mezzo minuto."; run.textContent = "✨ Leggi e riordina";
     try {
       const images = []; for (const im of imgs) images.push({ mime: "image/jpeg", b64: await toB64(im.blob) });
-      const r = await aiCall({ task: "sketch", text: ta.value.trim(), images });
+      const r = await aiCall({ task: "sketch", text: ta.value.trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
       res = r; items = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" }));
-      svgInfo = r.diagram && Array.isArray(r.diagram.nodes) && r.diagram.nodes.length ? sketchSvg(r.diagram) : null;
+      unif = r.unifilare && Array.isArray(r.unifilare.feeders) && r.unifilare.feeders.length ? r.unifilare : null;
+      svgInfo = unif ? unifSvg(unif, gl) : r.diagram && Array.isArray(r.diagram.nodes) && r.diagram.nodes.length ? sketchSvg(r.diagram) : null;
       say.textContent = "Fatto. Controlla qui sotto."; run.textContent = "🔁 Rifai con la correzione"; draw();
     } catch (e) { say.textContent = "Non riesco: " + (/non valida/i.test(String(e.message)) ? "la funzione IA su Supabase non è ancora aggiornata." : (e.message || e)); }
     run.disabled = false;
