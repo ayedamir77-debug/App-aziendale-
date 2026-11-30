@@ -758,6 +758,7 @@ function micButton(ta, onText) {
   btn.onclick = () => { if (on) stop(); else start(); };
   return { btn, st, stop };
 }
+function toast(msg) { const t = h("div", { role: "status", style: "position:fixed;left:12px;right:12px;bottom:84px;z-index:99;background:#14683A;color:#fff;padding:14px 16px;border-radius:12px;font-weight:700;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 async function reportForm(sub) {
   const id = sub.id, rep = id ? chk(await sb.from("reports").select("*").eq("id", id).single()) : null;
   const draft = !rep ? (() => { try { return JSON.parse(lk("rep_draft") || "null"); } catch { return null; } })() : null;
@@ -931,6 +932,8 @@ async function reportForm(sub) {
         const summary = $("r_sum").value.trim(), cm = mats.filter((m) => (m.desc || "").trim()).map((m) => ({ desc: m.desc.trim(), qty: numOrNull(m.qty), unit: (m.unit || "").trim() || null, src: m.src || "nostro", stocked: m.stocked || undefined, bolla_id: m.src === "comprato" ? (m.bolla_id || undefined) : undefined, bolla_title: m.src === "comprato" ? (m.bolla_title || undefined) : undefined }));
         if (!summary && !cm.length) throw new Error("Scrivi cosa hai fatto o il materiale usato");
         let jobId = $("r_job").value || null;
+        if (!jobId && !confirm("Non hai scelto il lavoro o il cliente. Salvo lo stesso?")) throw new Error("Scegli il lavoro o il cliente");
+        if (minutes == null && !confirm("Non hai messo le ore. Salvo lo stesso, senza ore?")) throw new Error("Metti le ore (orario di inizio e fine)");
         if (jobId && jobId.startsWith("client:")) {
           const cid = jobId.slice(7);
           const ex = chk(await sb.from("jobs").select("id,status").eq("client_id", cid).eq("title", "Interventi vari").limit(5));
@@ -963,7 +966,7 @@ async function reportForm(sub) {
           }
         }
       });
-      if (ok) back(); else e.target.disabled = false;
+      if (ok) { toast("✅ Rapportino salvato" + (minutes != null ? " · " + dur(minutes * 60000) : "")); back(); } else e.target.disabled = false;
     } }, "Salva rapportino")
   ];
 }
