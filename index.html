@@ -479,9 +479,7 @@ function menuGroups() {
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
-  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => t === "Altro"
-    ? h("details", { class: "card", style: "margin-top:16px;padding:6px 14px" }, h("summary", { style: "font-weight:700;padding:10px 0;font-size:17px" }, "➕ Altro (" + it.map((x) => x.l).slice(0, 3).join(", ") + "…)"), h("div", { class: "grid", style: "margin-bottom:10px" }, it.map(sq)))
-    : [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
+  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
 }
 
 /* ---------- andamento (resoconto che si aggiorna da solo) ---------- */
@@ -2346,8 +2344,8 @@ function quickSheet() {
   document.body.append(ov);
 }
 function navbar() {
-  const items = [["home", "🏠", "Home"], ["jobs", "🔧", "Lavori"], ["+", "", ""], ["docs", "🗂️", "Documenti"], ["more", "☰", "Menu"]];
-  const cur = ["home", "jobs", "docs"].includes(S.tab) ? S.tab : "more";
+  const items = [["home", "🏠", "Home"], ["jobs", "🔧", "Lavori"], ["+", "", ""], ["cal", "📅", "Agenda"], ["more", "☰", "Menu"]];
+  const cur = ["home", "jobs", "cal"].includes(S.tab) ? S.tab : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
