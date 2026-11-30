@@ -655,7 +655,7 @@ async function repList(jobIds, empty, opt) {
     jobIds.length > 1 && r.jobs && r.jobs.title ? h("div", { class: "when" }, r.jobs.title) : null,
     r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
     r.summary ? h("div", { style: "white-space:pre-wrap;margin-top:6px" }, r.summary) : null,
-    h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); go({ t: "reports" }); } }, "Apri nei rapportini (commenti e materiale)")));
+    h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); S.repDay = r.day; S.repQ = ""; S.repCat = "all"; S.repCli = ""; S.repWho = ""; S.repFocus = r.id; go({ t: "reports" }); } }, "Apri nei rapportini (commenti e materiale)")));
 }
 /* scelta da elenco lungo: pagina interna con ricerca */
 function listPickOv(title, opts, cur, onPick) {
@@ -695,8 +695,9 @@ async function reportsView() {
     const cmp = compareMats(mats, jobMats);
     const allRep = allReps.filter((x) => x.job_id === r.job_id).flatMap((x) => (Array.isArray(x.materials) ? x.materials : []).filter((m) => m.src !== "recuperato"));
     const unsigned = r.job_id ? jobMats.filter((b) => !compareMats(allRep, [b])[0] || !compareMats(allRep, [b])[0].hit) : [];
-    const mine = r.user_id === S.p.id;
-    return h("div", { class: "card" },
+    const mine = r.user_id === S.p.id, foc = S.repFocus === r.id;
+    if (foc) setTimeout(() => { const e = document.getElementById("rp_" + r.id); if (e) e.scrollIntoView({ block: "center" }); S.repFocus = null; }, 500);
+    return h("div", { class: "card", id: "rp_" + r.id, style: foc ? "outline:3px solid #FFB800" : "" },
       h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? dur(r.minutes * 60000) : "")),
       r.jobs && r.jobs.title ? h("a", { class: "when", href: "#", onclick: (e) => { e.preventDefault(); go({ t: "job", id: r.job_id }); } }, (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " · " : "") + r.jobs.title) : null,
       r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ") + (r.minutes != null ? " · stesse ore per tutti" : "")) : null,
