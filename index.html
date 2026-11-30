@@ -471,7 +471,7 @@ function menuGroups() {
   return [
     ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("🚨", "Urgenti", "urgent"), G("🛒", "Materiale che manca", "manca")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
-    ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
+    ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📤", "Esporta", "export"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
     ["Squadra", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
     ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📣", "Bacheca", "posts"), G("🚐", "Mezzi", "vehicles"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
@@ -666,6 +666,126 @@ function listPickOv(title, opts, cur, onPick) {
   ov.append(h("div", { class: "row" }, h("h1", { style: "margin:0" }, title), h("button", { type: "button", class: "ghost", onclick: close }, "Chiudi")), q, list);
   document.body.append(ov);
 }
+/* ---------- Esporta: rapportini, ore, foto, documenti in PDF / Word / Excel / ZIP ---------- */
+function buildDocx(blocks, head) {
+  const enc = new TextEncoder(), esc = (t) => String(t == null ? "" : t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const run = (t, o) => { o = o || {}; return "<w:r><w:rPr><w:rFonts w:ascii=\"Arial\" w:hAnsi=\"Arial\"/>" + (o.b ? "<w:b/>" : "") + (o.c ? '<w:color w:val="' + o.c + '"/>' : "") + '<w:sz w:val="' + (o.sz || 22) + '"/></w:rPr><w:t xml:space="preserve">' + esc(t) + "</w:t></w:r>"; };
+  const par = (t, o) => { o = o || {}; return '<w:p><w:pPr><w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 80 : o.after) + '"/></w:pPr>' + run(t, o) + "</w:p>"; };
+  let body = "";
+  for (const x of head || []) body += par(x.t, x);
+  for (const b of blocks) {
+    if (b.title) body += par(b.title, { b: 1, sz: 40, after: 160, before: 120 });
+    else if (b.kv) for (const [k, v] of b.kv) body += '<w:p><w:pPr><w:spacing w:after="40"/></w:pPr>' + run(k + ": ", { b: 1 }) + run(v) + "</w:p>";
+    else if (b.h) body += par(b.h, { b: 1, sz: 28, before: 280, after: 100 });
+    else if (b.li) for (const l of b.li.split("\n")) { const t = l.trim(); if (t) body += par(t, { b: /:$/.test(t) && !/^•/.test(t) }); }
+    else if (b.t) body += par(b.t);
+  }
+  const X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+  const files = [
+    { name: "[Content_Types].xml", x: X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>' },
+    { name: "_rels/.rels", x: X + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>' },
+    { name: "word/document.xml", x: X + '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>' }
+  ];
+  return new Blob([buildZip(files.map((f) => ({ name: f.name, bytes: enc.encode(f.x) })))], { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
+}
+async function exportView() {
+  await loadTeam();
+  const own = OWNER(), today = isoDay(new Date());
+  const E = S.ex = S.ex || { what: "rep", per: "day", d1: today, d2: today, cli: "", who: "", fmt: "pdf" };
+  if (!own) { E.who = S.p.id; if (E.what === "doc") E.what = "rep"; }
+  const [clients, jobs] = await Promise.all([sb.from("clients").select("name").order("name").then(chk), sb.from("jobs").select("id,title,clients(name)").neq("status", "void").order("created_at", { ascending: false }).limit(400).then(chk)]);
+  const people = [S.p, ...S.team.filter((t) => t.status === "active")];
+  const pname = (id) => (id === S.p.id ? S.p.full_name : nameOf(id)) || "—";
+  const FM = { rep: ["pdf", "docx", "xlsx"], ore: ["pdf", "docx", "xlsx"], foto: ["zip", "xlsx", "pdf"], doc: ["zip", "xlsx", "pdf"], job: [] }, FN = { pdf: "PDF", docx: "Word", xlsx: "Excel", zip: "ZIP (i file)" };
+  if (!(FM[E.what] || []).includes(E.fmt)) E.fmt = (FM[E.what] || [])[0] || "pdf";
+  const range = () => { const a = new Date(E.d1 + "T12:00"); let f = new Date(a), t = new Date(a);
+    if (E.per === "week") { f.setDate(a.getDate() - ((a.getDay() + 6) % 7)); t = new Date(f); t.setDate(f.getDate() + 6); }
+    else if (E.per === "month") { f = new Date(a.getFullYear(), a.getMonth(), 1, 12); t = new Date(a.getFullYear(), a.getMonth() + 1, 0, 12); }
+    else if (E.per === "range") { t = new Date((E.d2 < E.d1 ? E.d1 : E.d2) + "T12:00"); }
+    return [isoDay(f), isoDay(t)]; };
+  const itD = (d) => new Date(d + "T12:00").toLocaleDateString("it-IT");
+  const perLabel = () => { const [f, t] = range(); return f === t ? itD(f) : itD(f) + " – " + itD(t); };
+  const inCli = (j) => !E.cli || !!(j && j.clients && j.clients.name === E.cli);
+  const load = async () => {
+    const [f, t] = range(), out = { f, t };
+    if (E.what === "rep" || E.what === "ore") {
+      out.reps = chk(await sb.from("reports").select("*, jobs(title, status, clients(name))").gte("day", f).lte("day", t).order("day").order("created_at").limit(3000))
+        .filter((r) => !(r.jobs && r.jobs.status === "void") && inCli(r.jobs) && (!E.who || r.user_id === E.who || (E.what === "rep" && (r.with_ids || []).includes(E.who))));
+    } else if (E.what === "foto" || E.what === "doc") {
+      out.docs = chk(await sb.from("documents").select("*, jobs(title, clients(name))").order("created_at", { ascending: false }).limit(3000))
+        .filter((d) => { const day = String(d.doc_date || d.created_at || "").slice(0, 10); return day >= f && day <= t && inCli(d.jobs) && (E.what === "foto" ? d.kind === "foto" : d.kind !== "foto"); });
+    }
+    return out;
+  };
+  const head = () => [["Periodo", perLabel()], ["Cliente", E.cli || "Tutti"], ["Persona", E.who ? pname(E.who) : "Tutte"]];
+  const jl = (r) => (r.jobs ? (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " — " : "") + String(r.jobs.title || "").replace(/^🚨\s*/, "") : "Senza lavoro");
+  const matTxt = (r) => (Array.isArray(r.materials) ? r.materials : []).filter((m) => m && m.desc).map((m) => m.desc + ([m.qty != null ? Number(m.qty) : "", m.unit || ""].join(" ").trim() ? " (" + [m.qty != null ? Number(m.qty) : "", m.unit || ""].join(" ").trim() + ")" : "")).join(", ");
+  const byDay = (l) => { const m = new Map(); for (const r of l) { if (!m.has(r.day)) m.set(r.day, []); m.get(r.day).push(r); } return [...m.entries()]; };
+  const blocksRep = (o) => {
+    const mins = o.reps.reduce((a, r) => a + (r.minutes || 0), 0), b = [{ title: "Rapportini" }, { kv: [...head(), ["Rapportini", String(o.reps.length)], ["Ore totali", dur(mins * 60000)]] }];
+    for (const [day, l] of byDay(o.reps)) { b.push({ h: dayLabel(day) }); b.push({ li: l.map((r) => jl(r) + " — " + pname(r.user_id) + (r.minutes ? " — " + dur(r.minutes * 60000) : "") + ":\n" + String(r.summary || "").split("\n").map((x) => x.trim()).filter(Boolean).map((x) => (/^•/.test(x) ? x : "• " + x)).join("\n") + (matTxt(r) ? "\n• Materiale: " + matTxt(r) : "") + (r.with_ids && r.with_ids.length ? "\n• Insieme a: " + r.with_ids.map(pname).join(", ") : "")).join("\n\n") }); }
+    return b;
+  };
+  const oreTot = (o) => { const m = new Map(); for (const r of o.reps) m.set(r.user_id, (m.get(r.user_id) || 0) + (r.minutes || 0)); return [...m.entries()].map(([id, mm]) => [pname(id), mm]).sort((a, b) => a[0].localeCompare(b[0])); };
+  const blocksOre = (o) => {
+    const mins = o.reps.reduce((a, r) => a + (r.minutes || 0), 0), b = [{ title: "Ore lavorate" }, { kv: [...head(), ["Ore totali", dur(mins * 60000)]] }, { h: "Per persona" }, { li: oreTot(o).map(([n, mm]) => "• " + n + ": " + dur(mm * 60000)).join("\n") || "Nessuna ora." }];
+    for (const [day, l] of byDay(o.reps)) { b.push({ h: dayLabel(day) }); b.push({ li: l.map((r) => "• " + pname(r.user_id) + " — " + jl(r) + ": " + (r.minutes ? dur(r.minutes * 60000) : "ore non inserite")).join("\n") }); }
+    return b;
+  };
+  const kindL = (k) => KINDS[k] || k || "";
+  const docRows = (o) => [["Data", "Tipo", "Titolo", "Controparte", "N.", "Importo", "Cliente", "Lavoro"], ...o.docs.map((d) => [String(d.doc_date || d.created_at || "").slice(0, 10), kindL(d.kind), d.title || d.file_name || "", d.counterparty || "", d.doc_number || "", d.amount != null ? Number(d.amount) : "", (d.jobs && d.jobs.clients && d.jobs.clients.name) || "", (d.jobs && d.jobs.title) || ""])];
+  const sf = (t) => String(t || "").replace(/[\\/:*?"<>|]/g, "-").trim() || "Senza nome";
+  const fname = (base, ext) => base + "_" + range().join("_a_").replace(/^(\d{4}-\d\d-\d\d)_a_\1$/, "$1") + "." + ext;
+  const say = h("p", { class: "muted", style: "margin:8px 0 0" }), prev = h("div", { class: "note", style: "margin:12px 0" }, "Calcolo l'anteprima…");
+  let seq = 0;
+  const preview = async () => {
+    if (E.what === "job") { prev.textContent = "Scegli il lavoro: ti apro il riepilogo con Excel e ZIP di tutto quello che c'è."; return; }
+    const my = ++seq; prev.textContent = "Calcolo l'anteprima…";
+    try { const o = await load(); if (my !== seq) return;
+      prev.textContent = E.what === "rep" ? o.reps.length + " rapportini · " + dur(o.reps.reduce((a, r) => a + (r.minutes || 0), 0) * 60000) + " di ore" : E.what === "ore" ? dur(o.reps.reduce((a, r) => a + (r.minutes || 0), 0) * 60000) + " in " + o.reps.length + " rapportini" : o.docs.length + (E.what === "foto" ? " foto" : " documenti") + (o.docs.length ? " · " + MB(o.docs.reduce((a, d) => a + (d.size || 0), 0)) : "");
+    } catch (e) { if (my === seq) prev.textContent = "Anteprima non disponibile: " + (e.message || e); }
+  };
+  const go2 = async (btn) => {
+    btn.disabled = true; say.textContent = "Preparo il file…";
+    try {
+      if (E.what === "job") { const v = $("ex_job").value; if (!v || v.startsWith("client:")) throw new Error("Scegli prima il lavoro"); go({ t: "jobSummary", id: v }); return; }
+      const o = await load();
+      if ((o.reps || o.docs).length === 0) throw new Error("Non c'è niente in questo periodo con questi filtri.");
+      const co0 = co(), headD = [{ t: co0.name || "", b: 1, sz: 28, after: 40 }, { t: [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), c: "4E5A66", sz: 18, after: 200 }];
+      if (E.what === "rep" || E.what === "ore") {
+        const base = E.what === "rep" ? "rapportini" : "ore", bl = E.what === "rep" ? blocksRep(o) : blocksOre(o);
+        if (E.fmt === "pdf") downloadBlob(await simplePdf(bl), fname(base, "pdf"));
+        else if (E.fmt === "docx") downloadBlob(buildDocx(bl, headD), fname(base, "docx"));
+        else if (E.what === "rep") downloadBlob(buildXlsx([{ name: "Rapportini", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore", "Insieme a", "Cosa è stato fatto", "Materiale"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : "", (r.with_ids || []).map(pname).join(", "), r.summary || "", matTxt(r)])] }, { name: "Ore per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
+        else downloadBlob(buildXlsx([{ name: "Ore", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : ""])] }, { name: "Totali per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
+      } else {
+        const base = E.what === "foto" ? "foto" : "documenti";
+        if (E.fmt === "zip") await zipDocs(o.docs, (d) => sf((d.jobs && d.jobs.clients && d.jobs.clients.name) || "Senza cliente") + "/" + sf((d.jobs && d.jobs.title) || "Senza lavoro") + "/", fname(base, "zip"), (t) => { say.textContent = t; });
+        else if (E.fmt === "xlsx") downloadBlob(buildXlsx([{ name: "Elenco", rows: docRows(o) }]), fname(base, "xlsx"));
+        else downloadBlob(await simplePdf([{ title: E.what === "foto" ? "Elenco foto" : "Elenco documenti" }, { kv: [...head().slice(0, 2), ["Totale", String(o.docs.length)]] }, { li: o.docs.map((d) => "• " + String(d.doc_date || d.created_at || "").slice(0, 10) + " · " + kindL(d.kind) + " · " + (d.title || d.file_name || "") + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · " + money(d.amount) : "") + ((d.jobs && d.jobs.title) ? " (" + d.jobs.title + ")" : "")).join("\n") }]), fname(base, "pdf"));
+      }
+      say.textContent = "✅ File scaricato.";
+    } catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
+    btn.disabled = false;
+  };
+  const opt = (k, l) => h("button", { class: "chip" + (E.what === k ? " on" : ""), onclick: () => { E.what = k; render(); } }, l);
+  const pc = (k, l) => h("button", { class: "chip" + (E.per === k ? " on" : ""), onclick: () => { E.per = k; render(); } }, l);
+  const fc = (k) => h("button", { class: "chip" + (E.fmt === k ? " on" : ""), onclick: () => { E.fmt = k; render(); } }, FN[k]);
+  const selCli = h("select", { style: "margin:0 0 8px", onchange: (e) => { E.cli = e.target.value; preview(); } }, h("option", { value: "" }, "Cliente: tutti"), ...clients.map((c) => h("option", { value: c.name, selected: E.cli === c.name ? "" : undefined }, c.name)));
+  const selWho = own ? h("select", { style: "margin:0 0 8px", onchange: (e) => { E.who = e.target.value; preview(); } }, h("option", { value: "" }, "Persona: tutte"), ...people.map((p) => h("option", { value: p.id, selected: E.who === p.id ? "" : undefined }, pname(p.id)))) : null;
+  const d1 = h("input", { type: "date", value: E.d1, "aria-label": "Data", onchange: (e) => { E.d1 = e.target.value || today; preview(); } }), d2 = h("input", { type: "date", value: E.d2, "aria-label": "Fino al", onchange: (e) => { E.d2 = e.target.value || E.d1; preview(); } });
+  const go3 = h("button", { class: "primary", style: "width:100%", onclick: (e) => go2(e.target) }, E.what === "job" ? "Apri il riepilogo del lavoro" : "⬇️ Scarica");
+  if (E.what !== "job") preview(); else preview();
+  return [h("h1", {}, "📤 Esporta"),
+    h("h2", {}, "1. Cosa vuoi"), h("div", { class: "chips" }, opt("rep", "📝 Rapportini"), opt("ore", "🕒 Ore"), opt("foto", "📷 Foto"), own ? opt("doc", "📎 Documenti") : null, opt("job", "📦 Tutto di un lavoro")),
+    E.what === "job" ? [h("h2", {}, "2. Quale lavoro"), jobPick("ex_job", jobs, "", null, null)] : [
+      h("h2", {}, "2. Quando e per chi"), h("div", { class: "chips" }, pc("day", "Un giorno"), pc("week", "Settimana"), pc("month", "Mese"), pc("range", "Da… a…")),
+      h("div", { style: E.per === "range" ? "display:grid;grid-template-columns:1fr 1fr;gap:8px" : "" }, d1, E.per === "range" ? d2 : null),
+      h("div", { class: "muted", style: "margin:6px 0 10px" }, "Periodo: " + perLabel()), selCli, selWho,
+      h("h2", {}, "3. Formato"), h("div", { class: "chips" }, ...FM[E.what].map(fc)), prev],
+    go3, say];
+}
+
 async function reportsView() {
   if (!S.repDay) S.repDay = isoDay(new Date());
   const rq0 = String(S.repQ || "").trim().toLowerCase();
@@ -2217,7 +2337,7 @@ async function clockIn(job) { const p = await posArgs(); chk(p ? await sb.rpc("c
 async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clock_out_pos", { p_lat: p.lat, p_lng: p.lng }) : await sb.rpc("clock_out")); }
 
 /* ---------- elenco delle nuove pagine ---------- */
-const NEWROUTES = { trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
+const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
   chat: chatView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
