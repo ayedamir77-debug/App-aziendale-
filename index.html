@@ -1189,7 +1189,7 @@ async function libraryView() {
       return;
     }
     const rows = chk(await qq.limit(80));
-    list.replaceChildren(brand ? h("div", { class: "row", style: "gap:10px;align-items:center;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => { brand = ""; S.libBrand = ""; drawChips(); load().catch(() => {}); } }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px" }, brand === "__none" ? "Senza marca" : brand)) : null, ...(rows.length ? rows.map((r) => h("div", { class: "card" },
+    list.replaceChildren(...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => { brand = ""; S.libBrand = ""; drawChips(); load().catch(() => {}); } }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "libForm", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted" }, [r.category, r.brand, r.model].filter(Boolean).join(" · "))),
         h("button", { class: "ghost", style: "font-size:22px", "aria-label": "Preferito", onclick: async () => { if (await attempt(async () => { chk(await sb.from("library").update({ fav: !r.fav }).eq("id", r.id)); })) load().catch(() => {}); } }, r.fav ? "★" : "☆")),
       (() => { const P = libParse(r.note); return [P.secs.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📖 " + P.secs.map((x) => x.t).join(" · ")) : null, P.head ? h("div", { class: "muted", style: "white-space:pre-wrap;margin-top:4px" }, P.head.slice(0, 160)) : null]; })(),
@@ -1233,7 +1233,7 @@ async function libForm(sub) {
   const say = h("p", { class: "muted" });
   let cats = [...LIB_CATS];
   try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && !cats.includes(x.category)) cats.push(x.category); } catch { /* resta l'elenco base */ }
-  const curC = r.category || S.libNewCat || "Centraline"; S.libNewCat = "";
+  const curC = r.category || S.libNewCat || "Centraline"; S.libNewCat = ""; const preBrand = !sub.id && S.libNewBrand ? S.libNewBrand : ""; S.libNewBrand = "";
   if (!cats.includes(curC)) cats.push(curC);
   const newC = h("input", { id: "l_cn", placeholder: "Nome della nuova categoria", style: "display:none;margin-top:8px" });
   const selC = h("select", { id: "l_c", onchange: () => { newC.style.display = selC.value === "__new" ? "block" : "none"; if (selC.value === "__new") newC.focus(); } },
@@ -1296,7 +1296,7 @@ async function libForm(sub) {
   drawS();
   return [h("h1", {}, sub.id ? "Scheda" : "Nuova scheda"),
     h("label", { for: "l_c" }, "Categoria"), selC, newC,
-    h("div", { class: "sp" }, h("div", {}, h("label", { for: "l_b" }, "Marca"), h("input", { id: "l_b", value: r.brand || "" })), h("div", {}, h("label", { for: "l_m" }, "Modello"), h("input", { id: "l_m", value: r.model || "" }))),
+    h("div", { class: "sp" }, h("div", {}, h("label", { for: "l_b" }, "Marca"), h("input", { id: "l_b", value: r.brand || preBrand })), h("div", {}, h("label", { for: "l_m" }, "Modello"), h("input", { id: "l_m", value: r.model || "" }))),
     h("label", { for: "l_t" }, "Titolo"), h("input", { id: "l_t", value: r.title || "", placeholder: "Es. Centralina cancello Came" }),
     h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box,
     r.file_path ? h("div", {}, h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri il file caricato in precedenza")) : null,
