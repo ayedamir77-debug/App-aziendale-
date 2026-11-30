@@ -58,6 +58,7 @@ button:disabled{opacity:.6}
 .nav{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #DDE2E6;display:flex;justify-content:space-around;padding:6px 4px calc(10px + env(safe-area-inset-bottom));z-index:5}
 .nav button{background:none;color:#4E5A66;height:46px;padding:0 1px;font-size:10.5px;min-width:0;flex:1;border-radius:8px}
 .nav button.on{color:#02175A;background:#FFF1C2}
+.nav button.plusb{flex:0 0 54px;height:54px;border-radius:50%;background:#FFB800;color:#02175A;font-size:34px;font-weight:700;line-height:50px;margin:-20px 4px 0;border:4px solid #fff;padding:0}
 .link{display:inline-block;color:#02175A;font-weight:600;text-decoration:none;padding:8px 0;margin-right:16px}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:8px}
 .cal .dh{font-size:12px;color:#4E5A66;text-align:center;padding:4px 0}
@@ -478,7 +479,9 @@ function menuGroups() {
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
-  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
+  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => t === "Altro"
+    ? h("details", { class: "card", style: "margin-top:16px;padding:6px 14px" }, h("summary", { style: "font-weight:700;padding:10px 0;font-size:17px" }, "➕ Altro (" + it.map((x) => x.l).slice(0, 3).join(", ") + "…)"), h("div", { class: "grid", style: "margin-bottom:10px" }, it.map(sq)))
+    : [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
 }
 
 /* ---------- andamento (resoconto che si aggiorna da solo) ---------- */
@@ -2321,16 +2324,37 @@ function topbar(isSub) {
       : h("button", { class: "ghost tm", onclick: () => setTab("more") }, "← Menu"),
     h("span", {}, h("button", { class: "ghost", id: "bell", "aria-label": "Novità", style: "margin-right:14px", onclick: () => go({ t: "news" }) }, "🔔"), h("button", { class: "ghost", onclick: logout }, "Esci")));
 }
+/* azioni rapide: tre pulsanti in Home e foglio col + della barra */
+function quickAct(k) {
+  if (k === "rep") go({ t: "reportForm" });
+  else if (k === "job") { S.tab = "jobs"; go({ t: "jobForm" }); }
+  else if (k === "urg") go({ t: "urgentForm" });
+  else if (k === "doc") go({ t: "docForm" });
+  else if (k === "cli") { S.tab = "clients"; go({ t: "clientForm" }); }
+  else if (k === "quo") { S.tab = "office"; S.off = "quotes"; go({ t: "quoteForm" }); }
+}
+function quickRow() {
+  const b = (ic, l, k, st) => h("button", { type: "button", style: "flex:1;min-width:0;height:auto;padding:12px 4px;border-radius:14px;font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px;" + st, onclick: () => quickAct(k) }, h("span", { style: "font-size:28px;line-height:32px" }, ic), l);
+  return h("div", { style: "display:flex;gap:8px;margin:12px 0 4px" }, b("📝", "Rapportino", "rep", "background:#02175A;color:#fff"), b("🔧", "Nuovo lavoro", "job", "background:#FFF1C4;color:#5A4300;border:1px solid #FFB800"), b("🚨", "Urgenza", "urg", "background:#FDE3E3;color:#8A1F1F;border:1px solid #F2A9A9"));
+}
+function quickSheet() {
+  const ov = h("div", { style: "position:fixed;inset:0;z-index:80;background:rgba(10,20,40,.45);display:flex;align-items:flex-end", onclick: (e) => { if (e.target === ov) ov.remove(); } });
+  const t = (ic, l, k) => h("button", { type: "button", class: "secondary", style: "height:auto;padding:14px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:700;font-size:13px", onclick: () => { ov.remove(); quickAct(k); } }, h("span", { style: "font-size:28px;line-height:32px" }, ic), l);
+  ov.append(h("div", { style: "background:#fff;width:100%;border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))" },
+    h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", { style: "font-size:18px" }, "Cosa vuoi aggiungere?"), h("button", { type: "button", class: "ghost", onclick: () => ov.remove() }, "Chiudi")),
+    h("div", { style: "display:grid;grid-template-columns:repeat(3,1fr);gap:8px" }, t("📝", "Rapportino", "rep"), t("🔧", "Nuovo lavoro", "job"), t("🚨", "Urgenza", "urg"), t("📄", "Documento", "doc"), t("👤", "Nuovo cliente", "cli"), OWNER() ? t("🧮", "Preventivo", "quo") : null)));
+  document.body.append(ov);
+}
 function navbar() {
-  const items = [["home", "🏠", "Home"], ["jobs", "🔧", "Lavori"], ["cal", "📅", "Agenda"], ["more", "☰", "Menu"]];
-  const cur = ["home", "jobs", "cal"].includes(S.tab) ? S.tab : "more";
+  const items = [["home", "🏠", "Home"], ["jobs", "🔧", "Lavori"], ["+", "", ""], ["docs", "🗂️", "Documenti"], ["more", "☰", "Menu"]];
+  const cur = ["home", "jobs", "docs"].includes(S.tab) ? S.tab : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
     return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => setTab(k) }, h("span", { style: "display:block;font-size:20px;line-height:22px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => k === "+" ? h("button", { class: "plusb", "aria-label": "Aggiungi", onclick: quickSheet }, "+") : h("button", { class: cur === k ? "on" : "", onclick: () => setTab(k) }, h("span", { style: "display:block;font-size:20px;line-height:22px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
@@ -3913,11 +3937,14 @@ async function homeView() {
         h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
     h("p", {}, today.length ? (open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : "Oggi non ci sono lavori in programma.")
   ];
-  nodes.push(weatherCard(), chatCard());
+  const info = [];
+  nodes.push(weatherCard(), quickRow(), h("h2", {}, "📅 Programma di oggi"), today.length ? today.map(jobCard) : h("p", {}, "Niente in programma: giornata libera."));
+  if (next.length) nodes.push(h("h2", {}, "Nei prossimi giorni"), next.map(jobCard));
+  info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
   if (OWNER()) {
     await loadTeam();
     const pending = S.team.filter((t) => t.status === "pending");
-    if (pending.length) nodes.push(h("div", { class: "card tap", role: "button", tabindex: "0", style: "border-color:#E08A00", onclick: () => setTab("team") },
+    if (pending.length) info.unshift(h("div", { class: "card tap", role: "button", tabindex: "0", style: "border-color:#E08A00", onclick: () => setTab("team") },
       h("div", { class: "row" }, h("div", {}, h("strong", {}, pending.length + (pending.length === 1 ? " richiesta" : " richieste") + " di accesso"), h("div", { class: "muted" }, pending.map((p) => p.full_name).join(", "))), h("span", { class: "when" }, "Apri ›"))));
     let late = [], dl = null;
     try {
@@ -3928,25 +3955,22 @@ async function homeView() {
       }
     } catch { /* ufficio non ancora configurato */ }
     const toC = late.filter((i) => i.direction === "emessa"), toP = late.filter((i) => i.direction === "ricevuta");
-    if (late.length) nodes.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => { S.off = "home"; setTab("office"); } },
+    if (late.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => { S.off = "home"; setTab("office"); } },
       h("strong", {}, "Fatture scadute"), toC.length ? h("div", { class: "muted" }, "Da incassare: " + money(r2(toC.reduce((s, i) => s + Number(i.total), 0))) + " (" + toC.length + ")") : null,
       toP.length ? h("div", { class: "muted" }, "Da pagare: " + money(r2(toP.reduce((s, i) => s + Number(i.total), 0))) + " (" + toP.length + ")") : null,
       toC.length ? h("button", { class: "ghost", style: "margin-top:4px", onclick: (e) => { e.stopPropagation(); go({ t: "chase" }); } }, "✉️ Manda un sollecito") : null));
     try {
       const wl = chk(await sb.from("warranties").select("title,due_date,kind").eq("done", false).lte("due_date", isoDay(new Date(Date.now() + 30 * 864e5))).order("due_date").limit(4));
-      if (wl.length) nodes.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "warr" }) }, h("strong", {}, "Garanzie e manutenzioni in scadenza"), wl.map((w) => h("div", { class: "muted" }, w.title + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
+      if (wl.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "warr" }) }, h("strong", {}, "Garanzie e manutenzioni in scadenza"), wl.map((w) => h("div", { class: "muted" }, w.title + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
     } catch { /* sezione non ancora attiva */ }
     try {
       const vl = chk(await sb.from("vehicle_deadlines").select("kind,due_date,vehicles(name)").eq("done", false).lte("due_date", isoDay(new Date(Date.now() + 30 * 864e5))).order("due_date").limit(4));
-      if (vl.length) nodes.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "vehicles" }) }, h("strong", {}, "Scadenze dei mezzi"), vl.map((w) => h("div", { class: "muted" }, ((w.vehicles && w.vehicles.name) || "Mezzo") + " · " + w.kind + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
+      if (vl.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "vehicles" }) }, h("strong", {}, "Scadenze dei mezzi"), vl.map((w) => h("div", { class: "muted" }, ((w.vehicles && w.vehicles.name) || "Mezzo") + " · " + w.kind + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
     } catch { /* sezione non ancora attiva */ }
-    if (dl) nodes.push(h("div", { class: "card" }, h("div", { class: "when" }, "Scadenza fiscale · " + dl.date.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })), h("div", {}, dl.label)));
-    nodes.push(h("div", { class: "btns", style: "margin:0 0 6px" }, h("button", { class: "ok", onclick: () => { S.tab = "jobs"; go({ t: "jobForm" }); } }, "+ Lavoro"), h("button", { class: "secondary", onclick: () => { S.tab = "office"; S.off = "quotes"; go({ t: "quoteForm" }); } }, "+ Preventivo")));
+    if (dl) info.push(h("div", { class: "card" }, h("div", { class: "when" }, "Scadenza fiscale · " + dl.date.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })), h("div", {}, dl.label)));
   } else {
   }
-  if (!OWNER()) nodes.push(h("div", { class: "btns", style: "margin:0 0 6px" }, h("button", { class: "ok", onclick: () => { S.tab = "jobs"; go({ t: "jobForm" }); } }, "+ Lavoro"), h("button", { class: "secondary", onclick: () => { S.tab = "clients"; go({ t: "clientForm" }); } }, "+ Cliente")));
-  nodes.push(h("h2", {}, "Programma di oggi"), today.length ? today.map(jobCard) : h("p", {}, "Niente in programma: giornata libera."));
-  if (next.length) nodes.push(h("h2", {}, "Nei prossimi giorni"), next.map(jobCard));
+  if (info.length) nodes.push(h("h2", {}, "👀 Da guardare"), info);
   return nodes;
 }
 
@@ -3971,21 +3995,20 @@ function weatherCard() {
   const box = h("div", { class: "card" }, h("div", { class: "muted" }, "Meteo: caricamento…"));
   const draw = async (place) => {
     try {
-      const u = "https://api.open-meteo.com/v1/forecast?latitude=" + place.lat + "&longitude=" + place.lon + "&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=4";
+      const u = "https://api.open-meteo.com/v1/forecast?latitude=" + place.lat + "&longitude=" + place.lon + "&current=temperature_2m,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=7";
       const j = await (await fetch(u)).json();
       const c = j.current, d = j.daily, [ic, tx] = wxCode(c.weather_code);
-      const days = d.time.slice(1).map((t, i) => {
-        const k = i + 1, [i2] = wxCode(d.weather_code[k]);
-        return h("div", { style: "text-align:center;flex:1" }, h("div", { class: "muted", style: "text-transform:capitalize" }, new Date(t + "T12:00").toLocaleDateString("it-IT", { weekday: "short" })), h("div", { style: "font-size:22px" }, i2), h("div", {}, Math.round(d.temperature_2m_max[k]) + "° / " + Math.round(d.temperature_2m_min[k]) + "°"), h("div", { class: "muted" }, "💧" + (d.precipitation_probability_max[k] ?? 0) + "%"));
-      });
+      const mx = (k) => Math.round(d.temperature_2m_max[k]) + "°", mn = (k) => Math.round(d.temperature_2m_min[k]) + "°";
+      const days = d.time.map((t, k) => h("div", { style: "text-align:center;flex:1 0 46px" }, h("div", { class: "muted", style: "font-size:11px;text-transform:capitalize" }, k === 0 ? "Oggi" : new Date(t + "T12:00").toLocaleDateString("it-IT", { weekday: "short" })), h("div", { style: "font-size:20px;line-height:26px" }, wxCode(d.weather_code[k])[0]), h("div", { style: "font-size:12px;font-weight:700" }, mx(k)), h("div", { class: "muted", style: "font-size:11px" }, mn(k))));
+      box.style.padding = "10px 12px";
       box.replaceChildren(
         h("div", { class: "row" },
-          h("div", {}, h("div", { class: "muted" }, "📍 " + place.name), h("div", { style: "font-size:30px;font-weight:700" }, ic + " " + Math.round(c.temperature_2m) + "°"), h("div", {}, tx)),
-          h("div", { style: "text-align:right" }, h("div", {}, "Oggi " + Math.round(d.temperature_2m_max[0]) + "° / " + Math.round(d.temperature_2m_min[0]) + "°"), h("div", { class: "muted" }, "💧 pioggia " + (d.precipitation_probability_max[0] ?? 0) + "%"), h("div", { class: "muted" }, "💨 " + Math.round(c.wind_speed_10m) + " km/h"))),
-        h("div", { style: "display:flex;gap:6px;margin-top:10px" }, days),
-        h("div", { class: "btns", style: "margin-top:8px" },
-          h("button", { class: "ghost", onclick: () => ask("gps") }, "📍 Dove sono"),
-          h("button", { class: "ghost", onclick: () => ask("city") }, "Cambia città")));
+          h("div", { style: "display:flex;align-items:center;gap:10px" }, h("span", { style: "font-size:34px;line-height:36px" }, ic), h("div", {}, h("div", { style: "font-size:22px;font-weight:700;line-height:24px" }, Math.round(c.temperature_2m) + "°"), h("div", { class: "muted", style: "font-size:12px" }, tx))),
+          h("div", { style: "text-align:right;font-size:12px" }, h("div", { class: "muted" }, "📍 " + place.name), h("div", {}, "Oggi " + mx(0) + " / " + mn(0)), h("div", { class: "muted" }, "💧 " + (d.precipitation_probability_max[0] ?? 0) + "%  💨 " + Math.round(c.wind_speed_10m) + " km/h"))),
+        h("div", { style: "display:flex;gap:2px;margin-top:8px;overflow-x:auto" }, days),
+        h("div", { style: "text-align:right" },
+          h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("gps") }, "📍 Dove sono"),
+          h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("city") }, "Cambia città")));
     } catch { box.replaceChildren(h("div", { class: "muted" }, "Meteo non disponibile (serve internet)."), h("button", { class: "ghost", onclick: () => ask("city") }, "Imposta città")); }
   };
   const ask = async (mode) => {
@@ -4007,7 +4030,7 @@ function weatherCard() {
   (async () => {
     let pl = wxGet();
     if (!pl) { const city = cityFromAddress(co().address); if (city) pl = await wxGeocode(city).catch(() => null); if (pl) wxSet(pl); }
-    if (pl) draw(pl); else box.replaceChildren(h("div", { class: "muted" }, "Meteo: scegli la città."), h("button", { class: "secondary", onclick: () => ask("city") }, "Imposta città"));
+    if (pl) draw(pl); else box.replaceChildren(h("button", { class: "ghost", style: "font-size:13px;height:32px;padding:0 6px", onclick: () => ask("city") }, "🌤️ Imposta la città per vedere il meteo"));
   })();
   return box;
 }
