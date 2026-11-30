@@ -1013,7 +1013,7 @@ async function urgentView() {
   const rows = chk(await sb.from("jobs").select("*, clients(name)").like("title", "🚨%").neq("status", "void").order("start_at", { ascending: false, nullsFirst: false }).limit(100));
   const isBack = (j) => /↩️ DA TORNARE/.test(j.description || "");
   const note = (j) => ((j.description || "").match(/↩️ DA TORNARE:?\s*(.*)/) || [])[1] || "";
-  const sorted = [...rows.filter(isBack), ...rows.filter((j) => !isBack(j))];
+  const todo = [...rows.filter((j) => j.status !== "done" && isBack(j)), ...rows.filter((j) => j.status !== "done" && !isBack(j))], fatti = rows.filter((j) => j.status === "done");
   const card = (j) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "job", id: j.id }) },
     h("div", { class: "row" }, h("span", { class: "when" }, j.start_at ? fDate(j.start_at) + " · " + fTime(j.start_at) : ""), isBack(j) ? h("span", { class: "badge", style: "background:#FFF1D6;color:#8A5A00" }, "↩️ Da tornare") : badge(j.status)),
     h("div", { class: "title" }, j.title),
@@ -1028,7 +1028,7 @@ async function urgentView() {
     h("h1", {}, "🚨 Interventi urgenti"),
     h("button", { class: "primary", style: "margin-top:0", onclick: () => go({ t: "urgentForm" }) }, "+ Nuovo intervento urgente"),
     h("p", { class: "muted" }, "Un intervento = una scheda. Quelli da tornare stanno in alto."),
-    sorted.length ? sorted.map(card) : h("p", {}, "Nessun intervento urgente.")
+    rows.length ? [h("h2", {}, "📌 Da fare (" + todo.length + ")"), todo.length ? todo.map(card) : h("p", { class: "muted" }, "Niente da fare."), h("h2", {}, "✅ Fatti (" + fatti.length + ")"), fatti.length ? fatti.map(card) : h("p", { class: "muted" }, "Nessuno ancora.")] : h("p", {}, "Nessun intervento urgente.")
   ];
 }
 
@@ -2493,7 +2493,10 @@ async function jobsView() {
     const q = N(S.jobQ).trim(), lim = S.jobFilter === "open" ? 1e9 : S.jobLim;
     const dd = S.jobDay && S.jobFilter !== "open" ? list.filter((j) => j.start_at && isoDay(new Date(j.start_at)) === S.jobDay) : list;
     const l2 = q && S.jobFilter !== "open" ? dd.filter((j) => N(j.title + " " + (j.clients ? j.clients.name : "") + " " + (j.address || "")).includes(q)) : dd;
-    box.replaceChildren(...(l2.length ? [...l2.slice(0, lim).map(jobCard), l2.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.jobLim += 8; drawJ(); } }, "Mostra altri (" + (l2.length - lim) + ")") : null].filter(Boolean) : [h("p", { class: "muted" }, q ? "Nessun lavoro trovato." : OWNER() ? "Nessun lavoro. Creane uno con il pulsante qui sopra." : "Nessun lavoro per ora.")]));
+    const grp = (j) => (S.jobFilter === "all" ? (j.status !== "done" && j.status !== "void" ? 0 : 1) : (j.status === "void" ? 1 : 0)), GN = S.jobFilter === "all" ? ["📌 Da fare", "✅ Fatti"] : S.jobFilter === "done" ? ["✅ Completati", "🚫 Non più necessari"] : null;
+    if (GN) l2.sort((a, b) => grp(a) - grp(b));
+    const part = []; let pg = -1; for (const j of l2.slice(0, lim)) { if (GN && grp(j) !== pg) { pg = grp(j); part.push(h("h2", {}, GN[pg] + " (" + l2.filter((z) => grp(z) === pg).length + ")")); } part.push(jobCard(j)); }
+    box.replaceChildren(...(l2.length ? [...part, l2.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.jobLim += 8; drawJ(); } }, "Mostra altri (" + (l2.length - lim) + ")") : null].filter(Boolean) : [h("p", { class: "muted" }, q ? "Nessun lavoro trovato." : OWNER() ? "Nessun lavoro. Creane uno con il pulsante qui sopra." : "Nessun lavoro per ora.")]));
   };
   drawJ();
   return [
