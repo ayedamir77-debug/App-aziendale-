@@ -1785,28 +1785,7 @@ async function jobSummaryView(sub) {
   const line = (l, v, b) => h("div", { class: "row", style: "padding:3px 0" }, h("span", { class: b ? "" : "muted" }, l), b ? h("strong", {}, v) : h("span", {}, v));
   const ret = /↩️ DA TORNARE/.test(j.description || "") ? ((j.description || "").match(/↩️ DA TORNARE:?\s*(.*)/) || [])[1] : null;
   const cost = own ? await jobCostCard(j, docs).catch(() => null) : null;
-  return [
-    h("h1", {}, "📊 Riepilogo"),
-    h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
-    h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
-    ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
-    /🛒 MANCA/.test(j.description || "") ? h("div", { class: "note" }, "🛒 Materiale che manca: " + (((j.description || "").match(/🛒 MANCA:?\s*(.*)/) || [])[1] || "")) : null,
-    sec("⏱ Ore lavorate", line("Totale", D2(tot), true), tot ? line("Giorni di lavoro", String(days || "—")) : null,
-      Object.keys(per).length ? [h("div", { class: "muted", style: "margin-top:8px" }, "Chi le ha fatte"), Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => line(nm(u), D2(m)))] : h("div", { class: "muted" }, "Ancora nessuna ora registrata."),
-      tot ? h("div", { class: "muted", style: "font-size:12px;margin-top:6px" }, "Ore prese dai " + fonte + ".") : null),
-    sec("🧰 Materiale usato", matList.length ? matList.map((m) => line(m.desc, m.has ? (Math.round(m.qty * 100) / 100) + (m.unit ? " " + m.unit : "") : "—")) : h("div", { class: "muted" }, "Nessun materiale registrato.")),
-    sec("📎 Caricato finora",
-      byKind.bolla ? h("div", { class: "row", style: "padding:3px 0 8px" }, h("strong", {}, "🧾 Bolla"), h("span", { style: "color:#14602B;font-weight:600" }, "✅ Caricata" + (byKind.bolla.length > 1 ? " (" + byKind.bolla.length + ")" : ""))) : h("div", { class: "note", style: "margin:0 0 8px" }, "⚠️ Manca la bolla: non è ancora stata caricata."),
-      docs.length ? Object.keys(kinds).filter((k) => byKind[k]).map((k) => line(kinds[k], byKind[k].length + (own && ["bolla", "fattura", "scontrino"].includes(k) && sumAmt(byKind[k]) ? " · " + money(sumAmt(byKind[k])) : ""))) : h("div", { class: "muted" }, "Nessun documento o foto."),
-      own && docs.some((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null) ? [h("div", { class: "muted", style: "margin-top:8px" }, "Dettaglio spese"), docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null).map((d) => line((d.doc_date ? fDate(d.doc_date) + " · " : "") + (d.title || d.file_name || (kinds[d.kind] || "").replace(/^\S+ /, "")), money(d.amount)))] : null,
-      own && docs.some((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null) ? line("Totale spese documentate", money(sumAmt(docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind)))), true) : null),
-    sec("📝 Rapportini (" + reps.length + ")", reps.length ? reps.slice(0, 8).map((r) => h("div", { style: "padding:6px 0;border-top:1px solid #EAEDEF" },
-      h("div", { class: "row" }, h("strong", {}, fDate(r.day) + " · " + nm(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? D2(r.minutes) : "")),
-      r.summary ? h("div", { class: "muted", style: "white-space:pre-wrap" }, r.summary.length > 140 ? r.summary.slice(0, 140) + "…" : r.summary) : null)) : h("div", { class: "muted" }, "Nessun rapportino."),
-      reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
-    j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
-    cost,
-    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => {
+  const jobXlsx = async () => {
       const [inv, qts, cks] = await Promise.all([
         own ? sb.from("invoices").select("*").eq("job_id", id).order("doc_date").then(chk).catch(() => []) : [],
         own ? sb.from("quotes").select("*").eq("job_id", id).order("quote_date").then(chk).catch(() => []) : [],
@@ -1849,8 +1828,37 @@ async function jobSummaryView(sub) {
       }
       const ck = cks.flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => [c.name, it.t || "", it.d ? "Sì" : "No"]));
       if (ck.length) sh.push({ name: "Checklist", rows: [["Checklist", "Voce", "Fatto"], ...ck] });
-      downloadBlob(buildXlsx(sh), "Lavoro_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + "_" + isoDay(new Date()) + ".xlsx");
-    }); btn.disabled = false; btn.textContent = "📥 Scarica tutto in Excel"; } }, "📥 Scarica tutto in Excel"),
+    return buildXlsx(sh);
+  };
+  const xName = "Lavoro_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + "_" + isoDay(new Date());
+  return [
+    h("h1", {}, "📊 Riepilogo"),
+    h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
+    h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
+    ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
+    /🛒 MANCA/.test(j.description || "") ? h("div", { class: "note" }, "🛒 Materiale che manca: " + (((j.description || "").match(/🛒 MANCA:?\s*(.*)/) || [])[1] || "")) : null,
+    sec("⏱ Ore lavorate", line("Totale", D2(tot), true), tot ? line("Giorni di lavoro", String(days || "—")) : null,
+      Object.keys(per).length ? [h("div", { class: "muted", style: "margin-top:8px" }, "Chi le ha fatte"), Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => line(nm(u), D2(m)))] : h("div", { class: "muted" }, "Ancora nessuna ora registrata."),
+      tot ? h("div", { class: "muted", style: "font-size:12px;margin-top:6px" }, "Ore prese dai " + fonte + ".") : null),
+    sec("🧰 Materiale usato", matList.length ? matList.map((m) => line(m.desc, m.has ? (Math.round(m.qty * 100) / 100) + (m.unit ? " " + m.unit : "") : "—")) : h("div", { class: "muted" }, "Nessun materiale registrato.")),
+    sec("📎 Caricato finora",
+      byKind.bolla ? h("div", { class: "row", style: "padding:3px 0 8px" }, h("strong", {}, "🧾 Bolla"), h("span", { style: "color:#14602B;font-weight:600" }, "✅ Caricata" + (byKind.bolla.length > 1 ? " (" + byKind.bolla.length + ")" : ""))) : h("div", { class: "note", style: "margin:0 0 8px" }, "⚠️ Manca la bolla: non è ancora stata caricata."),
+      docs.length ? Object.keys(kinds).filter((k) => byKind[k]).map((k) => line(kinds[k], byKind[k].length + (own && ["bolla", "fattura", "scontrino"].includes(k) && sumAmt(byKind[k]) ? " · " + money(sumAmt(byKind[k])) : ""))) : h("div", { class: "muted" }, "Nessun documento o foto."),
+      own && docs.some((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null) ? [h("div", { class: "muted", style: "margin-top:8px" }, "Dettaglio spese"), docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null).map((d) => line((d.doc_date ? fDate(d.doc_date) + " · " : "") + (d.title || d.file_name || (kinds[d.kind] || "").replace(/^\S+ /, "")), money(d.amount)))] : null,
+      own && docs.some((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null) ? line("Totale spese documentate", money(sumAmt(docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind)))), true) : null),
+    sec("📝 Rapportini (" + reps.length + ")", reps.length ? reps.slice(0, 8).map((r) => h("div", { style: "padding:6px 0;border-top:1px solid #EAEDEF" },
+      h("div", { class: "row" }, h("strong", {}, fDate(r.day) + " · " + nm(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? D2(r.minutes) : "")),
+      r.summary ? h("div", { class: "muted", style: "white-space:pre-wrap" }, r.summary.length > 140 ? r.summary.slice(0, 140) + "…" : r.summary) : null)) : h("div", { class: "muted" }, "Nessun rapportino."),
+      reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
+    j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
+    cost,
+    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
+    h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
+      btn.textContent = "Preparo l'Excel…"; const xb = new Uint8Array(await (await jobXlsx()).arrayBuffer());
+      const kn = (k) => ((KINDS[k] || k || "Altro").replace(/^\S+ /, "")) + "/";
+      await zipDocs(docs.filter((d) => d.file_path), (d) => kn(d.kind), xName + ".zip", (t) => { btn.textContent = t; }, [{ name: xName + ".xlsx", bytes: xb }]);
+    }); btn.disabled = false; btn.textContent = "📦 Scarica tutto il lavoro (ZIP)"; } }, "📦 Scarica tutto il lavoro (ZIP)"),
+    h("p", { class: "muted", style: "font-size:12px;margin:4px 0 0" }, "Lo ZIP contiene l'Excel completo più tutte le foto, bolle, fatture e rapporti firmati di questo lavoro."),
     h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => back() }, "Chiudi")
   ];
 }
@@ -2858,8 +2866,8 @@ function buildZip(files) {
   end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true); end.setUint32(12, csize, true); end.setUint32(16, off, true);
   return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: "application/zip" });
 }
-async function zipDocs(docs, folderOf, zipName, say) {
-  const files = [], used = new Set(); let total = 0;
+async function zipDocs(docs, folderOf, zipName, say, extra) {
+  const files = [...(extra || [])], used = new Set(files.map((f) => f.name)); let total = 0;
   for (let i = 0; i < docs.length; i++) {
     say("Preparo il file " + (i + 1) + " di " + docs.length + "…");
     const r = await sb.storage.from("docs").download(docs[i].file_path); if (r.error) throw r.error;
