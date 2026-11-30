@@ -134,7 +134,8 @@ Rispondi SOLO con JSON: {"text": string, "unclear": [string]}
       const known = String(body.known || "").slice(0, 600);
       const system = "Sei l'assistente di un installatore. Trascrivi manuali di istruzioni in italiano, completi e ordinati, senza inventare nulla. Rispondi solo in JSON.";
       const prompt = `Nelle foto ci sono pagine di un manuale di istruzioni (centralina, automazione, orologio, termostato o simili), anche in altra lingua: traduci in italiano. Trascrivi TUTTO il contenuto utile in modo ordinato e chiaro, così che l'installatore non debba più guardare le foto.
-Rispondi SOLO con JSON: {"title": string|null, "sections":[{"title":string,"lines":[string]}], "unclear":[string]}
+Rispondi SOLO con JSON: {"title": string|null, "sections":[{"title":string,"lines":[string]}], "unclear":[string], "schemi":[{"img":number,"title":string}]}
+- "schemi": le foto (numero da 1, nell'ordine in cui le ricevi) che contengono uno schema di collegamento, di cablaggio o una morsettiera disegnata; "title" = breve descrizione (es. "Schema collegamento centralina"). Non includere pagine di solo testo. Se non ce ne sono, [].
 - Dividi in sezioni con titoli brevi. Usa questi titoli quando il contenuto c'entra: Collegamenti, Programmazione, Funzioni, Dati tecnici, Messaggi di errore, Installazione, Altro.${known ? " Sezioni già presenti (riusa lo stesso titolo se il contenuto è dello stesso tipo): " + known : ""}
 - "lines": una riga per voce, brevi. Collegamenti: "Morsetti 1-2: alimentazione 230 V". Programmazione: passi numerati "1. Premi P1 per 3 secondi", parametri "F1 = chiusura automatica (0 = no, 1 = sì)". Tabelle: una riga per voce "nome: valore".
 - Mantieni esatti sigle, numeri, valori e unità. Non inventare e non saltare parti.

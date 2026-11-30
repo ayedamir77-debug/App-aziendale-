@@ -1173,7 +1173,7 @@ async function libraryView() {
   let cat = S.libCat || "all", q = S.libQ || "", favOnly = !!S.libFav, brand = S.libBrand || "";
   const list = h("div"), inp = h("input", { placeholder: "Cerca marca, modello o una parola dentro il manuale…", value: q });
   const load = async () => {
-    let qq = sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,fav,created_at").order("category").order("title");
+    let qq = sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,fav,created_at,schemas").order("category").order("title");
     if (cat !== "all") qq = qq.eq("category", cat);
     if (favOnly) qq = qq.eq("fav", true);
     if (brand === "__none") qq = qq.is("brand", null); else if (brand) qq = qq.ilike("brand", brand.replace(/[\\%_]/g, "\\$&"));
@@ -1192,7 +1192,7 @@ async function libraryView() {
     list.replaceChildren(...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => { brand = ""; S.libBrand = ""; drawChips(); load().catch(() => {}); } }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "libForm", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted" }, [r.category, r.brand, r.model].filter(Boolean).join(" · "))),
         h("button", { class: "ghost", style: "font-size:22px", "aria-label": "Preferito", onclick: async () => { if (await attempt(async () => { chk(await sb.from("library").update({ fav: !r.fav }).eq("id", r.id)); })) load().catch(() => {}); } }, r.fav ? "★" : "☆")),
-      (() => { const P = libParse(r.note); return [P.secs.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📖 " + P.secs.map((x) => x.t).join(" · ")) : null, P.head ? h("div", { class: "muted", style: "white-space:pre-wrap;margin-top:4px" }, P.head.slice(0, 160)) : null]; })(),
+      (() => { const P = libParse(r.note); return [P.secs.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📖 " + P.secs.map((x) => x.t).join(" · ")) : null, Array.isArray(r.schemas) && r.schemas.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📐 " + r.schemas.length + (r.schemas.length === 1 ? " schema di collegamento" : " schemi di collegamento")) : null, P.head ? h("div", { class: "muted", style: "white-space:pre-wrap;margin-top:4px" }, P.head.slice(0, 160)) : null]; })(),
       h("div", {}, r.file_path ? h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri file") : null,
         r.url ? h("a", { class: "link", href: r.url, target: "_blank", rel: "noopener" }, "🔗 Link") : null))) : [h("p", {}, "Niente trovato.")]));
   };
@@ -1229,7 +1229,7 @@ const libParse = (n) => {
 };
 const libPack = (head, secs) => [String(head || "").trim(), ...secs.filter((x) => x.t.trim() || x.x.trim()).map((x) => "## " + (x.t.trim() || "Senza titolo") + "\n" + x.x.trim())].filter(Boolean).join("\n\n");
 async function libForm(sub) {
-  const r = sub.id ? chk(await sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name").eq("id", sub.id).single()) : {};
+  const r = sub.id ? chk(await sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,schemas").eq("id", sub.id).single()) : {};
   const say = h("p", { class: "muted" });
   let cats = [...LIB_CATS];
   try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && !cats.includes(x.category)) cats.push(x.category); } catch { /* resta l'elenco base */ }
@@ -1282,6 +1282,8 @@ async function libForm(sub) {
         }
         const x = await aiCall({ task: "manual", images, known: secs.map((s2) => s2.t).filter(Boolean).join(", ") });
         merge(Array.isArray(x.sections) ? x.sections : []); if (Array.isArray(x.unclear)) unclear.push(...x.unclear);
+        for (const sc of (Array.isArray(x.schemi) ? x.schemi : [])) { const im = images[Number(sc.img) - 1]; if (im && schemi.length < 12 && !schemi.some((z) => z.b64 === im.b64)) schemi.push({ b64: im.b64, title: String(sc.title || "Schema di collegamento").slice(0, 80) }); }
+        drawSc();
         if (x.title && !$("l_t").value.trim()) $("l_t").value = x.title;
         drawS();
       }
@@ -1293,21 +1295,46 @@ async function libForm(sub) {
   const pdfIn = h("input", { type: "file", accept: "application/pdf", multiple: true, style: "display:none" });
   const ph3 = h("button", { type: "button", class: "secondary", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per leggere il PDF serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } pdfIn.click(); } }, "📄 Scrivi le istruzioni da un PDF");
   pick.onchange = () => read(pick); cam.onchange = () => read(cam); pdfIn.onchange = () => read(pdfIn);
+  /* schemi di collegamento: le pagine con disegni restano come immagini */
+  let schemi = (Array.isArray(r.schemas) ? r.schemas : []).map((x) => ({ path: x.path, title: x.title || "Schema" })); const gone = [], scBox = h("div"), scUrl = {};
+  try { const ps = schemi.map((x) => x.path); if (ps.length) { const sg = await sb.storage.from("docs").createSignedUrls(ps, 3600); (sg.data || []).forEach((x) => { if (x.signedUrl) scUrl[x.path] = x.signedUrl; }); } } catch { /* anteprime non disponibili */ }
+  const scSrc = (z) => (z.b64 ? "data:image/jpeg;base64," + z.b64 : scUrl[z.path] || "");
+  const viewSc = (z) => { let big = false; const im = h("img", { src: scSrc(z), alt: z.title, style: "width:100%;max-width:none;display:block;background:#fff" }), wrap = h("div", { style: "flex:1;min-height:0;overflow:auto;background:#fff;border-radius:8px" }, im), ov = h("div", { style: "position:fixed;inset:0;z-index:90;background:rgba(10,15,20,.95);display:flex;flex-direction:column;padding:12px;gap:8px" },
+    h("div", { class: "row" }, h("div", { style: "color:#fff;font-weight:700;min-width:0" }, z.title), h("button", { type: "button", style: "background:#fff;color:#14202B;height:40px", onclick: () => ov.remove() }, "Chiudi")), wrap,
+    h("button", { type: "button", style: "background:#FFB800;color:#02175A;height:44px", onclick: (e) => { big = !big; im.style.width = big ? "250%" : "100%"; e.target.textContent = big ? "🔍 Rimpicciolisci" : "🔍 Ingrandisci"; } }, "🔍 Ingrandisci")); document.body.append(ov); };
+  const drawSc = () => scBox.replaceChildren(h("h2", {}, "📐 Schemi di collegamento" + (schemi.length ? " (" + schemi.length + ")" : "")),
+    schemi.length ? h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px" }, schemi.map((z, i) => h("div", { class: "card", style: "padding:6px;margin:0" },
+      h("button", { type: "button", style: "padding:0;height:auto;background:#fff;border:1px solid #DDE2E6;width:100%;aspect-ratio:4/3;overflow:hidden", "aria-label": "Apri schema", onclick: () => viewSc(z) }, scSrc(z) ? h("img", { src: scSrc(z), alt: z.title, style: "width:100%;height:100%;object-fit:contain" }) : "📐"),
+      h("div", { style: "font-size:13px;margin:4px 2px;font-weight:600;word-break:break-word" }, z.title),
+      h("button", { type: "button", class: "ghost", style: "color:#A32121;font-size:13px;height:32px;padding:0", onclick: () => { if (!confirm("Togliere questo schema?")) return; if (z.path) gone.push(z.path); schemi.splice(i, 1); drawSc(); } }, "✕ Togli")))) : h("p", { class: "muted" }, "Nessuno schema. Se nelle pagine che mandi ci sono schemi di collegamento li tengo qui come immagini."),
+    h("button", { type: "button", class: "ghost", onclick: () => scIn.click() }, "➕ Aggiungi uno schema (foto)"));
+  const scIn = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: async (e) => { const fs = [...e.target.files]; e.target.value = ""; for (const f of fs) { try { const bmp = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); schemi.push({ b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))), title: "Schema " + (schemi.length + 1) }); } catch { /* foto non leggibile */ } } drawSc(); } });
+  drawSc();
   drawS();
   return [h("h1", {}, sub.id ? "Scheda" : "Nuova scheda"),
     h("label", { for: "l_c" }, "Categoria"), selC, newC,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "l_b" }, "Marca"), h("input", { id: "l_b", value: r.brand || preBrand })), h("div", {}, h("label", { for: "l_m" }, "Modello"), h("input", { id: "l_m", value: r.model || "" }))),
     h("label", { for: "l_t" }, "Titolo"), h("input", { id: "l_t", value: r.title || "", placeholder: "Es. Centralina cancello Came" }),
-    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box,
+    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box, scBox, scIn,
     r.file_path ? h("div", {}, h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri il file caricato in precedenza")) : null,
     h("label", { for: "l_n" }, "Note tue (trucchi, errori comuni…)"), h("textarea", { id: "l_n", rows: "4" }, P.head),
     h("label", { for: "l_u" }, "Link (video o pagina del produttore)"), h("input", { id: "l_u", type: "url", value: r.url || "", placeholder: "https://…" }),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
       const title = $("l_t").value.trim(); if (!title) throw new Error("Scrivi il titolo");
       const row = { category: ($("l_c").value === "__new" ? titleCase($("l_cn").value) : $("l_c").value) || "Altro", brand: $("l_b").value.trim() || null, model: $("l_m").value.trim() || null, title, note: libPack($("l_n").value, secs) || null, url: $("l_u").value.trim() || null };
-      if (sub.id) chk(await sb.from("library").update(row).eq("id", sub.id)); else chk(await sb.from("library").insert({ ...row, company_id: S.p.company_id })); });
+      const fin = [];
+      for (const z of schemi) {
+        if (z.path) { fin.push({ path: z.path, title: z.title }); continue; }
+        const bin = atob(z.b64), u8 = new Uint8Array(bin.length); for (let q = 0; q < bin.length; q++) u8[q] = bin.charCodeAt(q);
+        const pth = S.p.company_id + "/lib/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "" + Math.random().toString(36).slice(2)) + ".jpg";
+        const up = await sb.storage.from("docs").upload(pth, new Blob([u8], { type: "image/jpeg" }), { contentType: "image/jpeg" }); if (up.error) throw up.error;
+        z.path = pth; delete z.b64; fin.push({ path: pth, title: z.title });
+      }
+      row.schemas = fin;
+      if (sub.id) chk(await sb.from("library").update(row).eq("id", sub.id)); else chk(await sb.from("library").insert({ ...row, company_id: S.p.company_id }));
+      if (gone.length) await sb.storage.from("docs").remove(gone); });
       if (ok) back(); else e.target.disabled = false; } }, "Salva"),
-    sub.id ? delBtn("Eliminare questa scheda?", async () => { if (r.file_path) await sb.storage.from("docs").remove([r.file_path]); chk(await sb.from("library").delete().eq("id", sub.id)); }) : null];
+    sub.id ? delBtn("Eliminare questa scheda?", async () => { const rm = [r.file_path, ...(Array.isArray(r.schemas) ? r.schemas.map((x) => x.path) : [])].filter(Boolean); if (rm.length) await sb.storage.from("docs").remove(rm); chk(await sb.from("library").delete().eq("id", sub.id)); }) : null];
 }
 
 /* ---------- schede impianto ---------- */
