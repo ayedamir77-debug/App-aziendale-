@@ -1806,16 +1806,51 @@ async function jobSummaryView(sub) {
       reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
-    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => {
-      const hr = (m) => Math.round(m / 60 * 100) / 100, rows1 = [["Riepilogo lavoro", ""], ["Lavoro", j.title], ["Cliente", j.clients ? j.clients.name : ""], ["Indirizzo", j.address || ""], ["Inizio", j.start_at ? fDate(j.start_at) : ""], ["Ore totali", hr(tot)], ["Giorni di lavoro", days || 0], ["Aggiornato al", new Date().toLocaleDateString("it-IT")]];
-      const sh = [{ name: "Riepilogo", rows: rows1 },
-        { name: "Ore", rows: [["Chi", "Ore"], ...Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => [nm(u), hr(m)]), ["Totale", hr(tot)]], boldRows: [Object.keys(per).length + 1] },
-        { name: "Materiale", rows: [["Materiale", "Quantità", "Unità"], ...matList.map((m) => [m.desc, m.has ? Math.round(m.qty * 100) / 100 : "", m.unit])] },
-        { name: "Rapportini", rows: [["Data", "Chi", "Ore", "Lavori eseguiti"], ...reps.slice().sort((a, b) => String(a.day).localeCompare(String(b.day))).map((r) => [fDate(r.day), nm(r.user_id), r.minutes != null ? hr(r.minutes) : "", r.summary || ""])] }];
-      const sp = docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null);
-      if (own && sp.length) sh.push({ name: "Spese", rows: [["Data", "Tipo", "Documento", "Importo €"], ...sp.map((d) => [d.doc_date ? fDate(d.doc_date) : "", (kinds[d.kind] || "").replace(/^\S+ /, ""), d.title || d.file_name || "", Number(d.amount)]), ["Totale", "", "", Math.round(sumAmt(sp) * 100) / 100]], boldRows: [sp.length + 1] });
-      downloadBlob(buildXlsx(sh), "Riepilogo_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + ".xlsx");
-    } }, "📥 Scarica in Excel"),
+    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => {
+      const [inv, qts, cks] = await Promise.all([
+        own ? sb.from("invoices").select("*").eq("job_id", id).order("doc_date").then(chk).catch(() => []) : [],
+        own ? sb.from("quotes").select("*").eq("job_id", id).order("quote_date").then(chk).catch(() => []) : [],
+        sb.from("job_checklists").select("*").eq("job_id", id).order("created_at").then(chk).catch(() => [])]);
+      const hr = (m) => Math.round(m / 60 * 100) / 100, fd = (x) => (x ? fDate(x) : ""), r2n = (n) => Math.round(Number(n) * 100) / 100;
+      const ft = (x) => (x ? new Date(x).toLocaleString("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "");
+      const cl = j.clients || {}, desc = String(j.description || ""), SRC = { nostro: "Nostro (magazzino)", comprato: "Comprato", recuperato: "Recuperato" };
+      const clean0 = desc.split("\n").filter((l) => !/DA TORNARE|MANCA:/.test(l)).join("\n").trim();
+      const manca = (desc.match(/🛒 MANCA:?[ \t]*(.*)/) || [])[1] || "";
+      const spese = docs.filter((d) => ["fattura", "scontrino"].includes(d.kind) && d.amount != null).reduce((x, d) => x + Number(d.amount), 0);
+      const rate = Number(co().hourly_cost) || 0, labor = r2n(tot / 60 * rate), rev = inv.filter((i) => i.direction === "emessa").reduce((x, i) => x + Number(i.total), 0);
+      const team = (j.job_assignments || []).map((x) => nm(x.user_id)).filter(Boolean).join(", ");
+      const rows1 = [["Riepilogo lavoro", ""], ["Lavoro", j.title], ["Stato", STATUS[j.status] || j.status], ["Cliente", cl.name || ""], ["Telefono cliente", cl.phone || ""], ["Email cliente", cl.email || ""], ["Indirizzo cliente", cl.address || ""], ["Indirizzo del lavoro", j.address || ""], ["Inizio", ft(j.start_at)], ["Fine", ft(j.end_at)], ["Assegnato a", team], ["Descrizione", clean0], ["Da tornare", ret || ""], ["Materiale che manca", manca], ["Note dal cantiere", j.field_notes || ""], ["Ore totali (" + fonte + ")", hr(tot)], ["Giorni di lavoro", days || 0], ["Rapportini", reps.length], ["Documenti e foto", docs.length], ["Esportato il", ft(new Date().toISOString())]];
+      if (own) rows1.push(["", ""], ["Costo e guadagno", ""], ["Costo orario €", rate], ["Costo manodopera €", labor], ["Spese documentate (fatture e scontrini) €", r2n(spese)], ["Costo totale €", r2n(labor + spese)], ["Fatturato al cliente €", r2n(rev)], ["Margine €", r2n(rev - labor - spese)]);
+      const sh = [{ name: "Riepilogo", rows: rows1 }];
+      /* ore */
+      const hrows = []; for (const r of reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day)))) if (r.minutes != null) for (const u of ((r.with_ids && r.with_ids.length) ? r.with_ids : [r.user_id])) hrows.push([fd(r.day), nm(u), hr(r.minutes)]);
+      sh.push({ name: "Ore", rows: [["Giorno", "Chi", "Ore"], ...hrows, ["Totale", "", hr(tot)]], boldRows: [hrows.length + 1] });
+      sh.push({ name: "Ore per persona", rows: [["Chi", "Ore"], ...Object.entries(per).sort((a1, b1) => b1[1] - a1[1]).map(([u, m]) => [nm(u), hr(m)])] });
+      if (te.length) sh.push({ name: "Timbrature", rows: [["Chi", "Entrata", "Uscita", "Ore"], ...te.slice().sort((a1, b1) => String(a1.started_at).localeCompare(String(b1.started_at))).map((x) => [nm(x.user_id), ft(x.started_at), x.ended_at ? ft(x.ended_at) : "in corso", hr(Math.round(((x.ended_at ? D(x.ended_at) : new Date()) - D(x.started_at)) / 60000))])] });
+      /* rapportini completi */
+      const mtxt = (r) => (Array.isArray(r.materials) ? r.materials : []).map((m) => m.desc + (m.qty != null ? " – " + m.qty + (m.unit ? " " + m.unit : "") : "")).join("; ");
+      sh.push({ name: "Rapportini", rows: [["Data", "Chi", "Con", "Ore", "Lavori eseguiti", "Materiale usato"], ...reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day))).map((r) => [fd(r.day), nm(r.user_id), (r.with_ids || []).map(nm).join(", "), r.minutes != null ? hr(r.minutes) : "", r.summary || "", mtxt(r)])] });
+      /* materiale: totale e dettaglio */
+      sh.push({ name: "Materiale totale", rows: [["Materiale", "Quantità", "Unità"], ...matList.map((m) => [m.desc, m.has ? Math.round(m.qty * 100) / 100 : "", m.unit])] });
+      const mdet = [...mats.map((m) => [fd(m.created_at), nm(m.added_by), m.description, m.quantity != null ? Number(m.quantity) : "", m.unit || "", "Aggiunto al lavoro", ""]),
+        ...reps.flatMap((r) => (Array.isArray(r.materials) ? r.materials : []).map((m) => [fd(r.day), nm(r.user_id), m.desc, m.qty != null ? Number(m.qty) : "", m.unit || "", SRC[m.src || "nostro"] || m.src, m.bolla_title || ""]))];
+      sh.push({ name: "Materiale dettaglio", rows: [["Data", "Chi", "Materiale", "Quantità", "Unità", "Origine", "Bolla"], ...mdet] });
+      /* documenti e foto */
+      const KN = (k) => (KINDS[k] || k || "").replace(/^\S+ /, "");
+      sh.push({ name: "Documenti e foto", rows: [["Data", "Tipo", "Nome", "Cliente / fornitore", "Numero", "Importo €", "Pagata", "Fase", "Caricato da", "Caricato il"], ...docs.slice().sort((a1, b1) => String(a1.doc_date || a1.created_at).localeCompare(String(b1.doc_date || b1.created_at))).map((d) => [fd(d.doc_date || d.created_at), KN(d.kind), d.title || d.file_name || "", d.counterparty || "", d.doc_number || "", d.amount != null ? Number(d.amount) : "", d.kind === "fattura" ? (d.paid ? "Sì" : "No") : "", d.phase || "", nm(d.uploaded_by), ft(d.created_at)])] });
+      const drows = docs.flatMap((d) => (Array.isArray(d.items) ? d.items : []).map((it) => [KN(d.kind) + " " + (d.doc_number || d.title || ""), fd(d.doc_date), it.qty != null ? Number(it.qty) : "", it.unit || "", it.desc || ""]));
+      if (drows.length) sh.push({ name: "Righe bolle e fatture", rows: [["Documento", "Data", "Quantità", "Unità", "Descrizione"], ...drows] });
+      /* soldi (solo titolare) */
+      if (own && inv.length) sh.push({ name: "Fatture", rows: [["Numero", "Data", "Scadenza", "Tipo", "Cliente / fornitore", "Imponibile €", "IVA %", "IVA €", "Totale €", "Pagata", "Data pagamento", "Note"], ...inv.map((i) => [i.number || "", fd(i.doc_date), fd(i.due_date), i.direction === "emessa" ? "Emessa" : "Ricevuta", i.counterparty || "", Number(i.net), Number(i.vat_rate), Number(i.vat_amount), Number(i.total), i.paid ? "Sì" : "No", fd(i.paid_date), i.notes || ""])] });
+      if (own && qts.length) {
+        sh.push({ name: "Preventivi", rows: [["Numero", "Data", "Valido fino", "Stato", "Titolo", "Imponibile €", "IVA %", "Note"], ...qts.map((q) => [q.number, fd(q.quote_date), fd(q.valid_until), q.status, q.title || "", qNet(q), Number(q.vat_rate), q.notes || ""])] });
+        const qr = qts.flatMap((q) => (q.items || []).map((x) => [q.number, x.d || "", num(x.q), x.u || "", num(x.p), r2n(num(x.q) * num(x.p))]));
+        if (qr.length) sh.push({ name: "Righe preventivi", rows: [["Preventivo", "Descrizione", "Quantità", "Unità", "Prezzo €", "Importo €"], ...qr] });
+      }
+      const ck = cks.flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => [c.name, it.t || "", it.d ? "Sì" : "No"]));
+      if (ck.length) sh.push({ name: "Checklist", rows: [["Checklist", "Voce", "Fatto"], ...ck] });
+      downloadBlob(buildXlsx(sh), "Lavoro_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + "_" + isoDay(new Date()) + ".xlsx");
+    }); btn.disabled = false; btn.textContent = "📥 Scarica tutto in Excel"; } }, "📥 Scarica tutto in Excel"),
     h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => back() }, "Chiudi")
   ];
 }
