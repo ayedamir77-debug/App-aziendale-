@@ -3317,6 +3317,7 @@ function jobPick(id, jobs, cur, onChange, clients) {
   const btn = h("button", { type: "button", class: "secondary", style: "width:100%;text-align:left;justify-content:flex-start" });
   const show = () => { const v = hid.value, j = jobs.find((x) => x.id === v), c = v.startsWith("client:") && clients ? clients.find((x) => "client:" + x.id === v) : null; btn.textContent = j ? "🔧 " + lab(j) : c ? "👤 " + c.name + " — solo cliente (senza lavoro)" : "— nessuno — (tocca per scegliere)"; };
   const pick = (v) => { hid.value = v || ""; show(); if (onChange) onChange(); };
+  const newJob = async (c, title) => { const j = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: c.id, title, status: "doing", created_by: S.p.id }).select("id,title").single()); j.clients = { name: c.name }; jobs.push(j); pick(j.id); };
   btn.onclick = () => {
     const ov = h("div", { style: "position:fixed;inset:0;z-index:60;background:#F5F7F9;overflow:auto;padding:16px 16px 40px" });
     const close = () => { ov.remove(); };
@@ -3330,19 +3331,20 @@ function jobPick(id, jobs, cur, onChange, clients) {
         ...(names.length ? names.map((cn) => h("details", { class: "card", open: (t || names.length === 1 || by[cn].some((j) => j.id === hid.value) || hid.value === "client:" + ((clients || []).find((c) => c.name === cn) || {}).id) ? true : undefined, style: "padding:6px 14px" },
           h("summary", { style: "font-weight:700;padding:8px 0" }, (cn === "Senza cliente" ? "📂 " : "👤 ") + cn + " (" + by[cn].length + ")"),
           clients && clients.find((c) => c.name === cn) ? h("button", { type: "button", class: "primary", style: "width:100%;margin:6px 0;height:46px", onclick: () => { pick("client:" + clients.find((c) => c.name === cn).id); close(); } }, "➕ Solo cliente (senza lavoro)") : null,
+          clients && clients.find((c) => c.name === cn) && clients ? h("button", { type: "button", class: "secondary", style: "width:100%;margin:0 0 6px;height:46px", onclick: async (e) => { const c = clients.find((x) => x.name === cn), t = (prompt("Titolo del nuovo lavoro per " + cn + ":", "") || "").trim(); if (!t) return; e.target.disabled = true; try { await newJob(c, t); close(); } catch (er) { alert("Non riesco: " + (er.message || er)); e.target.disabled = false; } } }, "🔧 Nuovo lavoro per " + cn) : null,
           by[cn].map((j) => h("button", { type: "button", class: "secondary", style: "width:100%;text-align:left;margin:4px 0;" + (j.id === hid.value ? "border-color:#0B1F5C;background:#E8ECF8" : ""), onclick: () => { pick(j.id); close(); } }, (j.title.startsWith("🚨") ? "" : "🔧 ") + j.title)))) : [h("p", { class: "muted" }, "Nessun lavoro trovato.")]));
     };
     q.oninput = draw; draw();
-    const nw = h("div", { class: "card", style: "display:none;margin:10px 0" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), nsay = h("div", { class: "muted" });
-    nw.append(nn, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
+    const nw = h("div", { class: "card", style: "display:none;margin:10px 0" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), nsay = h("div", { class: "muted" }), nj = h("input", { placeholder: "Titolo del lavoro (se vuoi crearlo subito)", style: "margin:8px 0" });
+    nw.append(nn, nj, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
       const name = titleCase(nn.value.trim()); if (!name) { nsay.textContent = "Scrivi il nome del cliente."; return; }
       e.target.disabled = true;
       try {
         let c = clients.find((x) => normT(x.name) === normT(name));
         if (!c) { c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name }).select("id,name").single()); clients.push(c); clients.sort((a, b) => a.name.localeCompare(b.name)); }
-        pick("client:" + c.id); close();
+        if (nj.value.trim()) await newJob(c, nj.value.trim()); else pick("client:" + c.id); close();
       } catch (er) { nsay.textContent = "Non riesco: " + (er.message || er); e.target.disabled = false; }
-    } }, "Crea cliente e usalo"), nsay);
+    } }, "Crea cliente e usalo"), h("div", { class: "muted", style: "margin-top:6px" }, "Se scrivi il titolo del lavoro, creo anche il lavoro."), nsay);
     ov.append(h("div", { class: "row" }, h("h1", { style: "margin:0" }, "Scegli il lavoro"), h("button", { type: "button", class: "ghost", onclick: close }, "Chiudi")), q,
       clients ? h("button", { type: "button", class: "secondary", style: "width:100%;margin-bottom:6px", onclick: () => { nw.style.display = nw.style.display === "none" ? "block" : "none"; if (nw.style.display === "block") nn.focus(); } }, "➕ Cliente nuovo") : null, nw, list);
     document.body.append(ov);
