@@ -1731,6 +1731,28 @@ async function dropDocMaterials(d) {
   for (const it of d.items) { if (!it || !it.desc) continue; try { const r = await sb.from("job_materials").select("id").eq("job_id", d.job_id).eq("description", it.desc).limit(1); if (r.data && r.data[0]) await sb.from("job_materials").delete().eq("id", r.data[0].id); } catch {} }
 }
 /* ---------- riepilogo del lavoro (a oggi) ---------- */
+/* ---------- file Excel (.xlsx) fatto in casa: fogli con righe di testo e numeri ---------- */
+function buildXlsx(sheets) {
+  const enc = new TextEncoder(), esc = (t) => String(t).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const col = (i) => { let n = i + 1, c = ""; while (n > 0) { const m = (n - 1) % 26; c = String.fromCharCode(65 + m) + c; n = Math.floor((n - 1) / 26); } return c; };
+  const files = [
+    { name: "[Content_Types].xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + "</Types>" },
+    { name: "_rels/.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: "xl/workbook.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((sh, i) => '<sheet name="' + esc(sh.name).slice(0, 31) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets></workbook>" },
+    { name: "xl/_rels/workbook.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "xl/styles.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE9A6"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+  ];
+  sheets.forEach((sh, si) => {
+    const widths = []; sh.rows.forEach((r) => r.forEach((v, i) => { widths[i] = Math.min(60, Math.max(widths[i] || 8, String(v == null ? "" : v).split("\n")[0].length + 2)); }));
+    const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => {
+      if (v == null || v === "") return ""; const ref = col(ci) + (ri + 1), head = ri === 0 || (sh.boldRows && sh.boldRows.includes(ri));
+      if (typeof v === "number") return '<c r="' + ref + '" s="' + (head ? 3 : 2) + '"><v>' + v + "</v></c>";
+      return '<c r="' + ref + '" t="inlineStr"' + (head ? ' s="1"' : "") + '><is><t xml:space="preserve">' + esc(v) + "</t></is></c>"; }).join("") + "</row>").join("");
+    files.push({ name: "xl/worksheets/sheet" + (si + 1) + ".xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols><sheetData>" + rows + "</sheetData></worksheet>" });
+  });
+  const blob = buildZip(files.map((f) => ({ name: f.name, bytes: enc.encode(f.x) })));
+  return new Blob([blob], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+}
 async function jobSummaryView(sub) {
   const id = sub.id;
   const [j, mats, docs, reps, te] = await Promise.all([
@@ -1783,6 +1805,16 @@ async function jobSummaryView(sub) {
       reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
+    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => {
+      const hr = (m) => Math.round(m / 60 * 100) / 100, rows1 = [["Riepilogo lavoro", ""], ["Lavoro", j.title], ["Cliente", j.clients ? j.clients.name : ""], ["Indirizzo", j.address || ""], ["Inizio", j.start_at ? fDate(j.start_at) : ""], ["Ore totali", hr(tot)], ["Giorni di lavoro", days || 0], ["Aggiornato al", new Date().toLocaleDateString("it-IT")]];
+      const sh = [{ name: "Riepilogo", rows: rows1 },
+        { name: "Ore", rows: [["Chi", "Ore"], ...Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => [nm(u), hr(m)]), ["Totale", hr(tot)]], boldRows: [Object.keys(per).length + 1] },
+        { name: "Materiale", rows: [["Materiale", "Quantità", "Unità"], ...matList.map((m) => [m.desc, m.has ? Math.round(m.qty * 100) / 100 : "", m.unit])] },
+        { name: "Rapportini", rows: [["Data", "Chi", "Ore", "Lavori eseguiti"], ...reps.slice().sort((a, b) => String(a.day).localeCompare(String(b.day))).map((r) => [fDate(r.day), nm(r.user_id), r.minutes != null ? hr(r.minutes) : "", r.summary || ""])] }];
+      const sp = docs.filter((d) => ["bolla", "fattura", "scontrino"].includes(d.kind) && d.amount != null);
+      if (own && sp.length) sh.push({ name: "Spese", rows: [["Data", "Tipo", "Documento", "Importo €"], ...sp.map((d) => [d.doc_date ? fDate(d.doc_date) : "", (kinds[d.kind] || "").replace(/^\S+ /, ""), d.title || d.file_name || "", Number(d.amount)]), ["Totale", "", "", Math.round(sumAmt(sp) * 100) / 100]], boldRows: [sp.length + 1] });
+      downloadBlob(buildXlsx(sh), "Riepilogo_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + ".xlsx");
+    } }, "📥 Scarica in Excel"),
     h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => back() }, "Chiudi")
   ];
 }
