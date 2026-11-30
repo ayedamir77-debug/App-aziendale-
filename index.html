@@ -3188,7 +3188,18 @@ function jobPick(id, jobs, cur, onChange, clients) {
           by[cn].map((j) => h("button", { type: "button", class: "secondary", style: "width:100%;text-align:left;margin:4px 0;" + (j.id === hid.value ? "border-color:#0B1F5C;background:#E8ECF8" : ""), onclick: () => { pick(j.id); close(); } }, (j.title.startsWith("🚨") ? "" : "🔧 ") + j.title)))) : [h("p", { class: "muted" }, "Nessun lavoro trovato.")]));
     };
     q.oninput = draw; draw();
-    ov.append(h("div", { class: "row" }, h("h1", { style: "margin:0" }, "Scegli il lavoro"), h("button", { type: "button", class: "ghost", onclick: close }, "Chiudi")), q, list);
+    const nw = h("div", { class: "card", style: "display:none;margin:10px 0" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), nsay = h("div", { class: "muted" });
+    nw.append(nn, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
+      const name = titleCase(nn.value.trim()); if (!name) { nsay.textContent = "Scrivi il nome del cliente."; return; }
+      e.target.disabled = true;
+      try {
+        let c = clients.find((x) => normT(x.name) === normT(name));
+        if (!c) { c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name }).select("id,name").single()); clients.push(c); clients.sort((a, b) => a.name.localeCompare(b.name)); }
+        pick("client:" + c.id); close();
+      } catch (er) { nsay.textContent = "Non riesco: " + (er.message || er); e.target.disabled = false; }
+    } }, "Crea cliente e usalo"), nsay);
+    ov.append(h("div", { class: "row" }, h("h1", { style: "margin:0" }, "Scegli il lavoro"), h("button", { type: "button", class: "ghost", onclick: close }, "Chiudi")), q,
+      clients ? h("button", { type: "button", class: "secondary", style: "width:100%;margin-bottom:6px", onclick: () => { nw.style.display = nw.style.display === "none" ? "block" : "none"; if (nw.style.display === "block") nn.focus(); } }, "➕ Cliente nuovo") : null, nw, list);
     document.body.append(ov);
   };
   show();
