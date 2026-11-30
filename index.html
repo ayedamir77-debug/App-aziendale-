@@ -166,8 +166,8 @@ const monthStart = () => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const STATUS = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Non più necessario" };
 /* NAME-START */
-const KINDS = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", altro: "Altro" };
-const KIND_FILE = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento" };
+const KINDS = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
+const KIND_FILE = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
 function slugName(s, max, upper) {
   const w = String(s == null ? "" : s).replace(/([A-Za-z])\./g, "$1").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, " e ").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
   return w.map((x) => (upper ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1).toLowerCase())).join("-").slice(0, max).replace(/-+$/, "");
@@ -1548,7 +1548,7 @@ async function matListView() {
     } catch (e) { sendMsg.textContent = "Non salvato: " + (e.message || e); }
     put.disabled = false;
   };
-  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp, put);
+  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, svgInfo ? "📐 Vuoi associare lo schema a un lavoro?" : "In quale lavoro?"), jp, put);
   drawItems();
   return [h("h1", {}, "🧰 Lista materiali"),
     h("div", { class: "note", style: "margin-top:0" }, "Scrivi o detta il materiale, una riga per ognuno. Controlli l'elenco e lo metti nel lavoro."),
@@ -1656,8 +1656,8 @@ async function sketchView() {
     if ((res.unclear || []).length) kids.push(h("div", { class: "note" }, h("strong", {}, "Da controllare: "), res.unclear.map(String).join(" · ")));
     if (items.length || svgInfo) kids.push(h("div", { class: "card" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp,
       items.length ? h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: async (e) => { const jid = $("sk_job").value, rows = items.filter((x) => x.desc.trim()); if (!jid) { msg.textContent = "Scegli prima il lavoro."; return; } e.target.disabled = true; try { chk(await sb.from("job_materials").insert(rows.map((x) => ({ job_id: jid, company_id: S.p.company_id, description: x.desc.trim(), quantity: x.qty, unit: (x.unit || "").trim() || null, added_by: S.p.id })))); msg.textContent = "✅ Messi " + rows.length + " materiali nel lavoro."; } catch (er) { msg.textContent = "Non salvato: " + (er.message || er); } e.target.disabled = false; } }, "➕ Metti il materiale nel lavoro") : null,
-      svgInfo ? h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: async (e) => { const jid = $("sk_job").value; if (!jid) { msg.textContent = "Scegli prima il lavoro."; return; } e.target.disabled = true; try { const b = await svgBlob(); await uploadDoc(new File([b], "schema.png", { type: "image/png" }), "altro", "Schema", jid, {}); msg.textContent = "✅ Schema salvato nei documenti del lavoro."; } catch (er) { msg.textContent = "Non salvato: " + (er.message || er); } e.target.disabled = false; } }, "📐 Salva lo schema nel lavoro") : null,
-      svgInfo ? h("button", { class: "ghost", style: "width:100%;margin-top:6px", onclick: async () => { const b = await svgBlob(), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "schema.png"; a.click(); } }, "⬇️ Scarica lo schema") : null, msg));
+      svgInfo ? h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: async (e) => { const jid = $("sk_job").value; if (!jid) { msg.textContent = "Scegli prima il lavoro."; return; } e.target.disabled = true; try { const b = await svgBlob(); await uploadDoc(new File([b], "schema.png", { type: "image/png" }), "schema", "Schema", jid, { party: res.title || "" }); msg.textContent = "✅ Schema salvato nei documenti del lavoro."; } catch (er) { msg.textContent = "Non salvato: " + (er.message || er); } e.target.disabled = false; } }, "✅ Sì, associa lo schema al lavoro") : null,
+      svgInfo ? h("button", { class: "ghost", style: "width:100%;margin-top:6px", onclick: async () => { const b = await svgBlob(), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "schema.png"; a.click(); } }, "⬇️ No, solo scaricalo") : null, msg));
     out.replaceChildren(...kids);
   };
   const run = h("button", { class: "primary", style: "width:100%;margin-top:12px" }, "✨ Leggi e riordina");
@@ -2516,15 +2516,15 @@ async function jobView(id) {
     sb.from("documents").select("*, profiles(full_name)").eq("job_id", id).order("created_at", { ascending: false }).then(chk)
   ]);
   const names = (j.job_assignments || []).map((a) => nameOf(a.user_id)).filter(Boolean);
-  const photos = docs.filter((d) => d.kind === "foto" && /^image\//.test(d.mime || "")), others = docs.filter((d) => !photos.includes(d));
+  const photos = docs.filter((d) => d.kind === "foto" && /^image\//.test(d.mime || "")), schemiD = docs.filter((d) => d.kind === "schema"), others = docs.filter((d) => !photos.includes(d) && !schemiD.includes(d));
   const urls = {};
-  if (photos.length) { const r = await sb.storage.from("docs").createSignedUrls(photos.map((d) => d.file_path), 3600); (r.data || []).forEach((x) => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
+  if (photos.length || schemiD.length) { const r = await sb.storage.from("docs").createSignedUrls([...photos, ...schemiD].map((d) => d.file_path), 3600); (r.data || []).forEach((x) => { if (x.signedUrl) urls[x.path] = x.signedUrl; }); }
   const reloadAfter = (fn) => async () => { if (await attempt(fn)) render(); };
   const reps = await repList([j.id], "Nessun rapportino su questo lavoro.").catch(() => null);
   const cost = OWNER() ? await jobCostCard(j, docs).catch(() => null) : null;
   if (S.jobTabFor !== id) { S.jobTabFor = id; S.jobTab = "stato"; }
   const tab = S.jobTab || "stato";
-  const tabs = h("div", { class: "chips", style: "margin:14px 0 6px" }, [["stato", "📌 Stato"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale" + (mats.length ? " (" + mats.length + ")" : "")], ["doc", "📎 Foto e documenti" + (docs.length ? " (" + docs.length + ")" : "")]].map(([k, l]) => h("button", { class: "chip" + (tab === k ? " on" : ""), onclick: () => { S.jobTab = k; render(); } }, l)));
+  const tabs = h("div", { class: "chips", style: "margin:14px 0 6px" }, [["stato", "📌 Stato"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale" + (mats.length ? " (" + mats.length + ")" : "")], ["sch", "📐 Schemi" + (schemiD.length ? " (" + schemiD.length + ")" : "")], ["doc", "📎 Foto e documenti" + (docs.length ? " (" + docs.length + ")" : "")]].map(([k, l]) => h("button", { class: "chip" + (tab === k ? " on" : ""), onclick: () => { S.jobTab = k; render(); } }, l)));
   return [
     h("div", { class: "row" }, h("h1", { style: "margin-right:8px" }, jobIcon(j.title) + " " + j.title), badge(j.status)),
     j.start_at ? h("p", { class: "when" }, "🕒 " + fDT(j.start_at) + (j.end_at ? " → " + fTime(j.end_at) : "")) : null,
@@ -2560,6 +2560,10 @@ async function jobView(id) {
     h("button", { class: "secondary", style: "width:100%;margin-bottom:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: isoDay(new Date()), job_id: j.id, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); } }, "📝 Scrivi un rapportino"),
 
 
+    ] : tab === "sch" ? [
+    h("h2", {}, "Schemi di questo lavoro"),
+    schemiD.length ? schemiD.map((d) => h("div", { class: "card" }, urls[d.file_path] ? h("a", { href: urls[d.file_path], target: "_blank", rel: "noopener" }, h("img", { src: urls[d.file_path], alt: "Schema", style: "width:100%;border-radius:8px;background:#fff" })) : null, docItem(d, false))) : h("p", { class: "muted" }, "Nessuno schema. Fai uno schema da «Appunti e schemi» e associalo a questo lavoro."),
+    h("button", { class: "secondary", style: "width:100%", onclick: () => go({ t: "sketch" }) }, "📐 Fai uno schema da un appunto"),
     ] : tab === "mat" ? [
     h("h2", {}, "Materiale usato"),
     mats.length ? h("div", { class: "card" }, mats.map((m, i) => h("div", { class: "row", style: i ? "border-top:1px solid #EAEDEF;padding-top:8px;margin-top:8px" : "" },
