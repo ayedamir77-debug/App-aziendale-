@@ -1,12 +1,18 @@
 # Backup notturno su Google Drive
 
-Ogni notte (03:30) GitHub Actions salva su Drive, nella cartella scelta:
-- `backup-light-project-AAAA-MM-GG.json.gz`: tutti i dati (ultimi 30)
-- `db-public-AAAA-MM-GG.sql.gz`: database completo: tabelle, regole (RLS), funzioni, dati (ultimi 30)
-- `db-sistema-utenti-AAAA-MM-GG.sql.gz`: utenti (auth) e archivio (storage), se riesce (ultimi 30)
-- cartella `Clienti/<Cliente>/<Lavoro>/` con dentro `Rapportini/` (un file di testo per rapportino, con ore, materiale e commenti) e `Foto e documenti/` (foto, bolle, fatture, con data e titolo nel nome)
-- `Documenti generali/` (documenti non legati a un lavoro), `Libreria tecnica/`, `Altri file/`
-- le foto e i documenti si copiano una volta sola e non si cancellano mai; i rapportini si aggiornano se li modifichi
+Ogni notte (03:30) GitHub Actions salva su Drive, nella cartella scelta, tutto in ordine come nell'app:
+
+- `Lavori/<Privati|Aziende|Comuni|Condomini|Altri>/<Cliente>/`
+  - `Dati cliente e fatturazione.txt`, cartella `Impianti/` (un file per impianto; la password non è nel testo)
+  - `<Lavoro>/` con: `Scheda lavoro.txt` (stato, date, squadra, ore totali), `Materiali.csv`, `Rapportini/`, `Bolle/`, `Fatture/`, `Preventivi/`, `Foto/`, `Schemi/`, `Altro/`
+- `Magazzino/<Categoria>/Articoli ….csv` e `Magazzino/Ore di lavoro/` (rapportini e riepilogo ore del magazzino)
+- `Biblioteca/<Categoria>/<Marca>/` (file) e `Biblioteca/Elenco schede.csv`
+- `Documenti senza lavoro/<Tipo>/<Negozio>/` (e `Bolle divise tra più lavori/`)
+- `Altri dati/` un file CSV per sezione: Mezzi, Spese, Ferie, Garanzie, Chat, Ore e presenze, Fatture emesse…
+- `Altri file/` (file dell'archivio non collegati a nulla)
+- `_Sicurezza/`: copia completa per il ripristino (`backup-light-project-AAAA-MM-GG.json.gz`, `db-public-….sql.gz`, `db-sistema-utenti-….sql.gz`), ultimi 30
+
+Regole: i file (foto, bolle, PDF) si copiano una sola volta; se nell'app li sposti di lavoro, al backup successivo vengono SPOSTATI nella cartella giusta (mai duplicati). I testi e i CSV si aggiornano solo se cambiano. Niente viene cancellato da Drive, tranne la sostituzione di un testo/CSV con la sua versione nuova e le copie di sicurezza più vecchie di 30.
 
 Il codice dell'app e delle funzioni è già in questo repository GitHub.
 Non salvabili (si rifanno a mano): i segreti di Supabase (GEMINI_API_KEY, GEMINI_MODEL).

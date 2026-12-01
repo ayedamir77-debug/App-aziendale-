@@ -4,7 +4,7 @@ import { readFileSync, existsSync } from "node:fs";
 const env = (k) => { const v = process.env[k]; if (!v) throw new Error("Manca il segreto " + k); return v; };
 const URL_ = env("SUPABASE_URL").replace(/\/$/, ""), KEY = env("SUPABASE_SERVICE_KEY");
 const SB = { apikey: KEY, Authorization: "Bearer " + KEY };
-const TABLES = ["companies", "profiles", "clients", "jobs", "job_assignments", "job_checklists", "job_materials", "reports", "time_entries", "leave_requests", "assets", "warranties", "documents", "invoices", "quotes", "expenses", "vehicles", "vehicle_deadlines", "km_log", "stock", "library", "checklists", "posts", "comments", "chat_messages", "push_subs", "push_config"];
+const TABLES = ["companies", "profiles", "clients", "jobs", "job_assignments", "job_checklists", "job_materials", "reports", "time_entries", "leave_requests", "assets", "warranties", "documents", "invoices", "quotes", "expenses", "vehicles", "vehicle_deadlines", "km_log", "stock", "library", "checklists", "posts", "comments", "chat_messages", "push_subs", "push_config", "sigle"];
 const KEEP = 30, BUCKET = "docs", day = new Date().toISOString().slice(0, 10);
 
 /* ---- Google Drive (uno o più account: principale, _2, _3) ---- */
@@ -61,14 +61,15 @@ const jsonGz = gzipSync(Buffer.from(JSON.stringify(out)));
 console.log("Dati: tabelle", Object.keys(out.tabelle).length, "righe", righe);
 
 async function toDrive() {
-await gUpload(`backup-light-project-${day}.json.gz`, jsonGz, ROOT, "application/gzip"); await prune("backup-light-project-", ROOT);
+const SEC = await gFolder("_Sicurezza", ROOT);
+await gUpload(`backup-light-project-${day}.json.gz`, jsonGz, SEC, "application/gzip"); await prune("backup-light-project-", SEC);
 /* ---- 2. database completo (struttura, regole, funzioni, utenti) ---- */
 for (const [file, nome] of [["/tmp/db-public.sql.gz", "db-public"], ["/tmp/db-sistema.sql.gz", "db-sistema-utenti"]]) {
-  if (existsSync(file)) { await gUpload(`${nome}-${day}.sql.gz`, readFileSync(file), ROOT, "application/gzip"); console.log("Caricato", nome); await prune(nome + "-", ROOT); }
+  if (existsSync(file)) { await gUpload(`${nome}-${day}.sql.gz`, readFileSync(file), SEC, "application/gzip"); console.log("Caricato", nome); await prune(nome + "-", SEC); }
   else console.log("File non presente (salto):", file);
 }
 
-/* ---- 3. archivio leggibile: Clienti / Lavoro / Foto e documenti + Rapportini ---- */
+/* ---- 3. archivio ordinato come nell'app: Lavori / Tipo / Cliente / Lavoro / (Rapportini, Bolle, Fatture, Preventivi, Foto, Schemi, Altro) ---- */
 const T = out.tabelle, byId = (a) => Object.fromEntries((a || []).map((x) => [x.id, x]));
 const clientsM = byId(T.clients), jobsM = byId(T.jobs), profM = byId(T.profiles), docsAll = T.documents || [], libAll = T.library || [];
 const safe = (x, fb = "Senza nome") => (String(x || "").replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)) || fb;
@@ -78,11 +79,27 @@ async function path(parent, ...names) {
   return cur;
 }
 const fmtDay = (d) => (d || "").slice(0, 10);
+const hrs = (m) => (m == null ? "—" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m");
+const hash = (t) => String(t.length) + ":" + [...t].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7);
+const TYPE = { privato: "Privati", azienda: "Aziende", comune: "Comuni", condominio: "Condomini" };
+const isMag = (j) => !!j && /^\s*(?:📦\s*)?Magazzino/iu.test(j.title || "");
+const csvCell = (v) => { if (v == null) return ""; const t = typeof v === "object" ? JSON.stringify(v) : String(v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+const toCsv = (rows, cols) => "﻿" + [cols.join(";"), ...rows.map((r) => cols.map((c) => csvCell(r[c])).join(";"))].join("\r\n");
+const allCols = (rows) => [...new Set(rows.flatMap((r) => Object.keys(r)))];
+
+// nomi cartella: se due lavori dello stesso cliente hanno lo stesso titolo, si aggiunge un codice breve
+const jobDir = {}; { const seen = {};
+  for (const j of Object.values(jobsM)) { const c = clientsM[j.client_id], k = (c ? c.id : "-") + "|" + safe(j.title).toLowerCase(); (seen[k] = seen[k] || []).push(j); }
+  for (const arr of Object.values(seen)) for (const j of arr) jobDir[j.id] = safe(j.title) + (arr.length > 1 ? " (" + j.id.slice(0, 4) + ")" : ""); }
+const clientDir = (c) => ["Lavori", TYPE[c.category] || "Altri", safe(c.name, "Cliente")];
 const jobPath = (jobId) => {
-  const j = jobsM[jobId]; if (!j) return ["Senza lavoro"];
+  const j = jobsM[jobId]; if (!j) return ["Documenti senza lavoro"];
+  if (isMag(j)) return ["Magazzino", "Ore di lavoro"];
   const c = clientsM[j.client_id];
-  return [c ? safe(c.name) : "Senza cliente", safe(j.title)];
+  return c ? [...clientDir(c), jobDir[j.id]] : ["Lavori", "Altri", "Senza cliente", jobDir[j.id]];
 };
+
+/* strumenti Drive */
 async function listTagged(kind) {
   const q = `appProperties has { key='kind' and value='${kind}' } and trashed=false`, res = new Map(); let page = "";
   do {
@@ -97,45 +114,115 @@ async function gUploadTagged(name, buf, parent, mime, props) {
   const up = await fetch(s2.headers.get("location"), { method: "PUT", headers: { "Content-Type": mime }, body: buf });
   if (!up.ok) throw new Error("Drive (invio) " + (await up.text()));
 }
-const hrs = (m) => (m == null ? "—" : Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m");
 
-// 3a. rapportini leggibili (si aggiornano se cambiano)
-const haveRep = await listTagged("rep"), comm = T.comments || [];
-let repNew = 0, repUp = 0;
+/* file di testo/CSV: si rifanno solo se cambiano (un file per ogni "id") */
+const haveTxt = await listTagged("txt"), haveRep = await listTagged("rep");
+let txtNew = 0, txtUp = 0;
+async function putText(id, name, names, text, mime = "text/plain") {
+  const v = hash(names.join("/") + "|" + name + "|" + text), old = haveTxt.get(id);
+  if (old && old.v === v) return;
+  const folder = await path(ROOT, ...names);
+  if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); txtUp++; } else txtNew++;
+  await gUploadTagged(name, Buffer.from(text, "utf8"), folder, mime, { kind: "txt", id, v });
+}
+
+// 3a. rapportini leggibili (si aggiornano se cambiano o se il lavoro cambia cartella)
+const comm = T.comments || []; let repNew = 0, repUp = 0;
 for (const r of T.reports || []) {
-  const j = jobsM[r.job_id], c = j && clientsM[j.client_id], who = [...new Set([r.user_id, ...(r.with_ids || [])])].map((u) => (profM[u] || {}).full_name || "?").join(", ");
+  const j = jobsM[r.job_id], c = j && clientsM[j.client_id], names = [...jobPath(r.job_id), ...(isMag(j) ? [] : ["Rapportini"])];
+  const who = [...new Set([r.user_id, ...(r.with_ids || [])])].map((u) => (profM[u] || {}).full_name || "?").join(", ");
   const cm = comm.filter((x) => x.ref_type === "report" && x.ref_id === r.id).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const txt = [`RAPPORTINO del ${fmtDay(r.day)}`, `Cliente: ${c ? c.name : "—"}`, `Lavoro: ${j ? j.title : "—"}`, `Fatto da: ${who}`, `Ore: ${hrs(r.minutes)}`, "", "Lavoro svolto:", r.summary || "—", "",
     "Materiale usato:", ...((r.materials || []).length ? r.materials.map((m) => `- ${m.desc}${m.qty != null ? ": " + m.qty + (m.unit ? " " + m.unit : "") : ""}`) : ["—"]),
     ...(cm.length ? ["", "Commenti:", ...cm.map((x) => `- ${(profM[x.user_id] || {}).full_name || "?"} (${fmtDay(x.created_at)}): ${x.body}`)] : [])].join("\n");
-  const v = String(txt.length) + ":" + [...txt].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) | 0, 7), old = haveRep.get(r.id);
+  const v = hash(names.join("/") + "|" + txt), old = haveRep.get(r.id);
   if (old && old.v === v) continue;
-  const folder = await path(ROOT, "Clienti", ...jobPath(r.job_id), "Rapportini");
+  const folder = await path(ROOT, ...names);
   if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); repUp++; } else repNew++;
   await gUploadTagged(`${fmtDay(r.day)}_${safe((profM[r.user_id] || {}).full_name, "rapportino")}_${r.id.slice(0, 6)}.txt`, Buffer.from(txt, "utf8"), folder, "text/plain", { kind: "rep", id: r.id, v });
 }
 console.log(`Rapportini: ${(T.reports || []).length} totali, ${repNew} nuovi, ${repUp} aggiornati`);
 
-// 3b. foto e documenti (solo i nuovi, mai cancellati)
-const haveDoc = await listTagged("doc"), used = new Set();
-let nuovi = 0, errori = 0;
+// 3b. clienti, impianti, schede lavoro, materiali, preventivi
+const people = (ids) => (ids || []).map((u) => (profM[u] || {}).full_name || "?").join(", ") || "—";
+for (const c of Object.values(clientsM)) {
+  if (/^\s*(?:📦\s*)?Magazzino\s*$/iu.test(c.name || "")) continue;
+  const lines = [`CLIENTE: ${c.name}`, `Tipo: ${TYPE[c.category] || "Altro / da classificare"}`, c.phone && `Telefono: ${c.phone}`, c.email && `Email: ${c.email}`, c.address && `Indirizzo: ${c.address}`, c.notes && `Note: ${c.notes}`,
+    "", "DATI PER LA FATTURA", `Ragione sociale: ${c.billing_name || "—"}`, `P. IVA: ${c.vat_number || "—"}`, `Cod. fiscale: ${c.tax_code || "—"}`, `SDI / PEC: ${c.sdi_pec || "—"}`, `Sede fatturazione: ${c.billing_address || "—"}`].filter((x) => x !== null && x !== undefined && x !== false);
+  await putText("cli:" + c.id, "Dati cliente e fatturazione.txt", clientDir(c), lines.join("\n"));
+  for (const a of (T.assets || []).filter((x) => x.client_id === c.id)) {
+    await putText("ast:" + a.id, safe(a.title, "Impianto") + ".txt", [...clientDir(c), "Impianti"], [`IMPIANTO: ${a.title}`, `Cliente: ${c.name}`, a.address_url && `Indirizzo / IP / link: ${a.address_url}`, a.username && `Utente: ${a.username}`, "(la password non è nel file di testo: è nel backup completo in _Sicurezza)", "", "Note:", a.notes || "—"].filter(Boolean).join("\n"));
+  }
+}
+for (const a of (T.assets || []).filter((x) => !clientsM[x.client_id])) await putText("ast:" + a.id, safe(a.title, "Impianto") + ".txt", ["Lavori", "Altri", "Senza cliente", "Impianti"], [`IMPIANTO: ${a.title}`, a.address_url && `Indirizzo / IP / link: ${a.address_url}`, a.username && `Utente: ${a.username}`, "", a.notes || ""].filter((x) => x !== null && x !== undefined && x !== false).join("\n"));
+
+const STATO = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Annullato" };
+for (const j of Object.values(jobsM)) {
+  if (isMag(j)) continue;
+  const names = jobPath(j.id), c = clientsM[j.client_id], reps = (T.reports || []).filter((r) => r.job_id === j.id), tot = reps.reduce((s, r) => s + (r.minutes || 0), 0);
+  const team = (T.job_assignments || []).filter((x) => x.job_id === j.id).map((x) => x.user_id);
+  await putText("job:" + j.id, "Scheda lavoro.txt", names, [`LAVORO: ${j.title}`, `Cliente: ${c ? c.name : "—"}`, `Stato: ${STATO[j.status] || j.status || "—"}`, j.address && `Indirizzo: ${j.address}`, `Inizio: ${j.start_at ? j.start_at.slice(0, 16).replace("T", " ") : "—"}`, `Fine: ${j.end_at ? j.end_at.slice(0, 16).replace("T", " ") : "—"}`, `Squadra: ${people(team)}`,
+    `Ore totali (dai rapportini): ${hrs(tot)} in ${reps.length} rapportini`, "", "Descrizione:", j.description || "—", "", "Note di cantiere:", j.field_notes || "—"].filter((x) => x !== null && x !== undefined && x !== false).join("\n"));
+  const mats = (T.job_materials || []).filter((m) => m.job_id === j.id).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
+  if (mats.length) await putText("mat:" + j.id, "Materiali.csv", names, toCsv(mats.map((m) => ({ Descrizione: m.description, Quantità: m.quantity, Unità: m.unit, Aggiunto: fmtDay(m.created_at), Da: (profM[m.added_by] || {}).full_name || "" })), ["Descrizione", "Quantità", "Unità", "Aggiunto", "Da"]), "text/csv");
+}
+for (const q of T.quotes || []) {
+  const j = jobsM[q.job_id], c = clientsM[q.client_id] || (j && clientsM[j.client_id]);
+  const names = j && !isMag(j) ? [...jobPath(j.id), "Preventivi"] : c ? [...clientDir(c), "Preventivi"] : ["Documenti senza lavoro", "Preventivi"];
+  const items = Array.isArray(q.items) ? q.items : [];
+  await putText("qt:" + q.id, `Preventivo ${safe(q.number || q.id.slice(0, 6))} ${safe(q.title, "")}`.trim() + ".txt", names, [`PREVENTIVO ${q.number || ""} ${q.title || ""}`.trim(), `Cliente: ${c ? c.name : "—"}`, `Data: ${q.quote_date || "—"}   Valido fino: ${q.valid_until || "—"}   Stato: ${q.status || "—"}`, `IVA: ${q.vat_rate ?? "—"}%   Sconto: ${q.discount ?? 0}   Pagamento: ${q.payment || "—"}`, "", "Voci:", ...(items.length ? items.map((x) => "- " + Object.values(x).filter((v) => v !== null && v !== "" && typeof v !== "object").join(" | ")) : ["—"]), "", "Note:", q.notes || "—", "", "(dati completi in JSON)", JSON.stringify(q)].join("\n"));
+}
+
+// 3c. Magazzino per categoria + ore
+const STK = [["Cavi e fili", /cav[oi]|fg1|fg16|fs17|h07|n07|friarel|cordina|filo|treccia|ftp|utp|coax|rg\d/i], ["Quadri e protezioni", /interr|inerr|diff|magnet|salvavita|sezionat|spd|scaricat|contattor|rel[eè]|quadro|centralino|portella|telaio|modulo din|fusibil|barra/i], ["Prese e interruttori", /pres[ae]|spin[ae]|deviator|pulsant|placca|supporto|frutto|comando|dimmer|serie civile|vimar|bticino/i], ["Scatole e cassette", /cassett|scatol|contenit|derivaz|pozzett|custodia|armadio|box/i], ["Fissaggi, tubi e nastri", /graffett|fascett|nastro|tass|vite|viti|tub[oi]|guaina|canal|cana[lp]|morsett|capicorda|dispersor|collar|staffa|tassell|isol/i], ["Illuminazione", /lamp|led|faretto|plafon|proiettor|luce|illumin|emergenza/i], ["Domotica e termostati", /termostat|sonda|sensore|came|bticino my|shelly|ripetitor|router|domot|attuator|centralina|telecom|citofon|video/i]];
+const stkCat = (r) => { const t = [r.description, r.code].join(" "); for (const [n, re] of STK) if (re.test(t)) return n; return "Altro"; };
+const byCat = {}; for (const r of T.stock || []) (byCat[stkCat(r)] = byCat[stkCat(r)] || []).push(r);
+for (const [cat, rows] of Object.entries(byCat)) await putText("stk:" + cat, `Articoli ${cat}.csv`, ["Magazzino", cat], toCsv(rows.map((r) => ({ Codice: r.code, Descrizione: r.description, Quantità: r.quantity, Unità: r.unit, Dove: r.location, Note: r.note, Aggiornato: fmtDay(r.updated_at) })), ["Codice", "Descrizione", "Quantità", "Unità", "Dove", "Note", "Aggiornato"]), "text/csv");
+const magRep = (T.reports || []).filter((r) => isMag(jobsM[r.job_id]));
+if (magRep.length) await putText("mag:ore", "Ore magazzino.csv", ["Magazzino", "Ore di lavoro"], toCsv(magRep.sort((a, b) => (a.day || "").localeCompare(b.day || "")).map((r) => ({ Giorno: r.day, Ore: hrs(r.minutes), Minuti: r.minutes, Chi: people([r.user_id, ...(r.with_ids || [])]), Lavoro: r.summary })), ["Giorno", "Ore", "Minuti", "Chi", "Lavoro"]), "text/csv");
+
+// 3d. elenco biblioteca + dati delle altre sezioni (un file ciascuna)
+if (libAll.length) await putText("lib:elenco", "Elenco schede.csv", ["Biblioteca"], toCsv(libAll.map((l) => ({ Categoria: l.category, Marca: l.brand, Modello: l.model, Titolo: l.title, Link: l.url, File: l.file_name, Note: l.note })), ["Categoria", "Marca", "Modello", "Titolo", "Link", "File", "Note"]), "text/csv");
+const SEZ = { vehicles: "Mezzi", vehicle_deadlines: "Mezzi - scadenze", km_log: "Mezzi - chilometri", expenses: "Spese", leave_requests: "Ferie e permessi", warranties: "Garanzie e manutenzioni", chat_messages: "Chat", time_entries: "Ore e presenze", posts: "Bacheca", comments: "Commenti", invoices: "Fatture emesse", checklists: "Modelli checklist", sigle: "Sigle schemi" };
+for (const [t, nome] of Object.entries(SEZ)) { const rows = T[t] || []; if (rows.length) await putText("tab:" + t, nome + ".csv", ["Altri dati"], toCsv(rows, allCols(rows)), "text/csv"); }
+console.log(`Testi e tabelle: ${txtNew} nuovi, ${txtUp} aggiornati`);
+
+// 3e. foto e documenti: ogni file va nella cartella giusta; se è già su Drive ma in un altro posto viene spostato (mai duplicato)
+const haveDoc = await listTagged("doc"), haveOther = await listTagged("other"), used = new Set();
+let nuovi = 0, spostati = 0, errori = 0;
 async function copyFile(storagePath, name, folderId, props) {
   const r = await fetch(`${URL_}/storage/v1/object/${BUCKET}/${storagePath.split("/").map(encodeURIComponent).join("/")}`, { headers: SB });
   if (!r.ok) throw new Error("download " + r.status);
   await gUploadTagged(name, Buffer.from(await r.arrayBuffer()), folderId, r.headers.get("content-type") || "application/octet-stream", props);
 }
+async function moveFile(have, name, folderId, props) {
+  const cur = await (await fetch(`https://www.googleapis.com/drive/v3/files/${have.id}?fields=parents`, { headers: G })).json();
+  const rm = (cur.parents || []).filter((p) => p !== folderId).join(",");
+  const r = await fetch(`https://www.googleapis.com/drive/v3/files/${have.id}?addParents=${folderId}${rm ? "&removeParents=" + rm : ""}&fields=id`, { method: "PATCH", headers: { ...G, "Content-Type": "application/json" }, body: JSON.stringify({ name, appProperties: props }) });
+  if (!r.ok) throw new Error("spostamento " + (await r.text()));
+}
+async function place(map, kind, id, storagePath, name, names) {
+  const key = names.join("/"), have = map.get(id), props = { kind, id, v: key };
+  if (have && have.v === key) return;
+  const folder = await path(ROOT, ...names);
+  if (have) { await moveFile(have, name, folder, props); spostati++; } else { await copyFile(storagePath, name, folder, props); nuovi++; }
+}
+const KIND = { foto: "Foto", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", schema: "Schemi", scontrino: "Scontrini", altro: "Altro", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti" };
+const docSplit = (d) => Array.isArray(d.items) && d.items.filter((x) => x && x.desc).length > 0 && d.items.filter((x) => x && x.desc).every((x) => x.moved);
 for (const d of docsAll) {
   if (!d.file_path) continue; used.add(d.file_path);
-  if (haveDoc.has(d.id)) continue;
   try {
-    const kindName = { foto: "Foto", bolla: "Bolle", fattura: "Fatture", altro: "Documenti" }[d.kind] || "Documenti";
-    const folder = d.job_id ? await path(ROOT, "Clienti", ...jobPath(d.job_id), "Foto e documenti") : await path(ROOT, "Documenti generali", kindName);
+    const kn = KIND[d.kind] || "Altro", j = jobsM[d.job_id];
+    let names;
+    if (j && !isMag(j)) names = [...jobPath(j.id), kn];
+    else if (d.kind === "bolla" || d.kind === "fattura" || d.kind === "scontrino") names = ["Documenti senza lavoro", docSplit(d) ? "Bolle divise tra più lavori" : kn, safe(d.counterparty, "Senza negozio")];
+    else names = ["Documenti senza lavoro", kn];
     const ext = ((d.file_name || d.file_path).match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
-    await copyFile(d.file_path, `${fmtDay(d.doc_date || d.created_at)}_${kindName}_${safe(d.title || d.file_name, "file")}_${d.id.slice(0, 6)}${ext}`, folder, { kind: "doc", id: d.id });
-    nuovi++;
+    const nm = `${fmtDay(d.doc_date || d.created_at)}_${kn}_${safe([d.counterparty, d.doc_number].filter(Boolean).join(" ") || d.title || (d.file_name || "").replace(/\.[A-Za-z0-9]{2,5}$/, ""), "file")}_${d.id.slice(0, 6)}${ext}`;
+    await place(haveDoc, "doc", d.id, d.file_path, nm, names);
   } catch (e) { errori++; console.log("File non copiato:", d.file_path, e.message); }
 }
-// 3c. file dell'archivio che non sono documenti (libreria tecnica, altro): copia piatta
+// file dell'archivio che non sono documenti: biblioteca (categoria / marca) e altri file
 async function listObjects(prefix = "") {
   const res = [];
   for (let off = 0; ; off += 1000) {
@@ -147,14 +234,16 @@ async function listObjects(prefix = "") {
   }
   return res;
 }
-const otherFolder = await path(ROOT, "Altri file"), haveOther = new Set((await gList(`'${otherFolder}' in parents and trashed=false`)).map((f) => f.name));
-const objs = await listObjects(); let altri = 0;
+const objs = await listObjects();
 for (const p of objs) {
-  if (used.has(p)) continue; const name = p.replaceAll("/", "__"); if (haveOther.has(name)) continue;
+  if (used.has(p) || /(^|\/)logo_|sites\.json$/.test(p)) continue;
   const lib = libAll.find((l) => l.file_path === p);
-  try { await copyFile(p, lib ? "Libreria_" + safe(lib.title) + "_" + name.slice(-12) : name, lib ? await path(ROOT, "Libreria tecnica") : otherFolder, { kind: "other", id: p }); altri++; } catch (e) { errori++; console.log("File non copiato:", p, e.message); }
+  try {
+    if (lib) await place(haveOther, "other", p, p, "Libreria_" + safe(lib.title) + "_" + p.slice(-12).replaceAll("/", "_"), ["Biblioteca", safe(lib.category, "Altro"), safe(lib.brand, "Senza marca")]);
+    else await place(haveOther, "other", p, p, p.replaceAll("/", "__"), ["Altri file"]);
+  } catch (e) { errori++; console.log("File non copiato:", p, e.message); }
 }
-console.log(`File: ${docsAll.length} documenti (${nuovi} nuovi), ${altri} altri file nuovi, ${errori} errori`);
+console.log(`File: ${docsAll.length} documenti, ${nuovi} nuovi, ${spostati} spostati nella cartella giusta, ${errori} errori`);
 if (errori) process.exitCode = 1;
 
 }
