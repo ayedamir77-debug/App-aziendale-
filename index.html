@@ -3765,7 +3765,7 @@ const r2 = (n) => Math.round(n * 100) / 100;
 const isoDay = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const dd = (s) => new Date(s + "T12:00:00");
 const fDay = (s) => (s ? dd(s).toLocaleDateString("it-IT") : "");
-const qNet = (q) => r2((q.items || []).reduce((s, x) => s + num(x.q) * num(x.p), 0));
+const qNet = (q) => r2((q.items || []).reduce((s, x) => s + num(x.q) * num(x.p), 0) - num(q.discount));
 const qTot = (q) => r2(qNet(q) * (1 + num(q.vat_rate) / 100));
 const chipBar = (list, cur, set) => h("div", { class: "chips" }, list.map(([k, l]) => h("button", { class: "chip" + (cur === k ? " on" : ""), onclick: () => set(k) }, l)));
 
@@ -3990,15 +3990,20 @@ async function quoteForm(id) {
     for (const x of r) { const m = /^(\d{4})-(\d+)$/.exec(x.number || ""); if (m && +m[1] === yr) mx = Math.max(mx, +m[2]); }
     number = yr + "-" + String(mx + 1).padStart(3, "0");
   }
-  const items = q ? (q.items || []).map((x) => ({ ...x })) : [{ d: "", q: 1, u: "pz", p: "" }];
+  const items = q ? (q.items || []).map((x) => ({ ...x })) : [{ d: "", q: 1, u: "pz", p: "", s: "f" }];
+  let hourly = q && q.hourly != null ? q.hourly : (((q && q.items) || []).find((x) => x.s === "m") || {}).p || 35, disc = q ? num(q.discount) : 0;
   let rate = q ? num(q.vat_rate) : hasVat() ? 22 : 0;
   const box = h("div"), tot = h("div", { class: "note" });
-  const calc = () => { const net = qNet({ items }), v = r2(net * (hasVat() ? rate : 0) / 100); tot.textContent = hasVat() ? "Imponibile " + money(net) + " · IVA " + money(v) + " · Totale " + money(r2(net + v)) : "Totale " + money(net); };
+  const calc = () => { items.forEach((x) => { if (x.s === "m") x.p = num(hourly); }); const net = qNet({ items, discount: disc }), v = r2(net * (hasVat() ? rate : 0) / 100); tot.textContent = hasVat() ? "Imponibile " + money(net) + " · IVA " + money(v) + " · Totale " + money(r2(net + v)) : "Totale " + money(net); };
   const draw = () => {
     box.replaceChildren(...items.map((it, i) => h("div", { class: "card" },
-      h("label", { style: "margin-top:0" }, "Voce " + (i + 1)), h("textarea", { rows: "2", placeholder: "Descrizione", oninput: (e) => { it.d = e.target.value; } }, it.d || ""),
-      h("div", { class: "sp", style: "margin-top:8px" }, h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Quantità", value: it.q, oninput: (e) => { it.q = e.target.value; calc(); } }), h("input", { placeholder: "Unità", value: it.u || "", oninput: (e) => { it.u = e.target.value; } })),
-      h("input", { type: "number", inputmode: "decimal", step: "0.01", placeholder: hasVat() ? "Prezzo unitario € (senza IVA)" : "Prezzo unitario €", style: "margin-top:8px", value: it.p, oninput: (e) => { it.p = e.target.value; calc(); } }),
+      h("label", { style: "margin-top:0" }, "Voce " + (i + 1)),
+      h("select", { "aria-label": "Tipo di voce", onchange: (e) => { it.s = e.target.value; if (it.s === "m") it.u = "ore"; draw(); } }, h("option", { value: "f", selected: it.s !== "m" }, "📦 Fornitura (materiale)"), h("option", { value: "m", selected: it.s === "m" }, "👷 Manodopera (ore)")),
+      h("textarea", { rows: "2", placeholder: "Descrizione", style: "margin-top:8px", oninput: (e) => { it.d = e.target.value; } }, it.d || ""),
+      it.s === "m"
+        ? h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Ore", "aria-label": "Ore", style: "margin-top:8px", value: it.q, oninput: (e) => { it.q = e.target.value; calc(); } })
+        : [h("div", { class: "sp", style: "margin-top:8px" }, h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Quantità", value: it.q, oninput: (e) => { it.q = e.target.value; calc(); } }), h("input", { placeholder: "Unità", value: it.u || "", oninput: (e) => { it.u = e.target.value; } })),
+          h("input", { type: "number", inputmode: "decimal", step: "0.01", placeholder: hasVat() ? "Prezzo unitario € (senza IVA)" : "Prezzo unitario €", style: "margin-top:8px", value: it.p, oninput: (e) => { it.p = e.target.value; calc(); } })],
       items.length > 1 ? h("button", { class: "ghost", style: "color:#A32121;margin-top:6px", onclick: () => { items.splice(i, 1); draw(); } }, "Rimuovi voce") : null)));
     calc();
   };
@@ -4012,68 +4017,165 @@ async function quoteForm(id) {
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "q_date" }, "Data"), h("input", { id: "q_date", type: "date", value: q?.quote_date || isoDay(new Date()) })),
       h("div", {}, h("label", { for: "q_val" }, "Valido fino al"), h("input", { id: "q_val", type: "date", value: q ? q.valid_until || "" : isoDay(new Date(Date.now() + 30 * 864e5)) }))),
     h("h2", {}, "Voci"), box,
-    h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ d: "", q: 1, u: "pz", p: "" }); draw(); } }, "+ Aggiungi voce"),
+    h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ d: "", q: 1, u: "pz", p: "", s: "f" }); draw(); } }, "+ Aggiungi voce"),
+    h("div", { class: "sp" }, h("div", {}, h("label", { for: "q_hr" }, "Manodopera € all'ora"), h("input", { id: "q_hr", type: "number", inputmode: "decimal", step: "0.01", value: hourly, oninput: (e) => { hourly = e.target.value; calc(); } })), h("div", {}, h("label", { for: "q_dc" }, "Sconto €"), h("input", { id: "q_dc", type: "number", inputmode: "decimal", step: "0.01", value: disc || "", placeholder: "0", oninput: (e) => { disc = num(e.target.value); calc(); } }))),
     hasVat() ? [h("label", { for: "q_rate" }, "Aliquota IVA"), h("select", { id: "q_rate", onchange: (e) => { rate = num(e.target.value); calc(); } }, RATES.map((r) => h("option", { value: r, selected: r === rate }, r + "%")))] : null,
     tot,
-    h("label", { for: "q_notes" }, "Note e condizioni (pagamento, tempi…)"), h("textarea", { id: "q_notes", rows: "3" }, q?.notes || ""),
+    h("label", { for: "q_pay" }, "Pagamenti"), h("textarea", { id: "q_pay", rows: "2" }, q ? q.payment || "" : QPAY),
+    h("label", { for: "q_notes" }, "Altre note (facoltative)"), h("textarea", { id: "q_notes", rows: "2" }, q?.notes || ""),
     h("button", { class: "primary", onclick: async (e) => {
       e.target.disabled = true;
       const ok = await attempt(async () => {
-        const clean = items.filter((x) => String(x.d || "").trim() || num(x.p)).map((x) => ({ d: String(x.d || "").trim(), q: num(x.q) || 1, u: String(x.u || "").trim(), p: num(x.p) }));
+        const clean = items.filter((x) => String(x.d || "").trim() || num(x.p)).map((x) => ({ d: String(x.d || "").trim(), q: num(x.q) || 1, u: String(x.u || "").trim(), p: x.s === "m" ? num(hourly) : num(x.p), s: x.s === "m" ? "m" : "f" }));
         if (!clean.length) throw new Error("Aggiungi almeno una voce");
         const nb = $("q_num").value.trim(); if (!nb) throw new Error("Inserisci il numero");
         let client_id = $("q_cl").value || null; const nn = $("q_new").value.trim();
         if (!client_id && nn) { client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nn }).select().single()).id; }
-        const payload = { number: nb, title: $("q_title").value.trim() || null, client_id, quote_date: $("q_date").value || isoDay(new Date()), valid_until: $("q_val").value || null, items: clean, vat_rate: hasVat() ? rate : 0, notes: $("q_notes").value.trim() || null };
+        const payload = { number: nb, title: $("q_title").value.trim() || null, client_id, quote_date: $("q_date").value || isoDay(new Date()), valid_until: $("q_val").value || null, items: clean, vat_rate: hasVat() ? rate : 0, notes: $("q_notes").value.trim() || null, discount: num(disc), hourly: items.some((x) => x.s === "m") ? num(hourly) : null, payment: $("q_pay").value.trim() || null };
         if (id) chk(await sb.from("quotes").update(payload).eq("id", id)); else chk(await sb.from("quotes").insert({ ...payload, company_id: S.p.company_id }));
       });
       if (ok) back(); else e.target.disabled = false;
     } }, "Salva preventivo")
   ];
 }
+const QDEF = { name: "LIGHT PROJECT SOCIETA’ A", name2: "RESPONSABILITA’ LIMITATA SEMPLIFICATA", addr1: "VIA CESARE BATTISTI 5/A", addr2: "15040 FRASSINETO PO (AL)", cf: "02803650064", phone: "+39 3775200418", mail: "LightProjectsrls@libero.it", city: "Frassineto Po" };
+const QPAY = "30% acconto sulla fornitura ad accettazione del preventivo e acconti da concordare a contratto";
+const loadImg = (src) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = src; });
+const eur = (n) => { const v = Math.abs(Math.round(n * 100) / 100).toFixed(2), [i, d] = v.split("."); return (n < 0 ? "-" : "") + "€ " + i.replace(/\B(?=(\d{3})+(?!\d))/g, ".") + "," + d; };
+const qSplit = (s) => { const t = String(s || "").trim(); if (!t) return []; const m = /^(.*?)[\s,]+(\d{5}\b.*)$/.exec(t); return m && m[1] ? [m[1].replace(/[\s,]+$/, ""), m[2]] : [t]; };
+/* modello comune a PDF ed Excel: il preventivo come lo vuole Amir (Forniture / Manodopera / sconto / condizioni) */
+function qModel(q, cl) {
+  const c0 = co(), own = c0.vat_number && c0.address;
+  const head = own ? { l: [c0.name, ...qSplit(c0.address), "C.F. e P.I.: " + (c0.vat_number || c0.tax_code)], phone: c0.phone || QDEF.phone, mail: c0.email || QDEF.mail, city: QDEF.city }
+    : { l: [QDEF.name, QDEF.name2, QDEF.addr1, QDEF.addr2, "C.F. e P.I.: " + QDEF.cf], phone: c0.phone || QDEF.phone, mail: c0.email || QDEF.mail, city: QDEF.city };
+  const items = q.items || [], forn = items.filter((x) => x.s !== "m").map((x) => ({ d: x.d, p: num(x.p), q: num(x.q), u: x.u || "", t: r2(num(x.q) * num(x.p)) })),
+    man = items.filter((x) => x.s === "m").map((x) => ({ d: x.d, q: num(x.q), t: r2(num(x.q) * num(x.p)) }));
+  const tf = r2(forn.reduce((s, x) => s + x.t, 0)), tm = r2(man.reduce((s, x) => s + x.t, 0)), tot = r2(tf + tm), disc = num(q.discount), fin = r2(tot - disc);
+  const hourly = q.hourly != null && q.hourly !== "" ? num(q.hourly) : (items.find((x) => x.s === "m") ? num(items.find((x) => x.s === "m").p) : 0);
+  const days = q.valid_until ? Math.max(0, Math.round((dd(q.valid_until) - dd(q.quote_date)) / 864e5)) : 30;
+  const rate = hasVat() ? num(q.vat_rate) : 0, vatAmt = r2(fin * rate / 100);
+  const forf = c0.tax_regime === "forfettario";
+  return { head, client: cl ? [cl.name, ...qSplit(cl.address)] : [], date: fDay(q.quote_date), title: q.title || "", forn, man, tf, tm, tot, disc, fin, hourly, both: !!(forn.length && man.length), rate, vatAmt,
+    cond: [forf ? "Operazione senza applicazione dell'IVA ai sensi dell'art. 1, commi 54-89, L. 190/2014 (regime forfettario)." : "I prezzi indicati sono sempre da ritenersi IVA ESCLUSA", "Esclusioni fornitura: tutto quanto sopra non descritto", "I componenti possono variare a seconda delle vostre esigenze"],
+    pay: q.payment || "da convenire a contratto", valid: days + " Giorni", notes: q.notes || "" };
+}
 async function quotePdf(q, cl) {
-  const c0 = co(), vat = hasVat(), W = 1240, H = 1754, M = 90, FONT = "Arial, Helvetica, sans-serif";
-  const cvs = []; let g, y;
-  const newPage = () => { const cv = document.createElement("canvas"); cv.width = W; cv.height = H; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.fillStyle = "#14202B"; g.textBaseline = "top"; y = M; cvs.push(cv); };
-  const font = (sz, bold) => { g.font = (bold ? "bold " : "") + sz + "px " + FONT; };
-  const lines = (t, maxW) => { const out = []; for (const para of String(t || "").split("\n")) { let cur = ""; for (const w of para.split(/\s+/)) { const s = cur ? cur + " " + w : w; if (g.measureText(s).width > maxW && cur) { out.push(cur); cur = w; } else cur = s; } out.push(cur); } return out; };
-  const text = (t, x, yy, align, color) => { g.textAlign = align || "left"; if (color) g.fillStyle = color; g.fillText(t, x, yy); g.fillStyle = "#14202B"; };
-  newPage();
-  font(46, true); text(c0.name || "", M, y); y += 64;
-  font(24);
-  for (const l of [c0.vat_number ? "P.IVA " + c0.vat_number : "", c0.tax_code ? "C.F. " + c0.tax_code : "", c0.address || "", [c0.phone, c0.email].filter(Boolean).join("   ·   ")].filter(Boolean)) { text(l, M, y, "left", "#4E5A66"); y += 32; }
-  y += 30; font(40, true); text("PREVENTIVO n. " + q.number, M, y); y += 56;
-  font(26); text("Data: " + fDay(q.quote_date) + (q.valid_until ? "      Valido fino al: " + fDay(q.valid_until) : ""), M, y); y += 52;
-  if (cl) {
-    font(22, true); text("CLIENTE", M, y, "left", "#4E5A66"); y += 30; font(28, true); text(cl.name, M, y); y += 40; font(24);
-    for (const l of [cl.address, cl.phone, cl.email].filter(Boolean)) { text(l, M, y); y += 32; }
-    y += 20;
+  const m = qModel(q, cl), W = 1240, H = 1754, M = 90, SF = "Arial, Helvetica, sans-serif", SR = "'Times New Roman', Times, serif";
+  const [lgo, lgw] = await Promise.all([loadImg("logo.png"), loadImg("logo-wide.png")]);
+  const cvs = []; let g, y, first = true;
+  const xp = 820, xq = 960, xt = W - M, yMax = H - 270, descW = 520;
+  const T = (t, x, yy, al, f, col) => { g.font = f || "24px " + SF; g.textAlign = al || "left"; g.fillStyle = col || "#14202B"; g.fillText(t, x, yy); };
+  const U = (t, x, yy, al, f) => { T(t, x, yy, al, f); const w = g.measureText(t).width, x0 = al === "right" ? x - w : x; g.fillStyle = "#14202B"; g.fillRect(x0, yy + 30, w, 2); };
+  const wrap = (t, maxW, f) => { g.font = f || "24px " + SF; const out = []; for (const para of String(t || "").split("\n")) { let cur = ""; for (const w of para.split(/\s+/)) { const s = cur ? cur + " " + w : w; if (g.measureText(s).width > maxW && cur) { out.push(cur); cur = w; } else cur = s; } out.push(cur); } return out; };
+  const hr = (yy) => { g.fillStyle = "#9AA3AB"; for (let x = M; x < W - M; x += 8) g.fillRect(x, yy, 5, 2); g.fillStyle = "#14202B"; };
+  const newPage = () => {
+    const cv = document.createElement("canvas"); cv.width = W; cv.height = H; g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.textBaseline = "top"; cvs.push(cv);
+    m.head.l.forEach((l, i) => T(l, M, 70 + i * 29, "left", "bold italic 22px " + SR));
+    if (lgo) g.drawImage(lgo, M + 330, 78, 150, 150);
+    if (first) {
+      T("Frassineto Po  " + m.date, 720, 70, "left", "24px " + SF);
+      if (m.client.length) { T("Spett.", 720, 140, "left", "24px " + SF); m.client.forEach((l, i) => T(l, 720, 176 + i * 36, "left", (i ? "26px " + SF : "bold 28px " + SR))); }
+    }
+    hr(290); y = 330;
+    hr(H - 235);
+    if (lgw) g.drawImage(lgw, M, H - 215, 400, Math.round(400 * lgw.height / lgw.width));
+    T("Telefono: " + m.head.phone, 560, H - 175, "left", "bold italic 28px " + SR);
+    T("Mail:", 560, H - 120, "left", "bold italic 28px " + SR); T(m.head.mail, 660, H - 120, "left", "bold italic 28px " + SR, "#1F2A9C");
+  };
+  newPage(); first = false;
+  for (const l of wrap(m.title, W - 2 * M, "bold 34px " + SF)) { T(l, M, y, "left", "bold 34px " + SF); y += 46; }
+  y += 40;
+  const colHead = (a, b, c) => { if (a) T(a, xp, y, "right", "bold 22px " + SF); if (b) T(b, xq, y, "right", "bold 22px " + SF); T(c, xt, y, "right", "bold 22px " + SF); y += 50; };
+  const row = (d, a, b, c) => { const ls = wrap(d, descW), rh = Math.max(1, ls.length) * 32 + 30; if (y + rh > yMax) { newPage(); }
+    ls.forEach((l, i) => T(l, M, y + i * 32)); if (a != null) T(a, xp, y, "right"); if (b != null) T(b, xq, y, "right"); T(c, xt, y, "right"); y += rh; };
+  if (m.forn.length) {
+    if (m.both) { U("Forniture:", M, y, "left", "bold 30px " + SF); y += 12; }
+    colHead("Prezzo cad.€", "Quantità", "Tot."); y += 6;
+    for (const x of m.forn) row(x.d, eur(x.p), String(x.q).replace(".", ",") + (x.u && x.u !== "pz" ? " " + x.u : ""), eur(x.t));
+    if (y + 100 > yMax) newPage();
+    y += 6; U(m.both ? "Totale spesa per la fornitura:" : "Totale complessivo:", xq + 20, y, "right", "bold italic 24px " + SR); T(eur(m.both ? m.tf : m.tot), xt, y, "right"); y += 70;
   }
-  if (q.title) { font(28, true); for (const l of lines("Oggetto: " + q.title, W - 2 * M)) { text(l, M, y); y += 38; } y += 10; }
-  const xq = 790, xp = 960, xa = W - M;
-  const head = () => { g.fillStyle = "#EEF0F2"; g.fillRect(M, y, W - 2 * M, 50); g.fillStyle = "#14202B"; font(22, true); text("Descrizione", M + 14, y + 13); text("Q.tà", xq, y + 13, "right"); text("Prezzo", xp, y + 13, "right"); text("Importo", xa - 14, y + 13, "right"); y += 62; };
-  head();
-  for (const it of q.items || []) {
-    font(26); const ls = lines(it.d || "", xq - M - 150), rowH = Math.max(1, ls.length) * 34 + 18;
-    if (y + rowH > H - M - 300) { newPage(); head(); }
-    font(26); ls.forEach((l, i) => text(l, M + 14, y + i * 34));
-    text(String(num(it.q)).replace(".", ",") + (it.u ? " " + it.u : ""), xq, y, "right"); text(money(num(it.p)), xp, y, "right"); text(money(r2(num(it.q) * num(it.p))), xa - 14, y, "right");
-    y += rowH; g.fillStyle = "#DDE2E6"; g.fillRect(M, y - 8, W - 2 * M, 2); g.fillStyle = "#14202B";
+  if (m.man.length) {
+    if (y + 200 > yMax) newPage();
+    U("Manodopera:", M, y, "left", "bold 30px " + SF); T("Prezzo di lavorazione " + String(m.hourly).replace(".", ",") + "€/ora", M + 230, y + 2, "left", "bold 26px " + SF); y += 62;
+    colHead(null, "ore", "Tot."); y += 6;
+    for (const x of m.man) row(x.d, null, String(x.q).replace(".", ","), eur(x.t));
+    if (y + 100 > yMax) newPage();
+    y += 6; U("Totale ore di manodopera:", xq + 20, y, "right", "bold italic 24px " + SR); T(eur(m.tm), xt, y, "right"); y += 70;
   }
-  if (y > H - M - 300) newPage();
-  y += 14;
-  const net = qNet(q), rate = vat ? num(q.vat_rate) : 0, v = r2(net * rate / 100);
-  const tl = (l, val, b) => { font(b ? 32 : 26, b); text(l, xp - 60, y, "right"); text(val, xa - 14, y, "right"); y += b ? 52 : 40; };
-  if (vat) { tl("Imponibile", money(net)); tl("IVA " + rate + "%", money(v)); }
-  tl("TOTALE", money(r2(net + v)), true);
-  y += 10; font(22);
-  const extra = [];
-  if (!vat) extra.push("Operazione senza applicazione dell'IVA ai sensi dell'art. 1, commi 54-89, L. 190/2014 (regime forfettario).");
-  if (q.notes) extra.push(q.notes);
-  for (const para of extra) for (const l of lines(para, W - 2 * M)) { if (y > H - M - 40) newPage(), font(22); text(l, M, y, "left", "#4E5A66"); y += 30; }
+  if (y + 640 > yMax) newPage();
+  if (m.both || m.disc) { U(m.both ? "totale lavoro:" : "totale:", M, y, "left", "bold italic 26px " + SR); T(eur(m.tot), xt, y, "right", "bold 26px " + SF); y += 48; }
+  if (m.disc) { T("sconto applicato", xp - 20, y, "right"); T(eur(-m.disc), xt, y, "right", "bold 26px " + SF, "#C0392B"); y += 48; U("tot.", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(m.fin), xt, y, "right", "bold 26px " + SF); y += 52; }
+  if (m.rate) { T("IVA " + m.rate + "%", xp - 20, y, "right"); T(eur(m.vatAmt), xt, y, "right"); y += 44; U("Totale IVA inclusa", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(r2(m.fin + m.vatAmt)), xt, y, "right", "bold 26px " + SF); y += 52; }
+  y += 24;
+  m.cond.forEach((l, i) => { for (const w of wrap(l, W - 2 * M)) { if (i === 0) U(w, M, y, "left", "bold 24px " + SF); else T(w, M, y); y += 44; } });
+  y += 30; for (const w of wrap("Pagamenti: " + m.pay, W - 2 * M)) { T(w, M, y); y += 36; } y += 14; T("Validità offerta : " + m.valid, M, y); y += 70;
+  if (m.notes) { for (const w of wrap(m.notes, W - 2 * M)) { T(w, M, y, "left", "22px " + SF, "#4E5A66"); y += 32; } y += 24; }
+  T("Per accettazione :      data …....................................      firma …....................................", M, y); y += 90; T("Cordiali saluti", M, y);
   const pages = [];
-  for (const cv of cvs) { const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.88)); pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }); }
+  for (const cv of cvs) { const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.9)); pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }); }
   return buildPdf(pages);
+}
+async function quoteXlsx(q, cl) {
+  const m = qModel(q, cl), enc = new TextEncoder(), esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const rows = []; let r = 0; const cell = (ref, v, s, f) => '<c r="' + ref + '"' + (s ? ' s="' + s + '"' : "") + (f ? "" : typeof v === "number" ? "" : ' t="inlineStr"') + ">" + (f ? "<f>" + esc(f) + "</f><v>" + v + "</v>" : typeof v === "number" ? "<v>" + v + "</v>" : '<is><t xml:space="preserve">' + esc(v) + "</t></is>") + "</c>";
+  const add = (cells, ht) => { r++; rows.push('<row r="' + r + '"' + (ht ? ' ht="' + ht + '" customHeight="1"' : "") + ">" + cells.map(([c, v, s, f]) => cell(c + r, v, s, f)).join("") + "</row>"); return r; };
+  /* stili: 1 grassetto, 2 titolo, 3 azienda corsivo, 4 euro, 5 euro grassetto, 6 euro rosso, 7 testo a capo, 8 centrato, 9 intestazione a destra, 10 riga tratteggiata, 11 grassetto corsivo, 12 destra */
+  const dash = (n) => add(["A", "B", "C", "D"].map((c) => [c, "", 10]));
+  const L = m.head.l;
+  add([["A", L[0], 3], ["B", "Frassineto Po  " + m.date]]);
+  add([["A", L[1] || "", 3], ["B", m.client.length ? "Spett." : ""]]);
+  add([["A", L[2] || "", 3], ["B", m.client[0] || "", 1]]);
+  add([["A", L[3] || "", 3], ["B", m.client[1] || ""]]);
+  add([["A", L[4] || "", 3], ["B", m.client[2] || ""]]);
+  dash(); add([]);
+  add([["A", m.title, 2]], 24); add([]);
+  let sumF = null, sumM = null;
+  if (m.forn.length) {
+    if (m.both) add([["A", "Forniture:", 1]]);
+    add([["B", "Prezzo cad.€", 9], ["C", "Quantità", 9], ["D", "Tot.", 9]]);
+    const a = r + 1;
+    for (const x of m.forn) { const n = add([["A", x.d, 7], ["B", x.p, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]]); }
+    const b = r; add([]);
+    sumF = add([["A", m.both ? "Totale spesa per la fornitura:" : "Totale complessivo", 11], ["D", m.both ? m.tf : m.tot, 5, "SUM(D" + a + ":D" + b + ")"]]); add([]);
+  }
+  if (m.man.length) {
+    add([["A", "Manodopera:  Prezzo di lavorazione " + String(m.hourly).replace(".", ",") + "€/ora", 1]]);
+    add([["B", "€/ora", 9], ["C", "ore", 9], ["D", "Tot.", 9]]);
+    const a = r + 1;
+    for (const x of m.man) add([["A", x.d, 7], ["B", m.hourly, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]]);
+    const b = r; add([]);
+    sumM = add([["A", "Totale ore di manodopera:", 11], ["D", m.tm, 5, "SUM(D" + a + ":D" + b + ")"]]); add([]);
+  }
+  const tl = m.both ? add([["A", "totale lavoro:", 11], ["D", m.tot, 5, "D" + sumF + "+D" + sumM]]) : (sumF || sumM);
+  if (m.disc) { const sc = add([["C", "sconto applicato", 12], ["D", -m.disc, 6]]); add([["C", "tot.", 11], ["D", m.fin, 5, "D" + tl + "+D" + sc]]); }
+  if (m.rate) add([["C", "IVA " + m.rate + "%", 12], ["D", m.vatAmt, 4]]);
+  add([]);
+  m.cond.forEach((l, i) => add([["A", l, i ? 0 : 1]]));
+  if (m.notes) m.notes.split("\n").forEach((l) => add([["A", l, 0]]));
+  add([]); add([["A", "Pagamenti: " + m.pay]]); add([["A", "Validità offerta : " + m.valid]]); add([]);
+  add([["A", "Per accettazione :   data …....................................   firma …...................................."]]); add([]);
+  add([["A", "Cordiali saluti"]]); add([]); dash(); const lr = r + 1;
+  add([["B", "Telefono: " + m.head.phone, 11]], 30); add([["B", "Mail:  " + m.head.mail, 11]], 30); add([]); add([]);
+  let logo = null; try { const rr = await fetch("logo-wide.png"); if (rr.ok) logo = new Uint8Array(await rr.arrayBuffer()); } catch { /* senza logo */ }
+  const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const files = [
+    { name: "[Content_Types].xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + (logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : "") + "</Types>" },
+    { name: "_rels/.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
+    { name: "xl/workbook.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ' + NS + '><sheets><sheet name="Preventivo" sheetId="1" r:id="rId1"/></sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "xl/styles.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;€ &quot;#,##0.00;[Red]&quot;-€ &quot;#,##0.00"/></numFmts><fonts count="6"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="14"/><name val="Arial"/></font><font><b/><i/><sz val="10"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><color rgb="FFC0392B"/><name val="Arial"/></font><font><b/><i/><sz val="11"/><name val="Times New Roman"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="dashed"><color rgb="FF9AA3AB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="13"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="164" fontId="4" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>' },
+    { name: "xl/worksheets/sheet1.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ' + NS + '><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="56" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="15" customWidth="1"/></cols><sheetData>' + rows.join("") + '</sheetData><pageMargins left="0.6" right="0.6" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' + (logo ? '<drawing r:id="rId1"/>' : "") + "</worksheet>" }
+  ];
+  const bin = [];
+  if (logo) {
+    files.push({ name: "xl/worksheets/_rels/sheet1.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>' });
+    files.push({ name: "xl/drawings/drawing1.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + (lr - 1) + '</xdr:row><xdr:rowOff>60000</xdr:rowOff></xdr:from><xdr:ext cx="2000000" cy="630000"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Logo"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2000000" cy="630000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>' });
+    files.push({ name: "xl/drawings/_rels/drawing1.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/></Relationships>' });
+    bin.push({ name: "xl/media/image1.png", bytes: logo });
+  }
+  const blob = buildZip([...files.map((f) => ({ name: f.name, bytes: enc.encode(f.x) })), ...bin]);
+  return new Blob([blob], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
 }
 async function quoteView(id) {
   const q = chk(await sb.from("quotes").select("*, clients(*)").eq("id", id).single()), cl = q.clients, vat = hasVat();
@@ -4084,8 +4186,8 @@ async function quoteView(id) {
     q.title ? h("p", { class: "title", style: "margin-top:0" }, q.title) : null,
     h("p", { class: "muted" }, fDay(q.quote_date) + (q.valid_until ? " · valido fino al " + fDay(q.valid_until) : "") + (cl ? " · " + cl.name : "")),
     h("div", { class: "card" }, (q.items || []).map((it, i) => h("div", { class: "row", style: i ? "border-top:1px solid #EAEDEF;padding-top:8px;margin-top:8px" : "" },
-      h("div", {}, h("div", {}, it.d || "—"), h("div", { class: "muted" }, String(num(it.q)).replace(".", ",") + (it.u ? " " + it.u : "") + " × " + money(num(it.p)))), h("strong", {}, money(r2(num(it.q) * num(it.p))))))),
-    h("div", { class: "card" }, vat ? [h("div", { class: "row" }, h("span", { class: "muted" }, "Imponibile"), h("span", {}, money(net))), h("div", { class: "row" }, h("span", { class: "muted" }, "IVA " + num(q.vat_rate) + "%"), h("span", {}, money(v)))] : null,
+      h("div", {}, h("div", {}, it.d || "—"), h("div", { class: "muted" }, (it.s === "m" ? "👷 " : "") + String(num(it.q)).replace(".", ",") + (it.s === "m" ? " ore" : it.u ? " " + it.u : "") + " × " + money(num(it.p)))), h("strong", {}, money(r2(num(it.q) * num(it.p))))))),
+    h("div", { class: "card" }, num(q.discount) ? h("div", { class: "row" }, h("span", { class: "muted" }, "Sconto"), h("span", {}, "-" + money(num(q.discount)))) : null, vat ? [h("div", { class: "row" }, h("span", { class: "muted" }, "Imponibile"), h("span", {}, money(net))), h("div", { class: "row" }, h("span", { class: "muted" }, "IVA " + num(q.vat_rate) + "%"), h("span", {}, money(v)))] : null,
       h("div", { class: "row", style: vat ? "margin-top:6px" : "" }, h("strong", {}, "Totale"), h("strong", {}, money(r2(net + v))))),
     q.notes ? h("div", { class: "card" }, h("div", { class: "muted" }, "Note"), h("div", { style: "white-space:pre-wrap" }, q.notes)) : null,
     h("button", { class: "primary", style: "margin-top:4px", onclick: async (e) => {
@@ -4093,6 +4195,11 @@ async function quoteView(id) {
       await attempt(async () => { const blob = await quotePdf(q, cl); await sharePdf(blob, "Preventivo " + q.number + ".pdf"); });
       e.target.disabled = false; e.target.textContent = "Crea PDF e condividi";
     } }, "Crea PDF e condividi"),
+    h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = "Creo l'Excel…";
+      await attempt(async () => { downloadBlob(await quoteXlsx(q, cl), "Preventivo " + q.number + ".xlsx"); });
+      e.target.disabled = false; e.target.textContent = "📥 Scarica in Excel";
+    } }, "📥 Scarica in Excel"),
     h("label", { for: "q_st" }, "Stato"),
     h("select", { id: "q_st", onchange: act(async () => { chk(await sb.from("quotes").update({ status: $("q_st").value }).eq("id", id)); }) }, Object.entries(QSTAT).map(([k, l]) => h("option", { value: k, selected: q.status === k }, l))),
     h("h2", {}, "Azioni"),
