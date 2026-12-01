@@ -2578,7 +2578,7 @@ async function render() {
       else if (S.tab === "more") nodes = moreView();
     }
     if (my !== renderId) return;
-    show(topbar(!!sub), nodes, sub ? null : navbar());
+    show(topbar(!!sub), nodes, sub && (/(Form|Edit)$/.test(sub.t) || ["chat", "sketch"].includes(sub.t)) ? null : navbar());
     refreshBell();
   } catch (e) {
     if (my !== renderId) return;
@@ -2624,7 +2624,7 @@ function navbar() {
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
     return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => (k === "search" ? go({ t: "search" }) : setTab(k)) }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
