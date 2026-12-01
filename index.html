@@ -2652,7 +2652,8 @@ function jobCard(j) {
     names ? h("div", { class: "muted", style: "margin-top:4px" }, "👷 " + names) : null);
 }
 async function jobsView() {
-  const data = chk(await sb.from("jobs").select("*, clients(name,phone,address), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
+  const all = chk(await sb.from("jobs").select("*, clients(name,phone,address), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
+  const isMag = (j) => /^\s*📦\s*Magazzino/i.test(j.title || ""), mag = all.find(isMag), data = all.filter((j) => !isMag(j));
   const isU = (j) => /^\s*🚨/.test(j.title || ""), st = (j) => (j.status === "void" ? "done" : j.status);
   const CATS = [
     { k: "todo", ic: "📌", l: "Da fare", st: "border-color:#9AA3AB", f: (j) => st(j) === "todo" },
@@ -2666,7 +2667,8 @@ async function jobsView() {
       h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "jobForm" }) }, "+ Nuovo lavoro"),
       h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, CATS.map((c) => { const n = data.filter(c.f).length;
         return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { S.jobQ = ""; jobNav(c.k, null); } },
-          h("span", { class: "ic" }, c.ic), h("span", {}, c.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n + (n === 1 ? " lavoro" : " lavori"))); }))
+          h("span", { class: "ic" }, c.ic), h("span", {}, c.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n + (n === 1 ? " lavoro" : " lavori"))); }).concat(mag ? [h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;border-color:#02175A;background:#EEF1FA", onclick: () => go({ t: "job", id: mag.id }) },
+          h("span", { class: "ic" }, "📦"), h("span", {}, "Magazzino"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, "ore di riordino"))] : []))
     ];
   }
   const list = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
