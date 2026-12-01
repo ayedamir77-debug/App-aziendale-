@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null }; }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null, sk: S.stockCat || null }; }
 function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
-function go(sub) { S.stack.push(snap()); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
+function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCat = null; S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
 function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; if (t === "docs") { S.docCat = null; S.docSup = null; S.dq = ""; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -1226,12 +1226,17 @@ async function addToStock(list) {
     else chk(await sb.from("stock").insert({ company_id: S.p.company_id, description: d, quantity: q, unit: String(x.unit || "").trim() || null, location: "Da bolla" }));
   }
 }
+const STK = [["cavi", "🔌", "Cavi e fili", /cav[oi]|fg1|fg16|fs17|h07|n07|friarel|cordina|filo|treccia|ftp|utp|coax|rg\d/i], ["quadri", "⚡", "Quadri e protezioni", /interr|inerr|diff|magnet|salvavita|sezionat|spd|scaricat|contattor|rel[eè]|quadro|centralino|portella|telaio|modulo din|fusibil|barra/i], ["prese", "🔘", "Prese e interruttori", /pres[ae]|spin[ae]|deviator|pulsant|placca|supporto|frutto|comando|dimmer|serie civile|vimar|bticino/i], ["scatole", "📦", "Scatole e cassette", /cassett|scatol|contenit|derivaz|pozzett|custodia|armadio|box/i], ["fissaggi", "🔩", "Fissaggi, tubi e nastri", /graffett|fascett|nastro|tass|vite|viti|tub[oi]|guaina|canal|cana[lp]|morsett|capicorda|dispersor|collar|staffa|tassell|isol/i], ["luci", "💡", "Illuminazione", /lamp|led|faretto|plafon|proiettor|luce|illumin|emergenza/i], ["domotica", "🌡️", "Domotica e termostati", /termostat|sonda|sensore|came|bticino my|shelly|ripetitor|router|domot|attuator|centralina|telecom|citofon|video/i]];
+const stkCat = (r) => { const t = [r.description, r.code].join(" "); for (const c of STK) if (c[3].test(t)) return c[0]; return "altro"; };
 async function stockView() {
   let rows = chk(await sb.from("stock").select("*").order("description"));
   const list = h("div"), q = h("input", { placeholder: "Cerca nel magazzino…", oninput: () => draw() }), msg = h("p", { class: "muted" });
   const bump = async (r, d) => { const n = Math.max(0, Number(r.quantity || 0) + d); if (await attempt(async () => { chk(await sb.from("stock").update({ quantity: n, updated_at: new Date().toISOString() }).eq("id", r.id)); })) { r.quantity = n; draw(); } };
   const draw = () => {
-    const t = normT(q.value), sh = rows.filter((r) => !t || normT([r.code, r.description, r.location, r.note].join(" ")).includes(t));
+    const t = normT(q.value), sh0 = rows.filter((r) => !t || normT([r.code, r.description, r.location, r.note].join(" ")).includes(t));
+    if (!t && !S.stockCat) { const cats = [...STK.map((c) => [c[0], c[1], c[2]]), ["altro", "📎", "Altro"]], n = (k) => sh0.filter((r) => stkCat(r) === k).length;
+      list.replaceChildren(rows.length ? h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, cats.filter((c) => n(c[0])).map((c) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => { S.stack.push(snap()); history.pushState({}, ""); S.stockCat = c[0]; render(); window.scrollTo(0, 0); } }, h("span", { class: "ic" }, c[1]), h("span", {}, c[2]), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n(c[0]) + (n(c[0]) === 1 ? " articolo" : " articoli"))))) : h("p", {}, "Magazzino vuoto: aggiungi un articolo o crealo da foto.")); return; }
+    const sh = t ? sh0 : sh0.filter((r) => stkCat(r) === S.stockCat);
     list.replaceChildren(...(sh.length ? sh.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "stockForm", id: r.id }) }, h("strong", {}, r.description), h("div", { class: "muted" }, [r.code, r.location].filter(Boolean).join(" · "))),
         h("div", { style: "display:flex;align-items:center;gap:6px" }, h("button", { class: "deny", style: "width:40px;padding:0;height:40px", "aria-label": "Meno", onclick: () => bump(r, -1) }, "−"),
@@ -1250,7 +1255,7 @@ async function stockView() {
   } });
   setTimeout(draw, 0);
   return [
-    h("h1", {}, "Magazzino"),
+    h("h1", {}, S.stockCat ? ((STK.find((c) => c[0] === S.stockCat) || ["", "📎", "Altro"]).slice(1, 3).join(" ")) : "Magazzino"),
     h("div", { class: "btns", style: "margin-top:0" }, h("button", { class: "ok", onclick: () => go({ t: "stockForm" }) }, "+ Articolo"), h("button", { class: "secondary", onclick: () => photo.click() }, "📷 Crea da foto")),
     msg, photo, h("div", { style: "margin-top:10px" }, q), h("div", { style: "margin-top:12px" }, list),
     h("p", { class: "muted" }, "Dalla foto leggo le scritte (codice, nome, quantità se scritta). Le quantità vanno sempre controllate: contare a occhio dalla foto non è affidabile.")
