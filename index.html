@@ -484,7 +484,7 @@ function menuGroups() {
   return [
     ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("🛒", "Materiale che manca", "manca")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
-    ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📤", "Esporta", "export"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
+    ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
     ["Squadra", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
     ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📣", "Bacheca", "posts"), G("🚐", "Mezzi", "vehicles"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
@@ -2972,24 +2972,6 @@ async function clientView(id) {
   const c = chk(await sb.from("clients").select("*").eq("id", id).single());
   const jobs = chk(await sb.from("jobs").select("*, clients(name), job_assignments(user_id)").eq("client_id", id).order("start_at", { ascending: false }));
   await loadTeam();
-  const dayF = S.cliDayFor === id ? (S.cliDay || "") : ((S.cliDay = ""), (S.cliDayFor = id), (S.cliLim = 3), "");
-  const lim = S.cliLim || 3;
-  const shownJobs = dayF ? jobs.filter((j) => j.start_at && isoDay(new Date(j.start_at)) === dayF) : jobs.slice(0, lim);
-  let sum = null;
-  if (jobs.length) {
-    try {
-      const rr = chk(await sb.from("reports").select("minutes,user_id,with_ids,materials").in("job_id", jobs.map((x) => x.id)));
-      const mats = {}, per = {}; let tot = 0;
-      for (const r of rr) {
-        if (r.minutes != null) { tot += r.minutes; for (const u of ((r.with_ids && r.with_ids.length) ? r.with_ids : [r.user_id])) per[u] = (per[u] || 0) + r.minutes; }
-        for (const m of (Array.isArray(r.materials) ? r.materials : []).filter((x) => x.src !== "recuperato")) {
-          const k = (m.desc || "").trim().toLowerCase() + "|" + (m.unit || "").trim().toLowerCase(); if (!m.desc) continue;
-          const e = mats[k] = mats[k] || { desc: m.desc.trim(), unit: (m.unit || "").trim(), qty: 0, hasQty: false }; if (m.qty != null) { e.qty += Number(m.qty); e.hasQty = true; }
-        }
-      }
-      sum = { rr, tot, per: Object.entries(per).sort((a, b) => b[1] - a[1]), mats: Object.values(mats).sort((a, b) => a.desc.localeCompare(b.desc)) };
-    } catch { sum = null; }
-  }
   return [
     h("h1", {}, c.name),
     c.category && CLCATS[c.category] ? h("div", { class: "muted", style: "margin:-6px 0 8px" }, CLCATS[c.category]) : null,
@@ -2999,16 +2981,11 @@ async function clientView(id) {
       c.address ? h("div", {}, h("a", { class: "link", href: mapsUrl(c.address), target: "_blank", rel: "noopener" }, "🗺️ " + c.address)) : null,
       c.notes ? h("p", { style: "white-space:pre-wrap;margin-top:8px" }, c.notes) : null,
       !c.phone && !c.email && !c.address && !c.notes ? h("p", {}, "Nessun dettaglio.") : null),
-    sum && sum.rr.length ? [h("h2", {}, "Riassunto"), h("div", { class: "card" },
-      h("div", { class: "row" }, h("strong", {}, "Ore totali"), h("strong", {}, dur(sum.tot * 60000))),
-      sum.per.length ? [h("div", { class: "muted", style: "margin-top:8px" }, "Per persona"), sum.per.map(([u, m]) => h("div", { class: "row", style: "padding:3px 0" }, h("span", {}, who(u)), h("span", {}, dur(m * 60000))))] : null,
-      sum.mats.length ? [h("div", { class: "muted", style: "margin-top:12px" }, "Materiale usato (totale)"), sum.mats.map((m) => h("div", { class: "row", style: "padding:3px 0" }, h("span", {}, m.desc), h("span", { class: "muted" }, m.hasQty ? (Math.round(m.qty * 100) / 100) + (m.unit ? " " + m.unit : "") : "—")))] : h("div", { class: "muted", style: "margin-top:12px" }, "Nessun materiale nei rapportini."))] : null,
-    h("h2", {}, "Lavori di questo cliente"),
-    jobs.length > 3 ? h("div", { class: "row", style: "gap:8px;margin-bottom:8px" }, h("input", { type: "date", value: dayF, style: "flex:1;margin:0", "aria-label": "Data", onchange: (e) => { S.cliDay = e.target.value; S.cliLim = 3; render(); } }),
-      dayF ? h("button", { class: "secondary", style: "flex:0 0 auto;padding:0 14px", onclick: () => { S.cliDay = ""; render(); } }, "Tutte le date") : null) : null,
-    shownJobs.length ? shownJobs.map(jobCard) : h("p", { class: "muted" }, dayF ? "Nessun lavoro in quella data." : "Nessun lavoro."),
-    !dayF && jobs.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.cliLim = lim + 5; render(); } }, "Mostra altri (" + (jobs.length - lim) + ")") : null,
-    h("h2", {}, "Rapportini" + (dayF ? " del " + fDay(dayF) : " dei suoi lavori")), await repList(jobs.map((x) => x.id), dayF ? "Nessun rapportino in quella data." : "Nessun rapportino.", { day: dayF || null, limit: dayF ? 30 : 3 }),
+    h("h2", {}, "Lavori"),
+    jobs.length ? jobs.map((j) => h("div", { style: "margin-bottom:12px" }, jobCard(j),
+      h("div", { style: "display:flex;gap:8px;margin-top:-4px" },
+        h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => { S.autoDl = { id: j.id, fmt: "pdf" }; go({ t: "jobSummary", id: j.id }); } }, "📄 PDF"),
+        h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => { S.autoDl = { id: j.id, fmt: "xlsx" }; go({ t: "jobSummary", id: j.id }); } }, "📊 Excel")))) : h("p", { class: "muted" }, "Nessun lavoro."),
     [h("button", { class: "secondary", style: "width:100%;margin-top:16px", onclick: () => go({ t: "clientForm", id }) }, "Modifica cliente"),
       OWNER() ? h("button", { class: "danger", onclick: async () => { if (!confirm("Eliminare il cliente? I suoi lavori restano, senza cliente.")) return; if (await attempt(async () => { chk(await sb.from("clients").delete().eq("id", id)); })) back(); } }, "Elimina cliente") : null]
   ];
