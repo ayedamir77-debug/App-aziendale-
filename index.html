@@ -479,7 +479,7 @@ function menuGroups() {
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
-  return [h("h1", {}, "Menu"), h("button", { class: "primary", style: "width:100%;margin:4px 0 6px", onclick: quickSheet }, "➕ Aggiungi (rapportino, lavoro, urgenza…)"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
+  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
 }
 
 /* ---------- andamento (resoconto che si aggiorna da solo) ---------- */
