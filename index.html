@@ -2671,8 +2671,8 @@ async function jobsView() {
           h("span", { class: "ic" }, "📦"), h("span", {}, "Magazzino"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, "ore di riordino"))] : []))
     ];
   }
-  const TY = [["privato", "🏠", "Privati"], ["azienda", "🏢", "Aziende"], ["comune", "🏛️", "Comuni"], ["altri", "📁", "Altri / da classificare"]];
-  const tyOf = (j) => { const c = j.clients && j.clients.category; return c === "privato" || c === "azienda" || c === "comune" ? c : "altri"; };
+  const TY = [["privato", "🏠", "Privati"], ["azienda", "🏢", "Aziende"], ["comune", "🏛️", "Comuni"], ["condominio", "🏘️", "Condomini"], ["altri", "📁", "Altri / da classificare"]];
+  const tyOf = (j) => { const c = j.clients && j.clients.category; return c === "privato" || c === "azienda" || c === "comune" || c === "condominio" ? c : "altri"; };
   const list0 = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
   const ck = (j) => (j.clients && j.clients.name) || "Senza cliente";
   const nL = (n) => n + (n === 1 ? " lavoro" : " lavori");
