@@ -371,7 +371,7 @@ const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
 function go(sub) { S.stack.push({ tab: S.tab, sub: S.sub }); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
-function setTab(t) { if (t === "jobs") S.jobCat = null; if (S.p && (t !== S.tab || S.sub)) { S.stack.push({ tab: S.tab, sub: S.sub }); history.pushState({}, ""); } S.tab = t; S.sub = null; render(); window.scrollTo(0, 0); }
+function setTab(t) { if (t === "jobs") { S.jobCat = null; S.jobCli = null; } if (S.p && (t !== S.tab || S.sub)) { S.stack.push({ tab: S.tab, sub: S.sub }); history.pushState({}, ""); } S.tab = t; S.sub = null; render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
@@ -480,7 +480,7 @@ function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
   const A = (a) => a.filter(Boolean);
   return [
-    ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("🚨", "Urgenti", "urgent"), G("🛒", "Materiale che manca", "manca")])],
+    ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("🛒", "Materiale che manca", "manca")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📤", "Esporta", "export"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
     ["Squadra", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
@@ -2616,14 +2616,14 @@ function quickAct(k) {
 }
 function quickRow() {
   const b = (ic, l, k, st) => h("button", { type: "button", style: "flex:1;min-width:0;height:auto;padding:12px 4px;border-radius:14px;font-weight:700;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px;" + st, onclick: () => quickAct(k) }, h("span", { style: "font-size:28px;line-height:32px" }, ic), l);
-  return h("div", { style: "display:flex;gap:8px;margin:12px 0 4px" }, b("📝", "Rapportino", "rep", "background:#02175A;color:#fff"), b("🔧", "Nuovo lavoro", "job", "background:#FFF1C4;color:#5A4300;border:1px solid #FFB800"), b("🚨", "Urgenza", "urg", "background:#FDE3E3;color:#8A1F1F;border:1px solid #F2A9A9"));
+  return h("div", { style: "display:flex;gap:8px;margin:12px 0 4px" }, b("📝", "Rapportino", "rep", "background:#02175A;color:#fff"), b("🔧", "Nuovo lavoro", "job", "background:#FFF1C4;color:#5A4300;border:1px solid #FFB800"));
 }
 function quickSheet() {
   const ov = h("div", { style: "position:fixed;inset:0;z-index:80;background:rgba(10,20,40,.45);display:flex;align-items:flex-end", onclick: (e) => { if (e.target === ov) ov.remove(); } });
   const t = (ic, l, k) => h("button", { type: "button", class: "secondary", style: "height:auto;padding:14px 4px;display:flex;flex-direction:column;align-items:center;gap:2px;font-weight:700;font-size:13px", onclick: () => { ov.remove(); quickAct(k); } }, h("span", { style: "font-size:28px;line-height:32px" }, ic), l);
   ov.append(h("div", { style: "background:#fff;width:100%;border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))" },
     h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", { style: "font-size:18px" }, "Cosa vuoi aggiungere?"), h("button", { type: "button", class: "ghost", onclick: () => ov.remove() }, "Chiudi")),
-    h("div", { style: "display:grid;grid-template-columns:repeat(3,1fr);gap:8px" }, t("📝", "Rapportino", "rep"), t("🔧", "Nuovo lavoro", "job"), t("🚨", "Urgenza", "urg"), t("📄", "Documento", "doc"), t("👤", "Nuovo cliente", "cli"), OWNER() ? t("🧮", "Preventivo", "quo") : null)));
+    h("div", { style: "display:grid;grid-template-columns:repeat(3,1fr);gap:8px" }, t("📝", "Rapportino", "rep"), t("🔧", "Nuovo lavoro", "job"), t("📄", "Documento", "doc"), t("👤", "Nuovo cliente", "cli"), OWNER() ? t("🧮", "Preventivo", "quo") : null)));
   document.body.append(ov);
 }
 function navbar() {
@@ -2663,28 +2663,34 @@ async function jobsView() {
       h("h1", {}, "Lavori"),
       h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "jobForm" }) }, "+ Nuovo lavoro"),
       h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, CATS.map((c) => { const n = data.filter(c.f).length;
-        return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { S.jobCat = c.k; S.jobQ = ""; S.jobLim = 12; render(); window.scrollTo(0, 0); } },
+        return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { S.jobCat = c.k; S.jobQ = ""; S.jobCli = null; render(); window.scrollTo(0, 0); } },
           h("span", { class: "ic" }, c.ic), h("span", {}, c.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n + (n === 1 ? " lavoro" : " lavori"))); }))
     ];
   }
   const list = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
-  if (!S.jobLim) S.jobLim = 12;
+  const ck = (j) => (j.clients && j.clients.name) || "Senza cliente";
+  const nL = (n) => n + (n === 1 ? " lavoro" : " lavori");
+  if (S.jobCli != null) {
+    const mine = list.filter((j) => ck(j) === S.jobCli);
+    if (cat.k === "done") mine.reverse();
+    return [
+      h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => { S.jobCli = null; render(); window.scrollTo(0, 0); } }, "‹ " + cat.l),
+      h("h1", { style: "margin-top:0" }, "👤 " + S.jobCli),
+      ...(mine.length ? mine.map(jobCard) : [h("p", { class: "muted" }, "Nessun lavoro.")])
+    ];
+  }
   const drawJ = () => {
-    const q = N(S.jobQ).trim(), l2 = (q ? list.filter((j) => N(j.title + " " + (j.clients ? j.clients.name : "") + " " + (j.address || "")).includes(q)) : list.slice());
-    if (cat.k === "done") l2.reverse();
-    const shown = l2.slice(0, S.jobLim), urg = shown.filter(isU), by = {};
-    for (const j of shown) if (!isU(j)) (by[(j.clients && j.clients.name) || "Senza cliente"] = by[(j.clients && j.clients.name) || "Senza cliente"] || []).push(j);
-    const out = [];
-    if (urg.length) out.push(h("div", { class: "muted", style: "font-weight:700;margin:12px 0 4px" }, "🚨 Urgenze"), ...urg.map(jobCard));
-    for (const cn of Object.keys(by).sort((x, y) => x.localeCompare(y, "it"))) out.push(h("div", { class: "muted", style: "font-weight:700;margin:12px 0 4px" }, "👤 " + cn), ...by[cn].map(jobCard));
-    if (l2.length > S.jobLim) out.push(h("button", { class: "secondary", style: "width:100%", onclick: () => { S.jobLim += 12; drawJ(); } }, "Mostra altri (" + (l2.length - S.jobLim) + ")"));
-    box.replaceChildren(...(out.length ? out : [h("p", { class: "muted" }, "Nessun lavoro in questa categoria.")]));
+    const q = N(S.jobQ).trim(), by = {};
+    for (const j of list) (by[ck(j)] = by[ck(j)] || []).push(j);
+    const names = Object.keys(by).filter((n) => !q || N(n).includes(q)).sort((x, y) => x.localeCompare(y, "it"));
+    box.replaceChildren(...(names.length ? names.map((n) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => { S.jobCli = n; render(); window.scrollTo(0, 0); } },
+      h("div", { class: "row" }, h("div", { style: "display:flex;align-items:center;gap:10px" }, h("span", { style: "font-size:24px" }, "👤"), h("div", {}, h("div", { class: "title", style: "margin:0" }, n), h("div", { class: "muted" }, nL(by[n].length)))), h("span", { class: "when", style: "font-size:20px" }, "›")))) : [h("p", { class: "muted" }, "Nessun cliente in questa categoria.")]));
   };
   drawJ();
   return [
-    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => { S.jobCat = null; render(); window.scrollTo(0, 0); } }, "‹ Lavori"),
+    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => { S.jobCat = null; S.jobCli = null; render(); window.scrollTo(0, 0); } }, "‹ Lavori"),
     h("h1", { style: "margin-top:0" }, cat.ic + " " + cat.l),
-    h("input", { type: "search", placeholder: "Cerca per cliente o lavoro…", value: S.jobQ || "", style: "margin-bottom:6px", oninput: (e) => { S.jobQ = e.target.value; S.jobLim = 12; drawJ(); } }),
+    h("input", { type: "search", placeholder: "Cerca cliente…", value: S.jobQ || "", style: "margin-bottom:10px", oninput: (e) => { S.jobQ = e.target.value; drawJ(); } }),
     box
   ];
 }
@@ -2812,7 +2818,7 @@ async function jobForm(id) {
         if (ids.length) chk(await sb.from("job_assignments").insert(ids.map((u) => ({ job_id: jobId, user_id: u }))));
         const fresh = ids.filter((u) => !assigned.has(u) && u !== S.p.id); if (fresh.length) pushNotify(fresh, "🔧 Nuovo lavoro per te", title, "lavoro");
       });
-      if (ok) { S.jobFilter = "open"; S.jobCat = null; back(); } else e.target.disabled = false;
+      if (ok) { S.jobFilter = "open"; S.jobCat = null; S.jobCli = null; back(); } else e.target.disabled = false;
     } }, "Salva lavoro")
   ];
 }
