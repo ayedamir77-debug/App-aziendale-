@@ -479,7 +479,7 @@ function menuGroups() {
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
-  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
+  return [h("h1", {}, "Menu"), h("button", { class: "primary", style: "width:100%;margin:4px 0 6px", onclick: quickSheet }, "➕ Aggiungi (rapportino, lavoro, urgenza…)"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
 }
 
 /* ---------- andamento (resoconto che si aggiorna da solo) ---------- */
@@ -2616,15 +2616,15 @@ function quickSheet() {
   document.body.append(ov);
 }
 function navbar() {
-  const items = [["home", "🏠", "Home"], ["jobs", "🔧", "Lavori"], ["+", "", ""], ["cal", "📅", "Agenda"], ["more", "☰", "Menu"]];
-  const cur = ["home", "jobs", "cal"].includes(S.tab) ? S.tab : "more";
+  const items = [["search", "🔎", "Cerca"], ["home", "🏠", "Home"], ["more", "☰", "Menu"]];
+  const cur = S.sub && S.sub.t === "search" ? "search" : S.tab === "home" && !S.sub ? "home" : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
     return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => k === "+" ? h("button", { class: "plusb", "aria-label": "Aggiungi", onclick: quickSheet }, "+") : h("button", { class: cur === k ? "on" : "", onclick: () => setTab(k) }, h("span", { style: "display:block;font-size:20px;line-height:22px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => (k === "search" ? go({ t: "search" }) : setTab(k)) }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
@@ -4351,10 +4351,7 @@ async function expenseForm(id) {
 async function homeView() {
   const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), t1 = new Date(t0.getTime() + 864e5), t8 = new Date(t0.getTime() + 8 * 864e5);
   const sel = "*, clients(name,phone,address), job_assignments(user_id)";
-  const [today, next] = await Promise.all([
-    sb.from("jobs").select(sel).gte("start_at", t0.toISOString()).lt("start_at", t1.toISOString()).order("start_at").then(chk),
-    sb.from("jobs").select(sel).gte("start_at", t1.toISOString()).lt("start_at", t8.toISOString()).not("status", "in", "(done,void)").order("start_at").limit(5).then(chk)
-  ]);
+  const today = await sb.from("jobs").select(sel).gte("start_at", t0.toISOString()).lt("start_at", t1.toISOString()).order("start_at").then(chk);
   const hr0 = now.getHours(), greet = hr0 < 13 ? "Buongiorno" : hr0 < 18 ? "Buon pomeriggio" : "Buonasera";
   const first = (S.p.full_name || "").split(" ")[0];
   const open = today.filter((j) => j.status !== "done" && j.status !== "void");
@@ -4367,40 +4364,7 @@ async function homeView() {
         h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
     h("p", {}, today.length ? (open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : "Oggi non ci sono lavori in programma.")
   ];
-  const info = [];
-  nodes.push(weatherCard(), quickRow(), h("h2", {}, "📅 Programma di oggi"), today.length ? today.map(jobCard) : h("p", {}, "Niente in programma: giornata libera."));
-  if (next.length) nodes.push(h("h2", {}, "Nei prossimi giorni"), next.map(jobCard));
-  info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
-  if (OWNER()) {
-    await loadTeam();
-    const pending = S.team.filter((t) => t.status === "pending");
-    if (pending.length) info.unshift(h("div", { class: "card tap", role: "button", tabindex: "0", style: "border-color:#E08A00", onclick: () => setTab("team") },
-      h("div", { class: "row" }, h("div", {}, h("strong", {}, pending.length + (pending.length === 1 ? " richiesta" : " richieste") + " di accesso"), h("div", { class: "muted" }, pending.map((p) => p.full_name).join(", "))), h("span", { class: "when" }, "Apri ›"))));
-    let late = [], dl = null;
-    try {
-      if (co().tax_regime) {
-        const todayS = isoDay(now);
-        late = chk(await sb.from("invoices").select("*").eq("paid", false).lt("due_date", todayS));
-        dl = fiscalDeadlines(co().tax_regime, co().iva_period).find((d) => d.date - t0 <= 14 * 864e5) || null;
-      }
-    } catch { /* ufficio non ancora configurato */ }
-    const toC = late.filter((i) => i.direction === "emessa"), toP = late.filter((i) => i.direction === "ricevuta");
-    if (late.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => { S.off = "home"; setTab("office"); } },
-      h("strong", {}, "Fatture scadute"), toC.length ? h("div", { class: "muted" }, "Da incassare: " + money(r2(toC.reduce((s, i) => s + Number(i.total), 0))) + " (" + toC.length + ")") : null,
-      toP.length ? h("div", { class: "muted" }, "Da pagare: " + money(r2(toP.reduce((s, i) => s + Number(i.total), 0))) + " (" + toP.length + ")") : null,
-      toC.length ? h("button", { class: "ghost", style: "margin-top:4px", onclick: (e) => { e.stopPropagation(); go({ t: "chase" }); } }, "✉️ Manda un sollecito") : null));
-    try {
-      const wl = chk(await sb.from("warranties").select("title,due_date,kind").eq("done", false).lte("due_date", isoDay(new Date(Date.now() + 30 * 864e5))).order("due_date").limit(4));
-      if (wl.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "warr" }) }, h("strong", {}, "Garanzie e manutenzioni in scadenza"), wl.map((w) => h("div", { class: "muted" }, w.title + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
-    } catch { /* sezione non ancora attiva */ }
-    try {
-      const vl = chk(await sb.from("vehicle_deadlines").select("kind,due_date,vehicles(name)").eq("done", false).lte("due_date", isoDay(new Date(Date.now() + 30 * 864e5))).order("due_date").limit(4));
-      if (vl.length) info.push(h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "vehicles" }) }, h("strong", {}, "Scadenze dei mezzi"), vl.map((w) => h("div", { class: "muted" }, ((w.vehicles && w.vehicles.name) || "Mezzo") + " · " + w.kind + " · " + new Date(w.due_date + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short" })))));
-    } catch { /* sezione non ancora attiva */ }
-    if (dl) info.push(h("div", { class: "card" }, h("div", { class: "when" }, "Scadenza fiscale · " + dl.date.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" })), h("div", {}, dl.label)));
-  } else {
-  }
-  if (info.length) nodes.push(h("h2", {}, "👀 Da guardare"), info);
+  nodes.push(weatherCard(), h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin-top:12px", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
   return nodes;
 }
 
