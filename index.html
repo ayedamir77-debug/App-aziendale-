@@ -485,8 +485,8 @@ function menuGroups() {
     ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets")])],
-    ["Squadra", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📣", "Bacheca", "posts"), G("🚐", "Mezzi", "vehicles"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
+    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🚐", "Mezzi", "vehicles"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
@@ -2242,6 +2242,7 @@ function rbarDraw() {
 RP.a.addEventListener("play", rbarDraw); RP.a.addEventListener("pause", rbarDraw);
 RP.a.addEventListener("error", () => { if (RP.cur) alert("Questa stazione non risponde. Provane un'altra."); });
 function radioPlay(st) {
+  try { localStorage.setItem("radio_last", JSON.stringify(st)); } catch { /* ok */ }
   RP.cur = st; RP.a.src = st.url; RP.a.play().catch(() => {}); rbarDraw();
   try {
     if ("mediaSession" in navigator) {
@@ -2314,7 +2315,7 @@ async function searchView() {
       sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
       sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
       sec("Magazzino", stock.map((s) => item(s.description, (s.code ? s.code + " · " : "") + Number(s.quantity) + (s.unit ? " " + s.unit : ""), () => go({ t: "stockForm", id: s.id })))), sec("Impianti", assets.map((a) => item(a.title, "", () => go({ t: "assetForm", id: a.id })))),
-      sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" })))), sec("Bacheca", posts.map((p) => item((p.body || "").slice(0, 80), "", () => go({ t: "posts" }))))
+      sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" }))))
     ].filter(Boolean);
     out.replaceChildren(...(nodes.length ? nodes.flat(Infinity) : [h("p", {}, "Niente trovato.")]));
   };
@@ -2331,7 +2332,6 @@ async function newsItems() {
   const t = async (fn) => { try { await fn(); } catch { /* sezione non disponibile */ } };
   await t(async () => { chk(await sb.from("comments").select("*").gt("created_at", iso).neq("user_id", S.p.id).order("created_at", { ascending: false }).limit(20)).forEach((c) => out.push({ at: c.created_at, text: who(c.user_id) + " ha commentato: " + c.body.slice(0, 80), go: { t: c.ref_type === "post" ? "posts" : "reports" } })); });
   await t(async () => { chk(await sb.from("chat_messages").select("*").gt("created_at", iso).neq("user_id", S.p.id).order("created_at", { ascending: false }).limit(10)).forEach((m) => out.push({ at: m.created_at, text: "Chat – " + who(m.user_id) + ": " + m.body.slice(0, 80), go: { t: "chat" } })); });
-  await t(async () => { chk(await sb.from("posts").select("*").gt("created_at", iso).neq("user_id", S.p.id).limit(10)).forEach((p) => out.push({ at: p.created_at, text: "Bacheca – " + who(p.user_id) + ": " + p.body.slice(0, 80), go: { t: "posts" } })); });
   await t(async () => { chk(await sb.from("reports").select("*").gt("created_at", iso).neq("user_id", S.p.id).limit(10)).forEach((r) => out.push({ at: r.created_at, text: "Nuovo rapportino di " + who(r.user_id), go: { t: "reports" } })); });
   if (!OWNER()) await t(async () => { chk(await sb.from("jobs").select("id,title,created_at").gt("created_at", iso).limit(10)).forEach((j) => out.push({ at: j.created_at, text: "Nuovo lavoro: " + j.title, go: { t: "job", id: j.id } })); });
   if (OWNER()) {
@@ -4512,7 +4512,11 @@ async function homeView() {
         h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
     h("p", {}, today.length ? (open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : "Oggi non ci sono lavori in programma.")
   ];
-  nodes.push(weatherCard(), h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin-top:12px", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
+  const rLast = (() => { try { return JSON.parse(lk("radio_last") || "null") || radioFavs()[0] || null; } catch { return null; } })();
+  nodes.push(weatherCard(), h("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
+    h("button", { class: "secondary", style: "width:auto;margin:0;padding:0 16px;height:40px;border-radius:999px", onclick: () => { if (RP.cur) { if (RP.a.paused) RP.a.play().catch(() => {}); else RP.a.pause(); } else if (rLast) radioPlay(rLast); else go({ t: "radio" }); } }, "📻 " + (RP.cur ? (RP.a.paused ? "Riprendi" : "Pausa") : rLast ? "Radio ▶" : "Radio")),
+    h("button", { class: "ghost", style: "width:auto;margin:0;padding:0 12px;height:40px", onclick: () => go({ t: "radio" }) }, "Scegli radio ›")),
+  h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin-top:12px", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
   return nodes;
 }
 
@@ -4542,15 +4546,14 @@ function weatherCard() {
       const c = j.current, d = j.daily, [ic, tx] = wxCode(c.weather_code);
       const mx = (k) => Math.round(d.temperature_2m_max[k]) + "°", mn = (k) => Math.round(d.temperature_2m_min[k]) + "°";
       const days = d.time.map((t, k) => h("div", { style: "text-align:center;flex:1 0 46px" }, h("div", { class: "muted", style: "font-size:11px;text-transform:capitalize" }, k === 0 ? "Oggi" : new Date(t + "T12:00").toLocaleDateString("it-IT", { weekday: "short" })), h("div", { style: "font-size:20px;line-height:26px" }, wxCode(d.weather_code[k])[0]), h("div", { style: "font-size:12px;font-weight:700" }, mx(k)), h("div", { class: "muted", style: "font-size:11px" }, mn(k))));
-      box.style.padding = "10px 12px";
-      box.replaceChildren(
-        h("div", { class: "row" },
-          h("div", { style: "display:flex;align-items:center;gap:10px" }, h("span", { style: "font-size:34px;line-height:36px" }, ic), h("div", {}, h("div", { style: "font-size:22px;font-weight:700;line-height:24px" }, Math.round(c.temperature_2m) + "°"), h("div", { class: "muted", style: "font-size:12px" }, tx))),
-          h("div", { style: "text-align:right;font-size:12px" }, h("div", { class: "muted" }, "📍 " + place.name), h("div", {}, "Oggi " + mx(0) + " / " + mn(0)), h("div", { class: "muted" }, "💧 " + (d.precipitation_probability_max[0] ?? 0) + "%  💨 " + Math.round(c.wind_speed_10m) + " km/h"))),
-        h("div", { style: "display:flex;gap:2px;margin-top:8px;overflow-x:auto" }, days),
-        h("div", { style: "text-align:right" },
-          h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("gps") }, "📍 Dove sono"),
-          h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("city") }, "Cambia città")));
+      box.style.padding = "8px 12px"; let open = false;
+      const paint = () => box.replaceChildren(
+        h("div", { class: "row tap", role: "button", tabindex: "0", style: "align-items:center;gap:8px", onclick: () => { open = !open; paint(); } },
+          h("div", { style: "display:flex;align-items:center;gap:8px;min-width:0" }, h("span", { style: "font-size:24px" }, ic), h("span", { style: "font-size:19px;font-weight:700" }, Math.round(c.temperature_2m) + "°"), h("span", { class: "muted", style: "font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" }, place.name + " · " + mx(0) + " / " + mn(0))),
+          h("span", { class: "muted", style: "font-size:13px;white-space:nowrap" }, open ? "Chiudi ⌃" : "7 giorni ›")),
+        ...(open ? [h("div", { class: "muted", style: "font-size:12px;margin-top:6px" }, tx + " · 💧 " + (d.precipitation_probability_max[0] ?? 0) + "% · 💨 " + Math.round(c.wind_speed_10m) + " km/h"), h("div", { style: "display:flex;gap:2px;margin-top:8px;overflow-x:auto" }, days),
+          h("div", { style: "text-align:right" }, h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("gps") }, "📍 Dove sono"), h("button", { class: "ghost", style: "font-size:12px;height:28px;padding:0 8px", onclick: () => ask("city") }, "Cambia città"))] : []));
+      paint();
     } catch { box.replaceChildren(h("div", { class: "muted" }, "Meteo non disponibile (serve internet)."), h("button", { class: "ghost", onclick: () => ask("city") }, "Imposta città")); }
   };
   const ask = async (mode) => {
