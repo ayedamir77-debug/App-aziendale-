@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null, sk: S.stockCat || null }; }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null, sk: S.stockCat || null, lc: S.libCat || null, lb: S.libBrand || null }; }
 function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
-function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCat = null; S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
+function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCat = null; if (sub && sub.t === "library") { S.libCat = null; S.libBrand = null; S.libFav = false; S.libQ = ""; } S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
 function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; if (t === "docs") { S.docCat = null; S.docSup = null; S.dq = ""; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; S.libCat = x.lc || null; S.libBrand = x.lb || null; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -1328,17 +1328,24 @@ async function libraryView() {
     if (brand === "__none") qq = qq.is("brand", null); else if (brand) qq = qq.ilike("brand", brand.replace(/[\\%_]/g, "\\$&"));
     const t = clean(q);
     if (t) qq = qq.or(["title", "brand", "model", "note", "ocr_text", "category"].map((c) => c + ".ilike.*" + t + "*").join(","));
-    const showTiles = !brand && cat === "all" && !favOnly && !t;
-    if (showTiles) {
-      const all = chk(await sb.from("library").select("brand")), by = {};
+    const LCI = { "Cancelli e automazioni": "🚪", "Antenne e TV": "📡", "Quadri elettrici": "⚡", "Allarmi": "🚨", "Centraline": "🎛️", "Orologi e timer": "⏱️", "Termostati": "🌡️", "Moduli e relè": "🔌", "Router e rete": "🌐", "Telecamere": "📹", "Sensori": "📟", "Altro": "📎" };
+    const libGo = (c, b) => { S.stack.push(snap()); history.pushState({}, ""); S.libCat = c; S.libBrand = b; render(); window.scrollTo(0, 0); };
+    if (!brand && !favOnly && !t && cat === "all") {
+      const all = chk(await sb.from("library").select("category")), by = {};
+      for (const x of all) { const k = x.category || "Altro"; by[k] = (by[k] || 0) + 1; }
+      const ks = Object.keys(by).sort((a, b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it"));
+      list.replaceChildren(...(ks.length ? [h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, ks.map((k) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(k, "") }, h("span", { class: "ic" }, LCI[k] || "📁"), h("span", {}, k), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, by[k] + (by[k] === 1 ? " scheda" : " schede")))))] : [h("p", {}, "Biblioteca vuota: aggiungi la prima scheda.")]));
+      return;
+    }
+    if (!brand && !favOnly && !t && cat !== "all") {
+      const all = chk(await sb.from("library").select("brand").eq("category", cat)), by = {};
       for (const x of all) { const k = x.brand ? normT(x.brand).trim() : "__none"; (by[k] = by[k] || { name: x.brand ? x.brand.trim() : "Senza marca", key: x.brand ? x.brand.trim() : "__none", n: 0 }).n++; }
       const arr = Object.values(by).sort((a, b) => (a.key === "__none") - (b.key === "__none") || a.name.localeCompare(b.name));
-      list.replaceChildren(...(arr.length ? [h("div", { class: "grid" }, arr.map((b) => h("button", { class: "sq", onclick: () => { brand = b.key; S.libBrand = brand; drawChips(); load().catch(() => {}); } },
-        h("span", { class: "ic" }, b.key === "__none" ? "📁" : brandIcon(b.name, 44)), h("span", {}, b.name), h("span", { class: "muted", style: "font-weight:400" }, b.n + (b.n === 1 ? " scheda" : " schede"))))), h("p", { class: "muted", style: "margin-top:10px" }, "Tocca una marca per vedere le sue istruzioni, oppure usa le categorie qui sopra.")] : [h("p", {}, "Biblioteca vuota: aggiungi la prima scheda.")]));
+      list.replaceChildren(...(arr.length ? [h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, arr.map((b) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(cat, b.key) }, h("span", { class: "ic" }, b.key === "__none" ? "📁" : brandIcon(b.name, 44)), h("span", {}, b.name), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, b.n + (b.n === 1 ? " scheda" : " schede")))))] : [h("p", {}, "Nessuna scheda in questa categoria.")]));
       return;
     }
     const rows = chk(await qq.limit(80));
-    list.replaceChildren(...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => { brand = ""; S.libBrand = ""; drawChips(); load().catch(() => {}); } }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
+    list.replaceChildren(...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => history.back() }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "libForm", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted" }, [r.category, r.brand, r.model].filter(Boolean).join(" · "))),
         h("button", { class: "ghost", style: "font-size:22px", "aria-label": "Preferito", onclick: async () => { if (await attempt(async () => { chk(await sb.from("library").update({ fav: !r.fav }).eq("id", r.id)); })) load().catch(() => {}); } }, r.fav ? "★" : "☆")),
       (() => { const P = libParse(r.note); return [P.secs.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📖 " + P.secs.map((x) => x.t).join(" · ")) : null, Array.isArray(r.schemas) && r.schemas.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📐 " + r.schemas.length + (r.schemas.length === 1 ? " schema di collegamento" : " schemi di collegamento")) : null, P.head ? h("div", { class: "muted", style: "white-space:pre-wrap;margin-top:4px" }, P.head.slice(0, 160)) : null]; })(),
@@ -1347,12 +1354,12 @@ async function libraryView() {
   };
   inp.addEventListener("input", () => { q = inp.value; S.libQ = q; clearTimeout(inp._t); inp._t = setTimeout(() => load().catch(() => {}), 300); });
   const chips = h("div", { class: "chips" }); let allC = [...LIB_CATS];
-  const drawChips = () => chips.replaceChildren(...[["all", "Tutte"], ...allC.map((c) => [c, c])].map(([k, l]) => h("button", { class: "chip" + (cat === k ? " on" : ""), onclick: () => { cat = k; S.libCat = k; drawChips(); load().catch(() => {}); } }, l)),
+  const drawChips = () => chips.replaceChildren(
     h("button", { class: "chip" + (favOnly ? " on" : ""), onclick: () => { favOnly = !favOnly; S.libFav = favOnly; drawChips(); load().catch(() => {}); } }, "★ Preferiti"),
     h("button", { class: "chip", onclick: () => { const n = titleCase(prompt("Nome della nuova categoria:") || ""); if (!n) return; S.libNewCat = n; go({ t: "libForm" }); } }, "➕ Aggiungi categoria"));
   drawChips(); setTimeout(() => load().catch(() => {}), 0);
   setTimeout(async () => { try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && !allC.includes(x.category)) allC.push(x.category); drawChips(); } catch { /* resta l'elenco base */ } }, 0);
-  return [h("h1", {}, "Biblioteca tecnica"), h("button", { class: "primary", style: "margin-top:0", onclick: () => go({ t: "libForm" }) }, "+ Aggiungi scheda o manuale"), h("div", { style: "margin-top:12px" }, inp), chips, list];
+  return [h("h1", {}, cat !== "all" ? cat : "Biblioteca tecnica"), h("button", { class: "primary", style: "margin-top:0", onclick: () => go({ t: "libForm" }) }, "+ Aggiungi scheda o manuale"), h("div", { style: "margin-top:12px" }, inp), chips, list];
 }
 function manualView(txt) {
   const B = (t) => h("strong", {}, t), codeRe = /^([A-Z]{1,3}\d{1,3}|\d{1,2}(?:\s?-\s?\d{1,2})?)(?=\s|:|=|-|$)/;
