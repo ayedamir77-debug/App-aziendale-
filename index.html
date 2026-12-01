@@ -3265,7 +3265,7 @@ async function docsView() {
     .order("doc_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1000);
   if (term) q = q.or(["file_name", "title", "counterparty", "doc_number", "ocr_text"].map((c) => c + '.ilike."*' + term + '*"').join(","));
   const all = chk(await q);
-  const needFix = (d) => d.kind !== "foto" && !d.job_id && !docSplit(d);
+  const needFix = (d) => d.kind !== "foto" && d.kind !== "bolla" && !d.job_id && !docSplit(d);
   const dayOf = (d) => String(d.doc_date || d.created_at || "").slice(0, 10);
   const nFix = all.filter(needFix).length;
   const unpaid = all.filter((d) => d.kind === "fattura" && !d.paid && d.amount != null).reduce((s, d) => s + Number(d.amount), 0);

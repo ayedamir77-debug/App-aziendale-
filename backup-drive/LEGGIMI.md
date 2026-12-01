@@ -7,7 +7,7 @@ Ogni notte (03:30) GitHub Actions salva su Drive, nella cartella scelta, tutto i
   - `<Lavoro>/` con: `Scheda lavoro.txt` (stato, date, squadra, ore totali), `Materiali.csv`, `Rapportini/`, `Bolle/`, `Fatture/`, `Preventivi/`, `Foto/`, `Schemi/`, `Altro/`
 - `Magazzino/<Categoria>/Articoli ….csv` e `Magazzino/Ore di lavoro/` (rapportini e riepilogo ore del magazzino)
 - `Biblioteca/<Categoria>/<Marca>/` (file) e `Biblioteca/Elenco schede.csv`
-- `Documenti senza lavoro/<Tipo>/<Negozio>/` (e `Bolle divise tra più lavori/`)
+- `Magazzino/Bolle/<Negozio>/` (bolle senza lavoro o sul lavoro Magazzino), `Documenti senza lavoro/` (il resto e `Bolle divise tra più lavori/`)
 - `Altri dati/` un file CSV per sezione: Mezzi, Spese, Ferie, Garanzie, Chat, Ore e presenze, Fatture emesse…
 - `Altri file/` (file dell'archivio non collegati a nulla)
 - `_Sicurezza/`: copia completa per il ripristino (`backup-light-project-AAAA-MM-GG.json.gz`, `db-public-….sql.gz`, `db-sistema-utenti-….sql.gz`), ultimi 30

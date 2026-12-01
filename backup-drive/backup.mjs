@@ -215,7 +215,8 @@ for (const d of docsAll) {
     const kn = KIND[d.kind] || "Altro", j = jobsM[d.job_id];
     let names;
     if (j && !isMag(j)) names = [...jobPath(j.id), kn];
-    else if (d.kind === "bolla" || d.kind === "fattura" || d.kind === "scontrino") names = ["Documenti senza lavoro", docSplit(d) ? "Bolle divise tra più lavori" : kn, safe(d.counterparty, "Senza negozio")];
+    else if (d.kind === "bolla" || d.kind === "scontrino") names = docSplit(d) ? ["Documenti senza lavoro", "Bolle divise tra più lavori", safe(d.counterparty, "Senza negozio")] : ["Magazzino", kn, safe(d.counterparty, "Senza negozio")];
+    else if (d.kind === "fattura") names = ["Documenti senza lavoro", kn, safe(d.counterparty, "Senza negozio")];
     else names = ["Documenti senza lavoro", kn];
     const ext = ((d.file_name || d.file_path).match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
     const nm = `${fmtDay(d.doc_date || d.created_at)}_${kn}_${safe([d.counterparty, d.doc_number].filter(Boolean).join(" ") || d.title || (d.file_name || "").replace(/\.[A-Za-z0-9]{2,5}$/, ""), "file")}_${d.id.slice(0, 6)}${ext}`;
