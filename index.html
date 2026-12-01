@@ -2653,7 +2653,6 @@ async function jobsView() {
   const data = chk(await sb.from("jobs").select("*, clients(name,phone,address), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
   const isU = (j) => /^\s*🚨/.test(j.title || ""), st = (j) => (j.status === "void" ? "done" : j.status);
   const CATS = [
-    { k: "urg", ic: "🚨", l: "Urgenze", st: "border-color:#F2A9A9;background:#FDECEC", f: (j) => isU(j) && st(j) !== "done" },
     { k: "todo", ic: "📌", l: "Da fare", st: "border-color:#9AA3AB", f: (j) => st(j) === "todo" },
     { k: "doing", ic: "🔧", l: "In corso", st: "border-color:#FFB800;background:#FFF9E6", f: (j) => st(j) === "doing" },
     { k: "done", ic: "✅", l: "Completati", st: "border-color:#7BC796;background:#EEF9F1", f: (j) => st(j) === "done" }
@@ -2664,7 +2663,7 @@ async function jobsView() {
       h("h1", {}, "Lavori"),
       h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "jobForm" }) }, "+ Nuovo lavoro"),
       h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, CATS.map((c) => { const n = data.filter(c.f).length;
-        return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { if (c.k === "urg") go({ t: "urgent" }); else { S.jobCat = c.k; S.jobQ = ""; S.jobLim = 12; render(); window.scrollTo(0, 0); } } },
+        return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { S.jobCat = c.k; S.jobQ = ""; S.jobLim = 12; render(); window.scrollTo(0, 0); } },
           h("span", { class: "ic" }, c.ic), h("span", {}, c.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n + (n === 1 ? " lavoro" : " lavori"))); }))
     ];
   }
