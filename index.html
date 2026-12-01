@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli }; }
-function jobNav(c, cl) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; render(); window.scrollTo(0, 0); }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy }; }
+function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
 function go(sub) { S.stack.push(snap()); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
-function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; } render(); window.scrollTo(0, 0); }
+function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -2652,7 +2652,7 @@ function jobCard(j) {
     names ? h("div", { class: "muted", style: "margin-top:4px" }, "👷 " + names) : null);
 }
 async function jobsView() {
-  const all = chk(await sb.from("jobs").select("*, clients(name,phone,address), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
+  const all = chk(await sb.from("jobs").select("*, clients(name,phone,address,category), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
   const isMag = (j) => /^\s*📦\s*Magazzino/i.test(j.title || ""), mag = all.find(isMag), data = all.filter((j) => !isMag(j));
   const isU = (j) => /^\s*🚨/.test(j.title || ""), st = (j) => (j.status === "void" ? "done" : j.status);
   const CATS = [
@@ -2671,14 +2671,25 @@ async function jobsView() {
           h("span", { class: "ic" }, "📦"), h("span", {}, "Magazzino"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, "ore di riordino"))] : []))
     ];
   }
-  const list = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
+  const TY = [["privato", "🏠", "Privati"], ["azienda", "🏢", "Aziende"], ["comune", "🏛️", "Comuni"], ["altri", "📁", "Altri / da classificare"]];
+  const tyOf = (j) => { const c = j.clients && j.clients.category; return c === "privato" || c === "azienda" || c === "comune" ? c : "altri"; };
+  const list0 = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
   const ck = (j) => (j.clients && j.clients.name) || "Senza cliente";
   const nL = (n) => n + (n === 1 ? " lavoro" : " lavori");
+  if (!S.jobTy) {
+    return [
+      h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ Lavori"),
+      h("h1", { style: "margin-top:0" }, cat.ic + " " + cat.l),
+      h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, TY.map(([k, ic, l]) => ({ k, ic, l, n: list0.filter((j) => tyOf(j) === k).length })).filter((t) => t.k !== "altri" || t.n).map((t) =>
+        h("button", { class: "sq", style: "min-height:110px;aspect-ratio:auto", onclick: () => { S.jobQ = ""; jobNav(S.jobCat, null, t.k); } }, h("span", { class: "ic" }, t.ic), h("span", {}, t.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nL(t.n)))))
+    ];
+  }
+  const tyRow = TY.find((t) => t[0] === S.jobTy) || TY[3], list = list0.filter((j) => tyOf(j) === S.jobTy);
   if (S.jobCli != null) {
     const mine = list.filter((j) => ck(j) === S.jobCli);
     if (cat.k === "done") mine.reverse();
     return [
-      h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ " + cat.l),
+      h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ " + tyRow[2]),
       h("h1", { style: "margin-top:0" }, "👤 " + S.jobCli),
       ...(mine.length ? mine.map(jobCard) : [h("p", { class: "muted" }, "Nessun lavoro.")])
     ];
@@ -2687,13 +2698,13 @@ async function jobsView() {
     const q = N(S.jobQ).trim(), by = {};
     for (const j of list) (by[ck(j)] = by[ck(j)] || []).push(j);
     const names = Object.keys(by).filter((n) => !q || N(n).includes(q)).sort((x, y) => x.localeCompare(y, "it"));
-    box.replaceChildren(...(names.length ? names.map((n) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => jobNav(S.jobCat, n) },
+    box.replaceChildren(...(names.length ? names.map((n) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => jobNav(S.jobCat, n, S.jobTy) },
       h("div", { class: "row" }, h("div", { style: "display:flex;align-items:center;gap:10px" }, h("span", { style: "font-size:24px" }, "👤"), h("div", {}, h("div", { class: "title", style: "margin:0" }, n), h("div", { class: "muted" }, nL(by[n].length)))), h("span", { class: "when", style: "font-size:20px" }, "›")))) : [h("p", { class: "muted" }, "Nessun cliente in questa categoria.")]));
   };
   drawJ();
   return [
-    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ Lavori"),
-    h("h1", { style: "margin-top:0" }, cat.ic + " " + cat.l),
+    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ " + cat.l),
+    h("h1", { style: "margin-top:0" }, tyRow[1] + " " + tyRow[2]),
     h("input", { type: "search", placeholder: "Cerca cliente…", value: S.jobQ || "", style: "margin-bottom:10px", oninput: (e) => { S.jobQ = e.target.value; drawJ(); } }),
     box
   ];
@@ -2843,7 +2854,7 @@ async function jobForm(id) {
         if (ids.length) chk(await sb.from("job_assignments").insert(ids.map((u) => ({ job_id: jobId, user_id: u }))));
         const fresh = ids.filter((u) => !assigned.has(u) && u !== S.p.id); if (fresh.length) pushNotify(fresh, "🔧 Nuovo lavoro per te", title, "lavoro");
       });
-      if (ok) { S.jobFilter = "open"; S.jobCat = null; S.jobCli = null; back(); } else e.target.disabled = false;
+      if (ok) { S.jobFilter = "open"; S.jobCat = null; S.jobCli = null; S.jobTy = null; back(); } else e.target.disabled = false;
     } }, "Salva lavoro")
   ];
 }
