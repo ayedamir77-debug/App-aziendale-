@@ -1206,6 +1206,14 @@ async function urgentForm() {
 }
 
 /* ---------- magazzino ---------- */
+async function addToStock(list) {
+  for (const x of list) {
+    const d = String(x.desc || x.description || "").trim(); if (!d) continue; const q = Number(x.qty != null ? x.qty : x.quantity) || 0;
+    const ex = chk(await sb.from("stock").select("id,quantity,description").ilike("description", d.replace(/[%_]/g, "\\$&"))).find((y) => y.description.trim().toLowerCase() === d.toLowerCase());
+    if (ex) chk(await sb.from("stock").update({ quantity: Number(ex.quantity || 0) + q, updated_at: new Date().toISOString() }).eq("id", ex.id));
+    else chk(await sb.from("stock").insert({ company_id: S.p.company_id, description: d, quantity: q, unit: String(x.unit || "").trim() || null, location: "Da bolla" }));
+  }
+}
 async function stockView() {
   let rows = chk(await sb.from("stock").select("*").order("description"));
   const list = h("div"), q = h("input", { placeholder: "Cerca nel magazzino…", oninput: () => draw() }), msg = h("p", { class: "muted" });
@@ -3261,14 +3269,14 @@ async function docEditForm(id) {
     prev,
     ...(Array.isArray(d.items) && d.items.length ? [h("h2", {}, "✂️ Dividi il materiale tra più lavori"), h("div", { class: "card" },
       h("p", { class: "muted", style: "margin:0 0 8px" }, "Scegli il lavoro di ogni riga e premi il pulsante: le righe vanno nella lista materiali di quel lavoro."),
-      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), jobs.map((j) => h("option", { value: j.id }, j.title)));
+      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobs.map((j) => h("option", { value: j.id }, j.title)));
         return h("div", { style: "border-top:1px solid #EAEDEF;padding:8px 0" }, h("div", { style: "font-weight:600" }, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].join(" ").trim() || "quantità non letta"), sel); }),
       h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const b = e.target; b.disabled = true; const sx = h("p", { class: "muted" }); b.after(sx);
-        try { const rows = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i).value; if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
-          if (!rows.length) throw new Error("Scegli almeno un lavoro."); 
+        try { const rows = [], stk = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i).value; if (v === "__stock") stk.push({ desc: it.desc, qty: it.qty, unit: it.unit }); else if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
+          if (!rows.length && !stk.length) throw new Error("Scegli almeno un lavoro o il magazzino."); if (stk.length) { await addToStock(stk); if (d.job_id) for (const x of stk) { const f = await sb.from("job_materials").select("id").eq("job_id", d.job_id).eq("description", x.desc).limit(1); if (f.data && f.data[0]) await sb.from("job_materials").delete().eq("id", f.data[0].id); } }
           for (const r of rows) if (r._from && d.job_id) { const f = await sb.from("job_materials").select("id").eq("job_id", d.job_id).eq("description", r.description).limit(1); if (f.data && f.data[0]) await sb.from("job_materials").delete().eq("id", f.data[0].id); }
-          const ins = await sb.from("job_materials").insert(rows.map(({ _from, ...r }) => r)); if (ins.error) throw ins.error;
-          sx.textContent = "✅ Messe " + rows.length + " righe nei lavori scelti."; } catch (er) { sx.textContent = "Non riesco: " + (er.message || er); }
+          if (rows.length) { const ins = await sb.from("job_materials").insert(rows.map(({ _from, ...r }) => r)); if (ins.error) throw ins.error; }
+          sx.textContent = "✅ Messe " + (rows.length + stk.length) + " righe" + (stk.length ? " (" + stk.length + " in magazzino)" : "") + "."; } catch (er) { sx.textContent = "Non riesco: " + (er.message || er); }
         b.disabled = false; } }, "✂️ Metti nei lavori scelti"))] : []),
     h("label", { style: "display:flex;align-items:center;gap:12px;font-size:16px;font-weight:500;margin-top:14px" }, h("input", { id: "ern", type: "checkbox", checked: true, style: "width:22px;height:22px" }), "Aggiorna il nome del file"),
     h("button", { class: "primary", onclick: async (e) => {
@@ -3560,11 +3568,11 @@ async function docForm(jobId) {
           h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "pz, m, kg…", style: "flex:1;min-width:0", oninput: (e) => { it.unit = e.target.value; } }),
           h("button", { class: "ghost", style: "flex:none;width:40px", "aria-label": "Togli riga", onclick: () => { items.splice(i, 1); drawItems(); } }, "✕")),
         h("div", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0 30px" },
-          h("select", { "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), jobs.map((j) => h("option", { value: j.id, selected: it.job === j.id }, j.title))),
+          h("select", { "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobs.map((j) => h("option", { value: j.id, selected: it.job === j.id }, j.title))),
           h("button", { class: "ghost", style: "flex:none;padding:0 10px", "aria-label": "Dividi la riga", onclick: () => { items.splice(i + 1, 0, { on: true, desc: it.desc, qty: null, unit: it.unit || "", job: "" }); drawItems(); } }, "✂️ Dividi")))),
       h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ on: true, desc: "", qty: null, unit: "", job: "" }); drawItems(); } }, "+ Aggiungi riga"),
       h("label", { style: "display:flex;align-items:center;gap:12px;font-size:16px;font-weight:500;margin-top:12px" }, h("input", { id: "mj", type: "checkbox", checked: true, style: "width:22px;height:22px" }), "Aggiungi alla lista materiali del lavoro"),
-      h("p", { class: "muted", style: "margin:6px 0 0" }, "Per dividere tra più lavori scegli il lavoro di ogni riga. Con ✂️ Dividi duplichi una riga per spezzarne la quantità.")));
+      h("p", { class: "muted", style: "margin:6px 0 0" }, "Per ogni riga scegli un lavoro oppure 📦 Magazzino. Con ✂️ Dividi duplichi una riga per spezzarne la quantità.")));
   }
   const nameBox = h("div", { class: "note", style: "word-break:break-all" }, "");
   function upName() { if ($("dk")) nameBox.textContent = "Nome file: " + stdName(meta(), fileExt()); }
@@ -3667,7 +3675,9 @@ async function docForm(jobId) {
         if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();   // database non ancora aggiornato
         if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
         const full = items.filter((x) => x.on && String(x.desc).trim()).map((x) => ({ desc: String(x.desc).trim(), qty: x.qty != null && isFinite(x.qty) ? x.qty : null, unit: String(x.unit || "").trim(), job: x.job || "" }));
-        const toJob = full.filter((x) => x.job || ($("mj") && $("mj").checked && $("dj").value)).map((x) => ({ job_id: x.job || $("dj").value, company_id: S.p.company_id, description: x.desc, quantity: x.qty, unit: x.unit || null, added_by: S.p.id }));
+        const toStk = full.filter((x) => x.job === "__stock");
+        if (toStk.length) { try { await addToStock(toStk); } catch (er) { alert("Documento salvato, ma non sono riuscito a mettere il materiale in magazzino: " + translate(er.message || String(er))); } }
+        const toJob = full.filter((x) => x.job !== "__stock" && (x.job || ($("mj") && $("mj").checked && $("dj").value))).map((x) => ({ job_id: x.job || $("dj").value, company_id: S.p.company_id, description: x.desc, quantity: x.qty, unit: x.unit || null, added_by: S.p.id }));
         if (toJob.length) {
           const mr = await sb.from("job_materials").insert(toJob);
           if (mr.error) alert("Documento salvato, ma non sono riuscito ad aggiungere i materiali al lavoro: " + translate(mr.error.message));
