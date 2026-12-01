@@ -150,6 +150,17 @@ function wideLogo() {
 const JOB_ICONS = [[/cancell|automazion|basculant|sbarra|portone/, "🚪"], [/telecamer|videosorv|cctv|nvr|dvr/, "📹"], [/allarm|antifurt|sirena|sensor|centrale/, "🚨"], [/antenn|parabol|sat\b|digitale|tv\b|decoder/, "📡"], [/rete|internet|wifi|wi-fi|router|fibra|cablagg|\blan\b|switch/, "🌐"], [/domotic|home assistant|smart|knx|automazione casa/, "🏠"], [/quadro|industrial|capannone|motore|trifase|cabina|officina/, "🏭"], [/luce|luci|illumin|led|faretti/, "💡"]];
 const jobIcon = (t) => { const n = String(t || "").toLowerCase(); for (const [re, ic] of JOB_ICONS) if (re.test(n)) return ic; return "⚡"; };
 function show(...nodes) { root.replaceChildren(...nodes.flat(Infinity).filter((n) => n != null && n !== false)); }
+/* Home: se tutto sta nello schermo la pagina non scorre */
+function fitScroll() {
+  const nav = document.querySelector(".nav"); let on = false;
+  if (S.p && S.tab === "home" && !S.sub && nav && window.innerWidth < 900) {
+    let b = 0; for (const c of root.children) if (!c.classList.contains("nav")) b = Math.max(b, c.getBoundingClientRect().bottom + window.scrollY);
+    on = b + 8 <= window.innerHeight - nav.offsetHeight;
+  }
+  document.documentElement.style.overflowY = on ? "hidden" : "";
+  if (on) window.scrollTo(0, 0);
+}
+{ let fr = 0; const q = () => { cancelAnimationFrame(fr); fr = requestAnimationFrame(fitScroll); }; new MutationObserver(q).observe(root, { childList: true, subtree: true, characterData: true }); window.addEventListener("resize", q); }
 const D = (s) => new Date(s);
 const fDate = (s) => D(s).toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
 const fTime = (s) => D(s).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
