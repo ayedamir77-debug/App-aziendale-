@@ -371,7 +371,7 @@ const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
 function go(sub) { S.stack.push({ tab: S.tab, sub: S.sub }); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
-function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push({ tab: S.tab, sub: S.sub }); history.pushState({}, ""); } S.tab = t; S.sub = null; render(); window.scrollTo(0, 0); }
+function setTab(t) { if (t === "jobs") S.jobCat = null; if (S.p && (t !== S.tab || S.sub)) { S.stack.push({ tab: S.tab, sub: S.sub }); history.pushState({}, ""); } S.tab = t; S.sub = null; render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
@@ -2651,28 +2651,41 @@ function jobCard(j) {
 }
 async function jobsView() {
   const data = chk(await sb.from("jobs").select("*, clients(name,phone,address), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
-  let list = data;
-  if (S.jobFilter === "open") list = list.filter((j) => j.status !== "done" && j.status !== "void");
-  else if (S.jobFilter === "done") list = list.filter((j) => j.status === "done" || j.status === "void").reverse();
-  const chip = (k, l) => h("button", { class: "chip" + (S.jobFilter === k ? " on" : ""), onclick: () => { S.jobFilter = k; S.jobQ = ""; S.jobLim = 8; render(); } }, l);
-  const box = h("div"), N = (v) => String(v || "").toLowerCase();
-  if (!S.jobLim) S.jobLim = 8;
+  const isU = (j) => /^\s*🚨/.test(j.title || ""), st = (j) => (j.status === "void" ? "done" : j.status);
+  const CATS = [
+    { k: "urg", ic: "🚨", l: "Urgenze", st: "border-color:#F2A9A9;background:#FDECEC", f: (j) => isU(j) && st(j) !== "done" },
+    { k: "todo", ic: "📌", l: "Da fare", st: "border-color:#9AA3AB", f: (j) => st(j) === "todo" },
+    { k: "doing", ic: "🔧", l: "In corso", st: "border-color:#FFB800;background:#FFF9E6", f: (j) => st(j) === "doing" },
+    { k: "done", ic: "✅", l: "Completati", st: "border-color:#7BC796;background:#EEF9F1", f: (j) => st(j) === "done" }
+  ];
+  const cat = CATS.find((c) => c.k === S.jobCat);
+  if (!cat) {
+    return [
+      h("h1", {}, "Lavori"),
+      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "jobForm" }) }, "+ Nuovo lavoro"),
+      h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, CATS.map((c) => { const n = data.filter(c.f).length;
+        return h("button", { class: "sq", style: "min-height:118px;aspect-ratio:auto;" + c.st, onclick: () => { if (c.k === "urg") go({ t: "urgent" }); else { S.jobCat = c.k; S.jobQ = ""; S.jobLim = 12; render(); window.scrollTo(0, 0); } } },
+          h("span", { class: "ic" }, c.ic), h("span", {}, c.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, n + (n === 1 ? " lavoro" : " lavori"))); }))
+    ];
+  }
+  const list = data.filter(cat.f), N = (v) => String(v || "").toLowerCase(), box = h("div");
+  if (!S.jobLim) S.jobLim = 12;
   const drawJ = () => {
-    const q = N(S.jobQ).trim(), lim = S.jobFilter === "open" ? 1e9 : S.jobLim;
-    const dd = S.jobDay && S.jobFilter !== "open" ? list.filter((j) => j.start_at && isoDay(new Date(j.start_at)) === S.jobDay) : list;
-    const l2 = q && S.jobFilter !== "open" ? dd.filter((j) => N(j.title + " " + (j.clients ? j.clients.name : "") + " " + (j.address || "")).includes(q)) : dd;
-    const grp = (j) => (S.jobFilter === "all" ? (j.status !== "done" && j.status !== "void" ? 0 : 1) : (j.status === "void" ? 1 : 0)), GN = S.jobFilter === "all" ? ["📌 Da fare", "✅ Fatti"] : S.jobFilter === "done" ? ["✅ Completati", "🚫 Non più necessari"] : null;
-    if (GN) l2.sort((a, b) => grp(a) - grp(b));
-    const part = []; let pg = -1; for (const j of l2.slice(0, lim)) { if (GN && grp(j) !== pg) { pg = grp(j); part.push(h("h2", {}, GN[pg] + " (" + l2.filter((z) => grp(z) === pg).length + ")")); } part.push(jobCard(j)); }
-    box.replaceChildren(...(l2.length ? [...part, l2.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.jobLim += 8; drawJ(); } }, "Mostra altri (" + (l2.length - lim) + ")") : null].filter(Boolean) : [h("p", { class: "muted" }, q ? "Nessun lavoro trovato." : OWNER() ? "Nessun lavoro. Creane uno con il pulsante qui sopra." : "Nessun lavoro per ora.")]));
+    const q = N(S.jobQ).trim(), l2 = (q ? list.filter((j) => N(j.title + " " + (j.clients ? j.clients.name : "") + " " + (j.address || "")).includes(q)) : list.slice());
+    if (cat.k === "done") l2.reverse();
+    const shown = l2.slice(0, S.jobLim), urg = shown.filter(isU), by = {};
+    for (const j of shown) if (!isU(j)) (by[(j.clients && j.clients.name) || "Senza cliente"] = by[(j.clients && j.clients.name) || "Senza cliente"] || []).push(j);
+    const out = [];
+    if (urg.length) out.push(h("div", { class: "muted", style: "font-weight:700;margin:12px 0 4px" }, "🚨 Urgenze"), ...urg.map(jobCard));
+    for (const cn of Object.keys(by).sort((x, y) => x.localeCompare(y, "it"))) out.push(h("div", { class: "muted", style: "font-weight:700;margin:12px 0 4px" }, "👤 " + cn), ...by[cn].map(jobCard));
+    if (l2.length > S.jobLim) out.push(h("button", { class: "secondary", style: "width:100%", onclick: () => { S.jobLim += 12; drawJ(); } }, "Mostra altri (" + (l2.length - S.jobLim) + ")"));
+    box.replaceChildren(...(out.length ? out : [h("p", { class: "muted" }, "Nessun lavoro in questa categoria.")]));
   };
   drawJ();
   return [
-    h("h1", {}, "Lavori"),
-    h("div", { class: "chips" }, chip("open", "Aperti"), chip("done", "📦 Archivio"), chip("all", "Tutti")),
-    h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "jobForm" }) }, "+ Nuovo lavoro"),
-    S.jobFilter !== "open" ? h("div", { class: "row", style: "gap:8px;margin-bottom:8px" }, h("input", { type: "date", value: S.jobDay || "", style: "flex:1;margin:0", "aria-label": "Data", onchange: (e) => { S.jobDay = e.target.value; S.jobLim = 8; drawJ(); } }), h("button", { class: "secondary", style: "flex:0 0 auto;padding:0 14px", onclick: (e) => { S.jobDay = ""; e.target.previousSibling.value = ""; drawJ(); } }, "Tutte le date")) : null,
-    S.jobFilter !== "open" ? h("input", { type: "search", placeholder: "Cerca per cliente o lavoro…", value: S.jobQ || "", style: "margin-bottom:12px", oninput: (e) => { S.jobQ = e.target.value; S.jobLim = 8; drawJ(); } }) : null,
+    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => { S.jobCat = null; render(); window.scrollTo(0, 0); } }, "‹ Lavori"),
+    h("h1", { style: "margin-top:0" }, cat.ic + " " + cat.l),
+    h("input", { type: "search", placeholder: "Cerca per cliente o lavoro…", value: S.jobQ || "", style: "margin-bottom:6px", oninput: (e) => { S.jobQ = e.target.value; S.jobLim = 12; drawJ(); } }),
     box
   ];
 }
@@ -2800,7 +2813,7 @@ async function jobForm(id) {
         if (ids.length) chk(await sb.from("job_assignments").insert(ids.map((u) => ({ job_id: jobId, user_id: u }))));
         const fresh = ids.filter((u) => !assigned.has(u) && u !== S.p.id); if (fresh.length) pushNotify(fresh, "🔧 Nuovo lavoro per te", title, "lavoro");
       });
-      if (ok) { S.jobFilter = "open"; back(); } else e.target.disabled = false;
+      if (ok) { S.jobFilter = "open"; S.jobCat = null; back(); } else e.target.disabled = false;
     } }, "Salva lavoro")
   ];
 }
