@@ -2980,7 +2980,10 @@ async function clientView(id) {
       c.email ? h("div", {}, h("a", { class: "link", href: "mailto:" + c.email }, "✉️ " + c.email)) : null,
       c.address ? h("div", {}, h("a", { class: "link", href: mapsUrl(c.address), target: "_blank", rel: "noopener" }, "🗺️ " + c.address)) : null,
       c.notes ? h("p", { style: "white-space:pre-wrap;margin-top:8px" }, c.notes) : null,
-      !c.phone && !c.email && !c.address && !c.notes ? h("p", {}, "Nessun dettaglio.") : null),
+      !c.phone && !c.email && !c.address && !c.notes ? h("p", {}, "Nessun dettaglio.") : null,
+      OWNER() && (c.billing_name || c.vat_number || c.tax_code || c.sdi_pec || c.billing_address) ? [h("div", { class: "muted", style: "margin-top:10px;font-weight:700" }, "🧾 Dati per la fattura"),
+        ...[["Ragione sociale", c.billing_name], ["P. IVA", c.vat_number], ["Cod. fiscale", c.tax_code], ["Cod. SDI / PEC", c.sdi_pec], ["Sede fatt.", c.billing_address]].filter((x) => x[1]).map(([l, v]) => h("div", { class: "row", style: "padding:2px 0;gap:10px" }, h("span", { class: "muted" }, l), h("span", { style: "text-align:right" }, v)))] : null),
+    OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => { S.draft.quoteFrom = { client_id: id, title: "", job_id: null, items: [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" }); } }, "📄 Nuovo preventivo per questo cliente") : null,
     h("h2", {}, "Lavori"),
     jobs.length ? jobs.map((j) => h("div", { style: "margin-bottom:12px" }, jobCard(j),
       h("div", { style: "display:flex;gap:8px;margin-top:-4px" },
@@ -3001,11 +3004,18 @@ async function clientForm(id) {
     h("label", { for: "ce" }, "Email"), h("input", { id: "ce", type: "email", value: c.email || "" }),
     h("label", { for: "ca" }, "Indirizzo"), h("input", { id: "ca", value: c.address || "" }),
     h("label", { for: "cno" }, "Note"), h("textarea", { id: "cno", rows: "3" }, c.notes || ""),
+    OWNER() ? [h("h2", { style: "margin-top:16px" }, "🧾 Dati per la fattura"),
+      h("label", { for: "cb_n" }, "Ragione sociale"), h("input", { id: "cb_n", value: c.billing_name || "" }),
+      h("label", { for: "cb_v" }, "P. IVA"), h("input", { id: "cb_v", inputmode: "numeric", value: c.vat_number || "" }),
+      h("label", { for: "cb_c" }, "Codice fiscale"), h("input", { id: "cb_c", value: c.tax_code || "" }),
+      h("label", { for: "cb_s" }, "Codice SDI o PEC"), h("input", { id: "cb_s", value: c.sdi_pec || "" }),
+      h("label", { for: "cb_a" }, "Sede di fatturazione"), h("input", { id: "cb_a", value: c.billing_address || "" })] : null,
     h("button", { class: "primary", onclick: async (e) => {
       e.target.disabled = true;
       const ok = await attempt(async () => {
         const name = titleCase($("cn").value); if (!name) throw new Error("Inserisci il nome");
         const p = { name, phone: $("cp").value.trim() || null, email: $("ce").value.trim() || null, address: $("ca").value.trim() || null, notes: $("cno").value.trim() || null };
+        if (OWNER()) { const g = (i) => $(i).value.trim() || null; Object.assign(p, { billing_name: g("cb_n"), vat_number: g("cb_v"), tax_code: g("cb_c"), sdi_pec: g("cb_s"), billing_address: g("cb_a") }); }
         const save = async (pp) => { if (id) chk(await sb.from("clients").update(pp).eq("id", id)); else chk(await sb.from("clients").insert({ ...pp, company_id: S.p.company_id })); };
         const cv = $("cc").value || null;
         try { await save({ ...p, category: cv }); }
@@ -4114,7 +4124,7 @@ function qModel(q, cl) {
   const days = q.valid_until ? Math.max(0, Math.round((dd(q.valid_until) - dd(q.quote_date)) / 864e5)) : 30;
   const rate = hasVat() ? num(q.vat_rate) : 0, vatAmt = r2(fin * rate / 100);
   const forf = c0.tax_regime === "forfettario";
-  return { priced, hours, head, client: cl ? [cl.name, ...qSplit(cl.address)] : [], date: fDay(q.quote_date), title: q.title || "", forn, man, tf, tm, tot, disc, fin, hourly, both: !!(forn.length && man.length), rate, vatAmt,
+  return { priced, hours, head, client: cl ? [cl.billing_name || cl.name, ...qSplit(cl.billing_address || cl.address), ...(cl.vat_number ? ["P. IVA " + cl.vat_number] : []), ...(cl.tax_code ? ["C.F. " + cl.tax_code] : []), ...(cl.sdi_pec ? ["SDI/PEC " + cl.sdi_pec] : [])] : [], date: fDay(q.quote_date), title: q.title || "", forn, man, tf, tm, tot, disc, fin, hourly, both: !!(forn.length && man.length), rate, vatAmt,
     cond: [forf ? "Operazione senza applicazione dell'IVA ai sensi dell'art. 1, commi 54-89, L. 190/2014 (regime forfettario)." : "I prezzi indicati sono sempre da ritenersi IVA ESCLUSA", "Esclusioni fornitura: tutto quanto sopra non descritto", "I componenti possono variare a seconda delle vostre esigenze"],
     pay: q.payment || "da convenire a contratto", valid: days + " Giorni", notes: q.notes || "" };
 }

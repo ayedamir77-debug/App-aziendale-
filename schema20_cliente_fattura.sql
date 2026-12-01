@@ -1,0 +1,1 @@
+alter table public.clients add column if not exists billing_name text, add column if not exists vat_number text, add column if not exists tax_code text, add column if not exists sdi_pec text, add column if not exists billing_address text;
