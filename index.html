@@ -1183,7 +1183,7 @@ async function urgentForm() {
   const mic = micButton({ get value() { return $("u_done").value; }, set value(v) { $("u_done").value = v; } }, () => {});
   return [
     h("h1", {}, "🚨 Intervento urgente"),
-    h("label", { for: "u_c" }, "Cliente"), h("select", { id: "u_c" }, h("option", { value: "" }, "— nessuno —"), clientsL.map((c) => h("option", { value: c.id }, c.name))),
+    h("label", { for: "u_c" }, "Cliente"), h("select", { "data-pk": "cli", id: "u_c" }, h("option", { value: "" }, "— nessuno —"), clientsL.map((c) => h("option", { value: c.id }, c.name))),
     h("label", { for: "u_cn" }, "Oppure scrivi il nome di un cliente nuovo"), h("input", { id: "u_cn", placeholder: "Es. Mario Rossi — viene salvato tra i clienti" }),
     h("label", { for: "u_ad" }, "Indirizzo (facoltativo)"), h("input", { id: "u_ad", placeholder: "Via, numero, città" }),
     h("label", { for: "u_w" }, "Che intervento è"), h("input", { id: "u_w", placeholder: "Es. Cancello bloccato, quadro saltato" }),
@@ -1500,7 +1500,7 @@ async function assetForm(sub) {
   return [h("h1", {}, sub.id ? "Impianto" : "Nuovo impianto"),
     h("div", { class: "note", style: "margin-top:0" }, "Attenzione: tutto quello che scrivi qui è visibile a tutti i colleghi dell'azienda."),
     h("label", { for: "a_t" }, "Nome impianto"), h("input", { id: "a_t", value: a.title || "", placeholder: "Es. Villa Rossi – Home Assistant" }),
-    h("label", { for: "a_c" }, "Cliente"), h("select", { id: "a_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: a.client_id === c.id }, c.name))),
+    h("label", { for: "a_c" }, "Cliente"), h("select", { "data-pk": "cli", id: "a_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: a.client_id === c.id }, c.name))),
     h("label", { for: "a_u" }, "Indirizzo / IP / link di accesso"), h("input", { id: "a_u", value: a.address_url || "", placeholder: "http://192.168.1.10:8123" }),
     h("label", { for: "a_n" }, "Utente"), h("input", { id: "a_n", value: a.username || "", autocomplete: "off" }),
     h("label", { for: "a_s" }, "Password"), sec, h("button", { class: "ghost", onclick: (e) => { sec.type = sec.type === "password" ? "text" : "password"; e.target.textContent = sec.type === "password" ? "Mostra password" : "Nascondi password"; } }, "Mostra password"),
@@ -1553,7 +1553,7 @@ async function warrForm(sub) {
   return [h("h1", {}, sub.id ? "Scadenza" : "Nuova scadenza"),
     h("label", { for: "w_k" }, "Tipo"), h("select", { id: "w_k" }, [["manutenzione", "Manutenzione"], ["garanzia", "Garanzia"]].map(([k, l]) => h("option", { value: k, selected: (w.kind || "manutenzione") === k }, l))),
     h("label", { for: "w_t" }, "Cosa"), h("input", { id: "w_t", value: w.title || "", placeholder: "Es. Controllo impianto allarme" }),
-    h("label", { for: "w_c" }, "Cliente"), h("select", { id: "w_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: w.client_id === c.id }, c.name))),
+    h("label", { for: "w_c" }, "Cliente"), h("select", { "data-pk": "cli", id: "w_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: w.client_id === c.id }, c.name))),
     h("label", { for: "w_d" }, "Scadenza"), h("input", { id: "w_d", type: "date", value: w.due_date || "" }),
     h("label", { for: "w_n" }, "Note"), h("textarea", { id: "w_n", rows: "3" }, w.notes || ""),
     cbox("w_x", "Fatta / completata", w.done),
@@ -2827,7 +2827,7 @@ async function jobForm(id) {
     h("h1", {}, id ? "Modifica lavoro" : "Nuovo lavoro"),
     h("label", { for: "jt" }, "Titolo"), h("input", { id: "jt", value: j.title || "", placeholder: "Es. Impianto domotico villa" }),
     h("label", { for: "jc" }, "Cliente"),
-    h("select", { id: "jc", onchange: () => { const c = clients.find((x) => x.id === $("jc").value); if (c && c.address && !$("ja").value) $("ja").value = c.address; } },
+    h("select", { "data-pk": "cli", id: "jc", onchange: () => { const c = clients.find((x) => x.id === $("jc").value); if (c && c.address && !$("ja").value) $("ja").value = c.address; } },
       h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: j.client_id === c.id }, c.name))),
     h("label", { for: "jn" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "jn", placeholder: "Crea un cliente al volo" }),
     h("label", { for: "ja" }, "Indirizzo del lavoro"), h("input", { id: "ja", value: j.address || "", placeholder: "Via, numero, città" }),
@@ -3332,11 +3332,11 @@ async function docEditForm(id) {
     h("label", { for: "en" }, "Numero documento"), h("input", { id: "en", value: d.doc_number || "", oninput: upd }),
     h("label", { for: "ed" }, "Data del documento"), h("input", { id: "ed", type: "date", value: d.doc_date || "", onchange: upd }),
     h("label", { for: "ea" }, "Importo totale €"), h("input", { id: "ea", type: "number", inputmode: "decimal", step: "0.01", value: d.amount != null ? d.amount : "", oninput: upd }),
-    h("label", { for: "ej" }, "Lavoro collegato"), h("select", { id: "ej" }, h("option", { value: "" }, "— nessuno —"), jobOpts(jobs, d.job_id)),
+    h("label", { for: "ej" }, "Lavoro collegato"), h("select", { "data-pk": "job", id: "ej" }, h("option", { value: "" }, "— nessuno —"), jobOpts(jobs, d.job_id)),
     prev,
     ...(Array.isArray(d.items) && d.items.length ? [h("h2", {}, "✂️ Dividi il materiale tra più lavori"), h("div", { class: "card" },
       h("p", { class: "muted", style: "margin:0 0 8px" }, "Scegli il lavoro di ogni riga e premi il pulsante: le righe vanno nella lista materiali di quel lavoro."),
-      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobOpts(jobs, ""));
+      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "data-pk": "job", "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobOpts(jobs, ""));
         return h("div", { style: "border-top:1px solid #EAEDEF;padding:8px 0" }, h("div", { style: "font-weight:600" }, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].join(" ").trim() || "quantità non letta"), sel); }),
       h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const b = e.target; b.disabled = true; const sx = h("p", { class: "muted" }); b.after(sx);
         try { const rows = [], stk = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i).value; if (v === "__stock") stk.push({ desc: it.desc, qty: it.qty, unit: it.unit }); else if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
@@ -3543,6 +3543,67 @@ function jobOpts(jobs, sel) {
   for (const cn of Object.keys(by).sort((a, b) => a.localeCompare(b, "it"))) out.push(h("optgroup", { label: "👤 " + cn }, by[cn].map(op)));
   return out;
 }
+
+/* ---------- scelta cliente / lavoro a pagina intera (al posto dell'elenco a tendina) ---------- */
+const PKCAT = [["privato", "🏠", "Privati"], ["azienda", "🏢", "Aziende"], ["comune", "🏛️", "Comuni ed enti"], ["condominio", "🏘️", "Condomini"], ["altri", "📁", "Altri / da classificare"]];
+const pkTy = (c) => (["privato", "azienda", "comune", "condominio"].includes(c) ? c : "altri");
+function pickify(sel) {
+  if (sel.dataset.pkd) return; sel.dataset.pkd = "1";
+  const kind = sel.dataset.pk, isId = (v) => !!v && !String(v).startsWith("__") && !String(v).startsWith("client:");
+  const txt = () => { const o = sel.options[sel.selectedIndex]; return o ? o.text : ""; };
+  const btn = h("button", { type: "button", class: "secondary", style: "width:100%;text-align:left;justify-content:space-between;display:flex;align-items:center;margin:0" });
+  const show = () => { btn.replaceChildren(h("span", { style: "overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, txt() || "— scegli —"), h("span", { style: "font-size:20px;color:#02175A" }, "›")); };
+  const set = (v) => { sel.value = v; show(); sel.dispatchEvent(new Event("change", { bubbles: true })); };
+  show(); sel.style.display = "none"; sel.before(btn); sel.addEventListener("change", show);
+  new MutationObserver(show).observe(sel, { childList: true, subtree: true });
+  btn.onclick = async () => {
+    const ov = h("div", { style: "position:fixed;inset:0;z-index:70;background:#F5F7F9;overflow:auto;padding:16px 16px 40px" }), body = h("div");
+    const close = () => { ov.remove(); }, pick = (v) => { set(v); close(); };
+    const allowed = [...sel.options].map((o) => o.value);
+    const specials = [...sel.options].filter((o) => !isId(o.value));
+    ov.append(body); document.body.append(ov); body.append(h("p", { class: "muted" }, "Carico…"));
+    let cls = [], jobs = [];
+    try {
+      cls = chk(await sb.from("clients").select("id,name,category").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || ""));
+      if (kind === "job") jobs = chk(await sb.from("jobs").select("id,title,status,client_id,clients(name,category)").order("created_at", { ascending: false }).limit(500)).filter((j) => allowed.includes(j.id));
+      else cls = cls.filter((c) => allowed.includes(c.id));
+    } catch (e) { body.replaceChildren(h("p", {}, "Non riesco a caricare l'elenco."), h("button", { type: "button", class: "secondary", onclick: close }, "Chiudi")); return; }
+    let ty = null, cl = null, q = "";
+    const row = (ic, t, sub, on, selected) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px;" + (selected ? "border-color:#FFB800;background:#FFF9E6" : ""), onclick: on }, h("div", { class: "row" }, h("div", { style: "display:flex;align-items:center;gap:10px;min-width:0" }, h("span", { style: "font-size:24px" }, ic), h("div", { style: "min-width:0" }, h("div", { class: "title", style: "margin:0" }, t), sub ? h("div", { class: "muted" }, sub) : null)), h("span", { class: "when", style: "font-size:20px" }, selected ? "✓" : "›")));
+    const nJ = (c) => jobs.filter((j) => j.client_id === c.id).length, nTxt = (n, a, b) => n + " " + (n === 1 ? a : b);
+    const draw = () => {
+      const out = [], back = (fn, l) => h("button", { type: "button", class: "ghost", style: "padding:0;margin:0 0 4px", onclick: fn }, "‹ " + l);
+      const search = h("input", { type: "search", placeholder: kind === "job" ? "Cerca cliente o lavoro…" : "Cerca cliente…", value: q, style: "margin:0 0 10px", oninput: (e) => { q = e.target.value; ty = null; cl = null; draw2(); } });
+      const tt = q.trim().toLowerCase();
+      if (cl) {
+        out.push(back(() => { cl = null; draw(); }, ty ? (PKCAT.find((x) => x[0] === ty) || [])[2] : "Indietro"), h("h1", { style: "margin-top:0" }, "👤 " + cl.name));
+        const js = jobs.filter((j) => j.client_id === cl.id);
+        out.push(...(js.length ? js.map((j) => row("🔧", j.title, null, () => pick(j.id), sel.value === j.id)) : [h("p", { class: "muted" }, "Nessun lavoro per questo cliente.")]));
+      } else if (tt) {
+        out.push(back(close, "Annulla"), h("h1", { style: "margin-top:0" }, "Risultati"), search);
+        const cs = cls.filter((c) => c.name.toLowerCase().includes(tt));
+        if (kind === "job") { const js = jobs.filter((j) => (j.title + " " + ((j.clients && j.clients.name) || "")).toLowerCase().includes(tt)); out.push(...js.map((j) => row("🔧", j.title, (j.clients && j.clients.name) || "Senza cliente", () => pick(j.id), sel.value === j.id))); if (!js.length) out.push(h("p", { class: "muted" }, "Nessun risultato.")); }
+        else { out.push(...cs.map((c) => row("👤", c.name, null, () => pick(c.id), sel.value === c.id))); if (!cs.length) out.push(h("p", { class: "muted" }, "Nessun risultato.")); }
+        body.replaceChildren(...out); const si = body.querySelector('input[type="search"]'); if (si) { si.focus(); si.setSelectionRange(si.value.length, si.value.length); } return;
+      } else if (ty) {
+        const t = PKCAT.find((x) => x[0] === ty);
+        out.push(back(() => { ty = null; draw(); }, kind === "job" ? "Lavori" : "Clienti"), h("h1", { style: "margin-top:0" }, t[1] + " " + t[2]));
+        const l2 = cls.filter((c) => pkTy(c.category) === ty && (kind !== "job" || nJ(c)));
+        out.push(...(l2.length ? l2.map((c) => row("👤", c.name, kind === "job" ? nTxt(nJ(c), "lavoro", "lavori") : null, () => { if (kind === "job") { cl = c; draw(); } else pick(c.id); }, kind !== "job" && sel.value === c.id)) : [h("p", { class: "muted" }, "Nessuno.")]));
+      } else {
+        out.push(back(close, "Annulla"), h("h1", { style: "margin-top:0" }, kind === "job" ? "Scegli il lavoro" : "Scegli il cliente"), search);
+        for (const o of specials) out.push(row("•", o.text, null, () => pick(o.value), sel.value === o.value));
+        const list = kind === "job" ? cls.filter((c) => nJ(c)) : cls;
+        out.push(h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr);margin-top:6px" }, PKCAT.map(([k, ic, l]) => ({ k, ic, l, n: list.filter((c) => pkTy(c.category) === k).length })).filter((t) => t.k !== "altri" || t.n).map((t) =>
+          h("button", { type: "button", class: "sq", style: "min-height:110px;aspect-ratio:auto", onclick: () => { ty = t.k; draw(); } }, h("span", { class: "ic" }, t.ic), h("span", {}, t.l), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nTxt(t.n, "cliente", "clienti"))))));
+      }
+      body.replaceChildren(...out); ov.scrollTop = 0;
+    };
+    const draw2 = draw; draw();
+  };
+}
+{ const pkRun = () => document.querySelectorAll("select[data-pk]:not([data-pkd])").forEach(pickify); new MutationObserver(pkRun).observe(document.body, { childList: true, subtree: true }); }
+
 function jobPick(id, jobs, cur, onChange, clients) {
   const lab = (j) => (j.clients && j.clients.name ? j.clients.name + " — " : "") + j.title;
   const hid = h("input", { type: "hidden", id, value: cur || "" });
@@ -3644,7 +3705,7 @@ async function docForm(jobId) {
           h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "pz, m, kg…", style: "flex:1;min-width:0", oninput: (e) => { it.unit = e.target.value; } }),
           h("button", { class: "ghost", style: "flex:none;width:40px", "aria-label": "Togli riga", onclick: () => { items.splice(i, 1); drawItems(); } }, "✕")),
         h("div", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0 30px" },
-          h("select", { "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobOpts(jobs, it.job)),
+          h("select", { "data-pk": "job", "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobOpts(jobs, it.job)),
           h("button", { class: "ghost", style: "flex:none;padding:0 10px", "aria-label": "Dividi la riga", onclick: () => { items.splice(i + 1, 0, { on: true, desc: it.desc, qty: null, unit: it.unit || "", job: "" }); drawItems(); } }, "✂️ Dividi")))),
       h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ on: true, desc: "", qty: null, unit: "", job: "" }); drawItems(); } }, "+ Aggiungi riga"),
       h("label", { style: "display:flex;align-items:center;gap:12px;font-size:16px;font-weight:500;margin-top:12px" }, h("input", { id: "mj", type: "checkbox", checked: true, style: "width:22px;height:22px" }), "Aggiungi alla lista materiali del lavoro"),
@@ -4080,7 +4141,7 @@ async function quoteForm(id) {
     h("h1", {}, q ? "Modifica preventivo" : "Nuovo preventivo"),
     h("label", { for: "q_num" }, "Numero"), h("input", { id: "q_num", value: number }),
     h("label", { for: "q_title" }, "Oggetto"), h("input", { id: "q_title", value: q ? q.title || "" : pre ? pre.title : "", placeholder: "Es. Impianto domotico villa" }),
-    h("label", { for: "q_cl" }, "Cliente"), h("select", { id: "q_cl" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (q ? q.client_id : pre && pre.client_id) === c.id }, c.name))),
+    h("label", { for: "q_cl" }, "Cliente"), h("select", { "data-pk": "cli", id: "q_cl" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (q ? q.client_id : pre && pre.client_id) === c.id }, c.name))),
     h("label", { for: "q_new" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "q_new" }),
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "q_date" }, "Data"), h("input", { id: "q_date", type: "date", value: q?.quote_date || isoDay(new Date()) })),
       h("div", {}, h("label", { for: "q_val" }, "Valido fino al"), h("input", { id: "q_val", type: "date", value: q ? q.valid_until || "" : isoDay(new Date(Date.now() + 30 * 864e5)) }))),
