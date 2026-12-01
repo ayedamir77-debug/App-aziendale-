@@ -3220,6 +3220,7 @@ function docItem(d, showJob) {
         if (await attempt(async () => { if (OWNER()) await sb.storage.from("docs").remove([d.file_path]); chk(await sb.from("documents").delete().eq("id", d.id)); await dropDocMaterials(d); })) render();
       } }, "Elimina") : null));
 }
+const docSplit = (d) => Array.isArray(d.items) && d.items.filter((x) => x && x.desc).length > 0 && d.items.filter((x) => x && x.desc).every((x) => x.moved);
 const docYear = (d) => String(d.doc_date || d.created_at || "").slice(0, 4);
 async function docsView() {
   const term = String(S.dq || "").replace(/[,()"\\*%]/g, " ").replace(/\s+/g, " ").trim();
@@ -3227,7 +3228,7 @@ async function docsView() {
     .order("doc_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1000);
   if (term) q = q.or(["file_name", "title", "counterparty", "doc_number", "ocr_text"].map((c) => c + '.ilike."*' + term + '*"').join(","));
   const all = chk(await q);
-  const needFix = (d) => d.kind !== "foto" && !d.job_id;
+  const needFix = (d) => d.kind !== "foto" && !d.job_id && !docSplit(d);
   const dayOf = (d) => String(d.doc_date || d.created_at || "").slice(0, 10);
   const nFix = all.filter(needFix).length;
   const unpaid = all.filter((d) => d.kind === "fattura" && !d.paid && d.amount != null).reduce((s, d) => s + Number(d.amount), 0);
@@ -3296,10 +3297,10 @@ async function docsView() {
           await sb.storage.from("docs").remove([path]).catch(() => {}); const up = await sb.storage.from("docs").upload(path, blob, { contentType: "image/png" }); if (up.error) throw up.error; }); render(); }; inp.click(); } }, lg ? "🖼️ Cambia il logo" : "🖼️ Metti il logo (dalla galleria)") : null];
     } else head = [back(() => back0(), "Documenti"), h("h1", { style: "margin-top:0" }, title)];
     const yb = yearBar(sup ? ds0.filter((d) => supKey(d) === sup) : ds0), lim = S.docLim || 10;
-    const grp = {}; for (const d of ds) { const jt = d.jobs ? d.jobs.title : "\u0000"; (grp[jt] = grp[jt] || []).push(d); }
-    const jk = Object.keys(grp).sort((x, y) => (y === "\u0000") - (x === "\u0000") || x.localeCompare(y, "it"));
+    const grp = {}; for (const d of ds) { const jt = d.jobs ? d.jobs.title : docSplit(d) ? "\u0001" : "\u0000"; (grp[jt] = grp[jt] || []).push(d); }
+    const jk = Object.keys(grp).sort((x, y) => (y === "\u0000") - (x === "\u0000") || (y === "\u0001") - (x === "\u0001") || x.localeCompare(y, "it"));
     if (!sup && dc !== "fix" && !SUPK.includes(dc)) body = [...head, yb, ...(ds.length ? ds.slice(0, lim).map((d) => docItem(d, true)) : [h("p", { class: "muted" }, "Nessun documento.")]), ds.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.docLim = lim + 10; render(); } }, "Mostra altri (" + (ds.length - lim) + ")") : null];
-    else body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
+    else body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : jt === "\u0001" ? "✂️ Diviso tra più lavori (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
   }
   const back0 = () => history.back();
   return [
@@ -3333,13 +3334,14 @@ async function docEditForm(id) {
     prev,
     ...(Array.isArray(d.items) && d.items.length ? [h("h2", {}, "✂️ Dividi il materiale tra più lavori"), h("div", { class: "card" },
       h("p", { class: "muted", style: "margin:0 0 8px" }, "Scegli il lavoro di ogni riga e premi il pulsante: le righe vanno nella lista materiali di quel lavoro."),
-      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "data-pk": "job", "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobOpts(jobs, ""));
-        return h("div", { style: "border-top:1px solid #EAEDEF;padding:8px 0" }, h("div", { style: "font-weight:600" }, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].join(" ").trim() || "quantità non letta"), sel); }),
-      h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const b = e.target; b.disabled = true; const sx = h("p", { class: "muted" }); b.after(sx);
-        try { const rows = [], stk = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i).value; if (v === "__stock") stk.push({ desc: it.desc, qty: it.qty, unit: it.unit }); else if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
+      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = it.moved ? null : h("select", { "data-pk": "job", "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobOpts(jobs, ""));
+        return h("div", { style: "border-top:1px solid #EAEDEF;padding:8px 0" }, h("div", { style: "font-weight:600" }, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].join(" ").trim() || "quantità non letta"), it.moved ? h("div", { style: "margin-top:4px;color:#14602B;font-weight:600" }, "✅ " + (it.moved.stock ? "📦 Magazzino" : "🔧 " + (it.moved.title || "lavoro"))) : sel); }),
+      d.items.filter((x) => x && x.desc).every((x) => x.moved) ? null : h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const b = e.target; b.disabled = true; const sx = h("p", { class: "muted" }); b.after(sx);
+        try { const rows = [], stk = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i) ? $("spl" + i).value : ""; if (v === "__stock") stk.push({ desc: it.desc, qty: it.qty, unit: it.unit }); else if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
           if (!rows.length && !stk.length) throw new Error("Scegli almeno un lavoro o il magazzino."); if (stk.length) { await addToStock(stk); if (d.job_id) for (const x of stk) { const f = await sb.from("job_materials").select("id").eq("job_id", d.job_id).eq("description", x.desc).limit(1); if (f.data && f.data[0]) await sb.from("job_materials").delete().eq("id", f.data[0].id); } }
           for (const r of rows) if (r._from && d.job_id) { const f = await sb.from("job_materials").select("id").eq("job_id", d.job_id).eq("description", r.description).limit(1); if (f.data && f.data[0]) await sb.from("job_materials").delete().eq("id", f.data[0].id); }
           if (rows.length) { const ins = await sb.from("job_materials").insert(rows.map(({ _from, ...r }) => r)); if (ins.error) throw ins.error; }
+          { let k = -1; const ni = d.items.map((x) => { if (!x || !x.desc) return x; k++; const el = $("spl" + k); if (!el || !el.value) return x; return { ...x, moved: el.value === "__stock" ? { stock: true } : { job_id: el.value, title: ((jobs.find((jj) => jj.id === el.value) || {}).title) || "" } }; }); const up = await sb.from("documents").update({ items: ni }).eq("id", id); if (up.error) throw up.error; d.items = ni; }
           sx.textContent = "✅ Messe " + (rows.length + stk.length) + " righe" + (stk.length ? " (" + stk.length + " in magazzino)" : "") + "."; } catch (er) { sx.textContent = "Non riesco: " + (er.message || er); }
         b.disabled = false; } }, "✂️ Metti nei lavori scelti"))] : []),
     h("label", { style: "display:flex;align-items:center;gap:12px;font-size:16px;font-weight:500;margin-top:14px" }, h("input", { id: "ern", type: "checkbox", checked: true, style: "width:22px;height:22px" }), "Aggiorna il nome del file"),
