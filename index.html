@@ -101,6 +101,13 @@ button:disabled{opacity:.6}
 .sq .ic{font-size:28px;line-height:30px}
 .sq:active{background:#E8ECF8}
 hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
+#app h1{padding-bottom:13px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='8' viewBox='0 0 220 8'%3E%3Cpath d='M0 4H70L77 1L84 7L91 4H220' fill='none' stroke='%23F2B705' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat left bottom;background-size:220px 8px}
+#app h1::after{content:"\26A1";color:#F2B705;font-size:.75em;margin-left:8px}
+.sq{border-top:3px solid #F2B705}
+.primary::before{content:"\26A1";color:#FFB800;margin-right:8px}
+.nav button.on{box-shadow:inset 0 -3px 0 #FFB800}
+.spark{display:inline-block;font-size:34px;color:#F2B705;animation:spark 1s ease-in-out infinite}
+@keyframes spark{0%,100%{opacity:.35;transform:scale(.9)}50%{opacity:1;transform:scale(1.15)}}
 </style>
 </head>
 <body>
@@ -2587,7 +2594,7 @@ let renderId = 0;
 async function render() {
   if (!S.p) return;
   const my = ++renderId;
-  show(h("p", { class: "muted", style: "margin-top:40px;text-align:center" }, "Caricamento…"));
+  show(h("p", { class: "muted", style: "margin-top:40px;text-align:center" }, h("span", { class: "spark" }, "⚡"), h("br"), "Caricamento…"));
   try {
     const sub = S.sub;
     let nodes;
