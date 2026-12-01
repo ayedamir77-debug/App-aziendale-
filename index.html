@@ -696,7 +696,7 @@ async function exportView() {
   const [clients, jobs] = await Promise.all([sb.from("clients").select("name").order("name").then(chk), sb.from("jobs").select("id,title,clients(name)").neq("status", "void").order("created_at", { ascending: false }).limit(400).then(chk)]);
   const people = [S.p, ...S.team.filter((t) => t.status === "active")];
   const pname = (id) => (id === S.p.id ? S.p.full_name : nameOf(id)) || "—";
-  const FM = { rep: ["pdf", "docx", "xlsx"], ore: ["pdf", "docx", "xlsx"], foto: ["zip", "xlsx", "pdf"], doc: ["zip", "xlsx", "pdf"], job: [] }, FN = { pdf: "PDF", docx: "Word", xlsx: "Excel", zip: "ZIP (i file)" };
+  const FM = { rep: ["pdf", "docx", "xlsx"], ore: ["pdf", "docx", "xlsx"], foto: ["zip", "xlsx", "pdf"], doc: ["zip", "xlsx", "pdf"], job: ["xlsx", "zip"] }, FN = { pdf: "PDF", docx: "Word", xlsx: "Excel", zip: "ZIP (i file)" }; if (E.what === "job") FN.zip = "ZIP (tutto: Excel, foto, documenti)";
   if (!(FM[E.what] || []).includes(E.fmt)) E.fmt = (FM[E.what] || [])[0] || "pdf";
   const range = () => { const a = new Date(E.d1 + "T12:00"); let f = new Date(a), t = new Date(a);
     if (E.per === "week") { f.setDate(a.getDate() - ((a.getDay() + 6) % 7)); t = new Date(f); t.setDate(f.getDate() + 6); }
@@ -739,7 +739,7 @@ async function exportView() {
   const say = h("p", { class: "muted", style: "margin:8px 0 0" }), prev = h("div", { class: "note", style: "margin:12px 0" }, "Calcolo l'anteprima…");
   let seq = 0;
   const preview = async () => {
-    if (E.what === "job") { prev.textContent = "Scegli il lavoro: ti apro il riepilogo con Excel e ZIP di tutto quello che c'è."; return; }
+    if (E.what === "job") { prev.textContent = "Excel o ZIP con tutto quello che c'è del lavoro: rapportini, ore, materiale, foto, documenti."; return; }
     const my = ++seq; prev.textContent = "Calcolo l'anteprima…";
     try { const o = await load(); if (my !== seq) return;
       prev.textContent = E.what === "rep" ? o.reps.length + " rapportini · " + dur(o.reps.reduce((a, r) => a + (r.minutes || 0), 0) * 60000) + " di ore" : E.what === "ore" ? dur(o.reps.reduce((a, r) => a + (r.minutes || 0), 0) * 60000) + " in " + o.reps.length + " rapportini" : o.docs.length + (E.what === "foto" ? " foto" : " documenti") + (o.docs.length ? " · " + MB(o.docs.reduce((a, d) => a + (d.size || 0), 0)) : "");
@@ -748,7 +748,7 @@ async function exportView() {
   const go2 = async (btn) => {
     btn.disabled = true; say.textContent = "Preparo il file…";
     try {
-      if (E.what === "job") { const v = $("ex_job").value; if (!v || v.startsWith("client:")) throw new Error("Scegli prima il lavoro"); go({ t: "jobSummary", id: v }); return; }
+      if (E.what === "job") { const v = $("ex_job").value; if (!v || v.startsWith("client:")) throw new Error("Scegli prima il lavoro"); S.autoDl = { id: v, fmt: E.fmt }; go({ t: "jobSummary", id: v }); return; }
       const o = await load();
       if ((o.reps || o.docs).length === 0) throw new Error("Non c'è niente in questo periodo con questi filtri.");
       const co0 = co(), headD = [{ t: co0.name || "", b: 1, sz: 28, after: 40 }, { t: [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), c: "4E5A66", sz: 18, after: 200 }];
@@ -774,11 +774,11 @@ async function exportView() {
   const selCli = h("select", { style: "margin:0 0 8px", onchange: (e) => { E.cli = e.target.value; preview(); } }, h("option", { value: "" }, "Cliente: tutti"), ...clients.map((c) => h("option", { value: c.name, selected: E.cli === c.name ? "" : undefined }, c.name)));
   const selWho = own ? h("select", { style: "margin:0 0 8px", onchange: (e) => { E.who = e.target.value; preview(); } }, h("option", { value: "" }, "Persona: tutte"), ...people.map((p) => h("option", { value: p.id, selected: E.who === p.id ? "" : undefined }, pname(p.id)))) : null;
   const d1 = h("input", { type: "date", value: E.d1, "aria-label": "Data", onchange: (e) => { E.d1 = e.target.value || today; preview(); } }), d2 = h("input", { type: "date", value: E.d2, "aria-label": "Fino al", onchange: (e) => { E.d2 = e.target.value || E.d1; preview(); } });
-  const go3 = h("button", { class: "primary", style: "width:100%", onclick: (e) => go2(e.target) }, E.what === "job" ? "Apri il riepilogo del lavoro" : "⬇️ Scarica");
+  const go3 = h("button", { class: "primary", style: "width:100%", onclick: (e) => go2(e.target) }, "⬇️ Scarica");
   if (E.what !== "job") preview(); else preview();
   return [h("h1", {}, "📤 Esporta"),
     h("h2", {}, "1. Cosa vuoi"), h("div", { class: "chips" }, opt("rep", "📝 Rapportini"), opt("ore", "🕒 Ore"), opt("foto", "📷 Foto"), own ? opt("doc", "📎 Documenti") : null, opt("job", "📦 Tutto di un lavoro")),
-    E.what === "job" ? [h("h2", {}, "2. Quale lavoro"), jobPick("ex_job", jobs, "", null, null)] : [
+    E.what === "job" ? [h("h2", {}, "2. Quale lavoro"), jobPick("ex_job", jobs, "", null, null), h("h2", {}, "3. Formato"), h("div", { class: "chips" }, ...FM.job.map(fc)), prev] : [
       h("h2", {}, "2. Quando e per chi"), h("div", { class: "chips" }, pc("day", "Un giorno"), pc("week", "Settimana"), pc("month", "Mese"), pc("range", "Da… a…")),
       h("div", { style: E.per === "range" ? "display:grid;grid-template-columns:1fr 1fr;gap:8px" : "" }, d1, E.per === "range" ? d2 : null),
       h("div", { class: "muted", style: "margin:6px 0 10px" }, "Periodo: " + perLabel()), selCli, selWho,
@@ -1952,6 +1952,7 @@ function buildXlsx(sheets) {
 }
 async function jobSummaryView(sub) {
   const id = sub.id;
+  if (S.autoDl && S.autoDl.id === id) { const a = S.autoDl; S.autoDl = null; setTimeout(() => { const b = document.getElementById(a.fmt === "zip" ? "js_zip" : "js_xlsx"); if (b) b.click(); }, 900); }
   const [j, mats, docs, reps, te] = await Promise.all([
     sb.from("jobs").select("*, clients(*), job_assignments(user_id)").eq("id", id).single().then(chk),
     sb.from("job_materials").select("*").eq("job_id", id).then(chk),
@@ -2048,8 +2049,8 @@ async function jobSummaryView(sub) {
       reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
-    h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
-    h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
+    h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
+    h("button", { id: "js_zip", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
       btn.textContent = "Preparo l'Excel…"; const xb = new Uint8Array(await (await jobXlsx()).arrayBuffer());
       const kn = (k) => ((KINDS[k] || k || "Altro").replace(/^\S+ /, "")) + "/";
       await zipDocs(docs.filter((d) => d.file_path), (d) => kn(d.kind), xName + ".zip", (t) => { btn.textContent = t; }, [{ name: xName + ".xlsx", bytes: xb }]);
