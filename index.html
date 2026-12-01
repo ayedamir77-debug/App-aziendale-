@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all" }; }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null }; }
 function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
 function go(sub) { S.stack.push(snap()); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
-function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; render(); window.scrollTo(0, 0); }
+function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; if (t === "docs") { S.docCat = null; S.docSup = null; S.dq = ""; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -3227,57 +3227,13 @@ async function docsView() {
     .order("doc_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1000);
   if (term) q = q.or(["file_name", "title", "counterparty", "doc_number", "ocr_text"].map((c) => c + '.ilike."*' + term + '*"').join(","));
   const all = chk(await q);
-  const years = [...new Set(all.map(docYear).filter(Boolean))].sort().reverse();
-  if (S.docYear !== "all" && !years.includes(S.docYear)) S.docYear = "all";
-  const isPdfD = (d) => /pdf$/i.test(d.file_path || d.file_name || "") || /pdf/i.test(d.mime || "");
-  if (S.docKind === "pdf") S.docKind = "all";
   const needFix = (d) => d.kind !== "foto" && !d.job_id;
   const dayOf = (d) => String(d.doc_date || d.created_at || "").slice(0, 10);
-  const list = all.filter((d) => (S.docKind === "all" || d.kind === S.docKind) && (S.docYear === "all" || docYear(d) === S.docYear)
-    && (!S.docFix || needFix(d)) && (!S.docFrom || dayOf(d) >= S.docFrom) && (!S.docTo || dayOf(d) <= S.docTo));
-  const chip = (k, l) => h("button", { class: "chip" + (S.docKind === k ? " on" : ""), onclick: () => { S.docKind = k; S.docLim = 10; render(); } }, l);
-  const fchip = (on, l, fn) => h("button", { class: "chip" + (on ? " on" : ""), onclick: () => { fn(); render(); } }, l);
   const nFix = all.filter(needFix).length;
   const unpaid = all.filter((d) => d.kind === "fattura" && !d.paid && d.amount != null).reduce((s, d) => s + Number(d.amount), 0);
   let used = null;
   if (OWNER()) { try { used = chk(await sb.from("documents").select("size")).reduce((s, d) => s + Number(d.size || 0), 0); } catch { /* non essenziale */ } }
-  /* ordine: Cliente > Lavoro > documenti */
-  const byCl = {};
-  for (const d of list) {
-    const cn = (d.jobs && d.jobs.clients && d.jobs.clients.name) || (d.jobs ? "Senza cliente" : "Senza lavoro"), jt = d.jobs ? d.jobs.title : "Documenti non collegati a un lavoro";
-    ((byCl[cn] = byCl[cn] || {})[jt] = byCl[cn][jt] || []).push(d);
-  }
-  const opened = !!term || S.docKind !== "all" || !!S.docFix || !!S.docFrom || !!S.docTo;
-  const jobBox = (jt, docs) => h("details", { class: "dgrp", open: opened || undefined, style: "margin:8px 0 0 10px" },
-    h("summary", { style: "font-weight:600;padding:6px 0" }, "🔧 " + jt + " (" + docs.length + ")"), docs.map((d) => docItem(d, false)));
-  const groups = Object.keys(byCl).sort((a, b) => (/^Senza/.test(a) - /^Senza/.test(b)) || a.localeCompare(b)).map((cn) => {
-    const jobs = byCl[cn], n = Object.values(jobs).reduce((x, a) => x + a.length, 0);
-    return h("details", { class: "card", open: opened || undefined, style: "padding:8px 14px" },
-      h("summary", { style: "font-weight:700;font-size:17px;padding:8px 0" }, (/^Senza/.test(cn) ? "📂 " : "👤 ") + cn + " (" + n + ")"),
-      Object.keys(jobs).sort((a, b) => a.localeCompare(b)).map((jt) => jobBox(jt, jobs[jt])));
-  });
-  const browse = !term && !S.docFix && !S.docFrom && !S.docTo && S.docKind === "all";
-  const lastOf = (ds) => ds.reduce((m, d) => (dayOf(d) > m ? dayOf(d) : m), "");
-  const names = Object.keys(byCl).sort((a, b) => (/^Senza/.test(a) - /^Senza/.test(b)) || a.localeCompare(b));
-  if (S.docCl && !byCl[S.docCl]) { S.docCl = null; S.docJob = null; }
-  if (S.docCl && S.docJob && !(byCl[S.docCl] || {})[S.docJob]) S.docJob = null;
-  const folder = (icon, title, n, last, fn) => h("button", { class: "card", style: "display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px 16px;margin:0 0 10px;cursor:pointer", onclick: fn },
-    h("span", { style: "font-size:26px" }, icon), h("span", { style: "flex:1;min-width:0" }, h("strong", { style: "display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis" }, title), h("span", { class: "muted", style: "font-size:13px" }, n + (n === 1 ? " documento" : " documenti") + (last ? " · ultimo " + fDay(last) : ""))), h("span", { class: "muted", style: "font-size:22px" }, "›"));
-  const crumb = (t, fn) => h("button", { class: "ghost", style: "margin:0 0 10px;padding:0;height:auto;justify-content:flex-start", onclick: fn }, "← " + t);
-  let browseView = null;
-  if (browse) {
-    if (!S.docCl) {
-      browseView = [nFix ? folder("⚠️", "Da sistemare", nFix, "", () => { S.docFix = true; render(); }) : null, names.map((cn) => { const ds = Object.values(byCl[cn]).flat(); return folder(/^Senza/.test(cn) ? "📂" : "👤", cn, ds.length, lastOf(ds), () => { S.docCl = cn; S.docJob = null; S.docLim = 10; render(); }); })];
-    } else if (!S.docJob) {
-      const jobs = byCl[S.docCl];
-      browseView = [crumb("Tutti i clienti", () => { S.docCl = null; render(); }), h("h2", { style: "margin:0 0 10px" }, S.docCl),
-        Object.keys(jobs).sort((a, b) => lastOf(jobs[b]).localeCompare(lastOf(jobs[a]))).map((jt) => folder("🔧", jt, jobs[jt].length, lastOf(jobs[jt]), () => { S.docJob = jt; S.docLim = 10; render(); }))];
-    } else {
-      const ds = byCl[S.docCl][S.docJob], lim = S.docLim || 10;
-      browseView = [crumb(S.docCl, () => { S.docJob = null; render(); }), h("h2", { style: "margin:0 0 10px" }, "🔧 " + S.docJob), ds.slice(0, lim).map((d) => docItem(d, false)),
-        ds.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.docLim = lim + 10; render(); } }, "Mostra altri (" + (ds.length - lim) + ")") : null];
-    }
-  }
+  const list = all;
   const status = h("p", { class: "muted" });
   const search = h("input", { type: "search", id: "dq", placeholder: "Cerca: nome, cliente, numero, testo…", value: S.dq || "", enterkeyhint: "search", onkeydown: (e) => { if (e.key === "Enter") { S.dq = e.target.value; render(); } }, onchange: (e) => { S.dq = e.target.value; render(); } });
   const tools = OWNER() ? h("div", { class: "card" },
@@ -3295,26 +3251,68 @@ async function docsView() {
         status.textContent = ""; e.target.disabled = false;
       } }, "Scarica ZIP")),
     status) : null;
+  const SUPK = ["bolla", "fattura", "scontrino"], KIC = { bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
+  const KPL = { bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
+  const nD = (n) => n + (n === 1 ? " documento" : " documenti");
+  const supKey = (d) => String(d.counterparty || "").toLowerCase().replace(/s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?/g, " ").replace(/[^a-z0-9à-ù]+/g, " ").trim() || "senza";
+  const back = (fn, l) => h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: fn }, "‹ " + l);
+  const yearBar = (ds, year) => { const ys = [...new Set(ds.map(docYear).filter(Boolean))].sort().reverse(); if (ys.length < 2) return null; return h("div", { class: "chips", style: "margin:6px 0 10px" }, ["all", ...ys].map((y) => h("button", { class: "chip" + (S.docYear === y || (y === "all" && !ys.includes(S.docYear)) ? " on" : ""), onclick: () => { S.docYear = y; render(); } }, y === "all" ? "Tutti" : y))); };
+  const inYear = (ds) => S.docYear && S.docYear !== "all" ? ds.filter((d) => docYear(d) === S.docYear) : ds;
+  const mono = (name, logo) => { let hsh = 0; for (const ch of name) hsh = (hsh * 31 + ch.charCodeAt(0)) % 360; const ws = name.split(/\s+/).filter((w) => /^[A-Za-zÀ-ù]/.test(w)), ini = (ws.length > 1 ? ws.slice(0, 2).map((w) => w[0]) : [(ws[0] || "?").slice(0, 2)]).join("").toUpperCase();
+    return logo ? h("img", { src: logo, alt: "", style: "width:46px;height:46px;border-radius:12px;object-fit:contain;background:#fff;border:1px solid #E1E5E8;flex:0 0 46px" }) : h("span", { style: "width:46px;height:46px;border-radius:12px;background:hsl(" + hsh + ",45%,38%);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;flex:0 0 46px" }, ini || "?"); };
+  const logoUrls = async (keys) => { const out = {}; try { const base = S.p.company_id + "/lib"; const ls = (await sb.storage.from("docs").list(base, { limit: 200, search: "logo_" })).data || []; const have = ls.map((o) => o.name).filter((n) => /^logo_/.test(n)); const want = keys.map((k) => "logo_" + k.replace(/\s+/g, "-") + ".png").filter((n) => have.includes(n));
+    if (want.length) { const r = await sb.storage.from("docs").createSignedUrls(want.map((n) => base + "/" + n), 3600); (r.data || []).forEach((x) => { if (x.signedUrl) out[x.path.split("/").pop()] = x.signedUrl; }); } } catch { /* senza logo */ } return out; };
+  const logoOf = (urls, k) => urls["logo_" + k.replace(/\s+/g, "-") + ".png"] || null;
+  const search2 = h("input", { type: "search", id: "dq", placeholder: "Cerca: nome, cliente, numero, testo…", value: S.dq || "", enterkeyhint: "search", onkeydown: (e) => { if (e.key === "Enter") { S.dq = e.target.value; docNav(null, null); } }, onchange: (e) => { S.dq = e.target.value; docNav(null, null); } });
+  let body;
+  const dc = S.docCat, ds0 = dc === "fix" ? all.filter(needFix) : all.filter((d) => d.kind === dc);
+  if (term) {
+    body = [h("p", { class: "muted" }, nD(all.length) + " trovati."), ...(all.length ? all.map((d) => docItem(d, true)) : [h("p", {}, "Nessun documento trovato.")]), h("button", { class: "ghost", onclick: () => { S.dq = ""; render(); } }, "✕ Togli la ricerca")];
+  } else if (!dc) {
+    const kinds = Object.keys(KPL).filter((k) => ["bolla", "fattura", "preventivo", "foto", "schema", "altro"].includes(k) || all.some((d) => d.kind === k));
+    body = [nFix ? h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 12px;border-color:#F2A9A9;background:#FDECEC", onclick: () => docNav("fix", null) }, h("div", { class: "row" }, h("span", {}, "⚠️ ", h("b", {}, nFix + (nFix === 1 ? " documento senza lavoro" : " documenti senza lavoro"))), h("span", { class: "when", style: "font-size:20px" }, "›"))) : null,
+      h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr);margin-top:6px" }, kinds.map((k) => { const n = all.filter((d) => d.kind === k).length;
+        return h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => docNav(k, null) }, h("span", { class: "ic" }, KIC[k] || "📎"), h("span", {}, KPL[k]), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nD(n))); })),
+      tools ? h("details", { style: "margin-top:16px" }, h("summary", { class: "muted", style: "padding:8px 0" }, "⬇️ Esporta archivio (Excel / ZIP)"), tools) : null];
+  } else if (dc !== "fix" && SUPK.includes(dc) && !S.docSup) {
+    const by = {}; for (const d of inYear(ds0)) { const k = supKey(d); (by[k] = by[k] || []).push(d); }
+    const keys = Object.keys(by).sort((x, y) => (x === "senza") - (y === "senza") || x.localeCompare(y, "it")), urls = await logoUrls(keys);
+    const nm = (k) => { if (k === "senza") return "Senza fornitore"; const c = {}; for (const d of by[k]) c[d.counterparty] = (c[d.counterparty] || 0) + 1; return Object.entries(c).sort((a, b) => b[1] - a[1])[0][0]; };
+    const tot = (k) => by[k].reduce((s, d) => s + (d.amount != null ? Number(d.amount) : 0), 0);
+    body = [back(() => back0(), "Documenti"), h("h1", { style: "margin-top:0" }, KIC[dc] + " " + KPL[dc]), yearBar(ds0), 
+      ...(keys.length ? keys.map((k) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => docNav(dc, k) }, h("div", { class: "row" }, h("div", { style: "display:flex;align-items:center;gap:12px;min-width:0" }, mono(nm(k), logoOf(urls, k)), h("div", { style: "min-width:0" }, h("div", { class: "title", style: "margin:0" }, nm(k)), h("div", { class: "muted" }, by[k].length + (by[k].length === 1 ? " documento" : " documenti") + (tot(k) ? " · " + money(tot(k)) : "")))), h("span", { class: "when", style: "font-size:20px" }, "›")))) : [h("p", { class: "muted" }, "Nessun documento.")])];
+  } else {
+    const sup = dc !== "fix" && SUPK.includes(dc) ? S.docSup : null;
+    let ds = inYear(sup ? ds0.filter((d) => supKey(d) === sup) : ds0);
+    const title = dc === "fix" ? "⚠️ Da sistemare" : KIC[dc] + " " + KPL[dc];
+    let head;
+    if (sup) {
+      const c = {}; for (const d of ds0.filter((d) => supKey(d) === sup)) c[d.counterparty] = (c[d.counterparty] || 0) + 1;
+      const nmS = sup === "senza" ? "Senza fornitore" : Object.entries(c).sort((a, b) => b[1] - a[1])[0][0], urls = await logoUrls([sup]), lg = logoOf(urls, sup);
+      head = [back(() => back0(), KPL[dc]), h("div", { style: "display:flex;align-items:center;gap:12px;margin-bottom:8px" }, mono(nmS, lg), h("h1", { style: "margin:0" }, nmS)),
+        sup !== "senza" ? h("button", { class: "secondary", style: "width:100%;margin:0 0 10px", onclick: () => { const inp = h("input", { type: "file", accept: "image/*" }); inp.onchange = async () => { const f = inp.files && inp.files[0]; if (!f) return; await attempt(async () => {
+          const bm = await createImageBitmap(f), sc = Math.min(1, 200 / Math.max(bm.width, bm.height)), cv = document.createElement("canvas"); cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc); cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
+          const blob = await new Promise((r) => cv.toBlob(r, "image/png")), path = S.p.company_id + "/lib/logo_" + sup.replace(/\s+/g, "-") + ".png";
+          await sb.storage.from("docs").remove([path]).catch(() => {}); const up = await sb.storage.from("docs").upload(path, blob, { contentType: "image/png" }); if (up.error) throw up.error; }); render(); }; inp.click(); } }, lg ? "🖼️ Cambia il logo" : "🖼️ Metti il logo (dalla galleria)") : null];
+    } else head = [back(() => back0(), "Documenti"), h("h1", { style: "margin-top:0" }, title)];
+    const yb = yearBar(sup ? ds0.filter((d) => supKey(d) === sup) : ds0), lim = S.docLim || 10;
+    const grp = {}; for (const d of ds) { const jt = d.jobs ? d.jobs.title : "\u0000"; (grp[jt] = grp[jt] || []).push(d); }
+    const jk = Object.keys(grp).sort((x, y) => (y === "\u0000") - (x === "\u0000") || x.localeCompare(y, "it"));
+    if (!sup && dc !== "fix" && !SUPK.includes(dc)) body = [...head, yb, ...(ds.length ? ds.slice(0, lim).map((d) => docItem(d, true)) : [h("p", { class: "muted" }, "Nessun documento.")]), ds.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.docLim = lim + 10; render(); } }, "Mostra altri (" + (ds.length - lim) + ")") : null];
+    else body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
+  }
+  const back0 = () => history.back();
   return [
-    h("h1", {}, "Documenti"),
-    used != null ? h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "muted" }, "Spazio file usato"), h("strong", {}, MB(used) + " / 1000 MB")),
+    h("h1", { style: "display:" + (dc && !term ? "none" : "block") }, "Documenti"),
+    !dc || term ? [used != null ? h("div", { class: "card" }, h("div", { class: "row" }, h("span", { class: "muted" }, "Spazio file usato"), h("strong", {}, MB(used) + " / 1000 MB")),
       h("div", { style: "height:10px;background:#EAEDEF;border-radius:6px;overflow:hidden;margin-top:6px" }, h("div", { style: "width:" + Math.min(100, Math.round(used / 10485.76)) + "%;height:100%;background:" + (used > 800 * 1048576 ? "#C0392B" : "#02175A") })),
       used > 800 * 1048576 ? h("p", { class: "muted", style: "margin:8px 0 0" }, "Sei vicino al limite del piano gratuito: scarica l'archivio ZIP e togli i file più vecchi.") : null) : null,
-    OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
-    h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docForm" }) }, "+ Scansiona o carica documento"),
-    search,
-    h("div", { class: "muted", style: "margin:12px 0 4px;font-size:13px" }, "Tipo"),
-    h("div", { class: "chips" }, chip("all", "Tutti"), fchip(!!S.docFix, "⚠️ Da sistemare (" + nFix + ")", () => { S.docFix = !S.docFix; }), Object.entries(KINDS).map(([k, l]) => chip(k, l))),
-    h("div", { class: "muted", style: "margin:8px 0 4px;font-size:13px" }, "Data"),
-    h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px" },
-      h("input", { type: "date", "aria-label": "Dal", value: S.docFrom || "", onchange: (e) => { S.docFrom = e.target.value; render(); } }),
-      h("input", { type: "date", "aria-label": "Al", value: S.docTo || "", onchange: (e) => { S.docTo = e.target.value; render(); } })),
-    S.docFrom || S.docTo ? h("button", { class: "ghost", style: "margin:-4px 0 10px", onclick: () => { S.docFrom = ""; S.docTo = ""; render(); } }, "✕ Togli il filtro data") : null,
-    years.length > 1 ? h("select", { "aria-label": "Anno", style: "margin-bottom:12px", onchange: (e) => { S.docYear = e.target.value; render(); } }, h("option", { value: "all" }, "Tutti gli anni"), years.map((y) => h("option", { value: y, selected: y === S.docYear }, y))) : null,
-    browse ? null : tools,
-    browse ? [names.length ? browseView : h("p", {}, "Nessun documento."), tools ? h("details", { style: "margin-top:16px" }, h("summary", { class: "muted", style: "padding:8px 0" }, "⬇️ Esporta archivio (Excel / ZIP)"), tools) : null] : (list.length ? groups : h("p", {}, "Nessun documento trovato."))
+      OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
+      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docForm" }) }, "+ Scansiona o carica documento"), search2] : null,
+    body
   ];
 }
+function docNav(c, sp) { S.stack.push(snap()); history.pushState({}, ""); S.docCat = c; S.docSup = sp; S.docLim = 10; render(); window.scrollTo(0, 0); }
 async function docEditForm(id) {
   const d = chk(await sb.from("documents").select("*").eq("id", id).single());
   const jobs = chk(await sb.from("jobs").select("id,title,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300));
