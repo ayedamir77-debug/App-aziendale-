@@ -2996,6 +2996,7 @@ async function clientView(id) {
   const c = chk(await sb.from("clients").select("*").eq("id", id).single());
   const jobs = chk(await sb.from("jobs").select("*, clients(name), job_assignments(user_id)").eq("client_id", id).order("start_at", { ascending: false }));
   await loadTeam();
+  let assets = []; try { assets = chk(await sb.from("assets").select("id,title,address_url").eq("client_id", id).order("title")); } catch { /* senza impianti */ }
   return [
     h("h1", {}, c.name),
     c.category && CLCATS[c.category] ? h("div", { class: "muted", style: "margin:-6px 0 8px" }, CLCATS[c.category]) : null,
@@ -3007,6 +3008,9 @@ async function clientView(id) {
       !c.phone && !c.email && !c.address && !c.notes ? h("p", {}, "Nessun dettaglio.") : null,
       OWNER() && (c.billing_name || c.vat_number || c.tax_code || c.sdi_pec || c.billing_address) ? [h("div", { class: "muted", style: "margin-top:10px;font-weight:700" }, "🧾 Dati per la fattura"),
         ...[["Ragione sociale", c.billing_name], ["P. IVA", c.vat_number], ["Cod. fiscale", c.tax_code], ["Cod. SDI / PEC", c.sdi_pec], ["Sede fatt.", c.billing_address]].filter((x) => x[1]).map(([l, v]) => h("div", { class: "row", style: "padding:2px 0;gap:10px" }, h("span", { class: "muted" }, l), h("span", { style: "text-align:right" }, v)))] : null),
+    h("h2", {}, "🏠 Impianti"),
+    ...(assets.length ? assets.map((x) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "assetForm", id: x.id, lock: true }) }, h("strong", {}, x.title), x.address_url ? h("div", { class: "muted" }, x.address_url) : null)) : [h("p", { class: "muted" }, "Nessun impianto collegato.")]),
+    h("button", { class: "secondary", style: "width:100%;margin:0 0 12px", onclick: () => go({ t: "assetForm", client_id: id, lock: true }) }, "+ Nuovo impianto per questo cliente"),
     OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => { S.draft.quoteFrom = { lock: true, client_id: id, title: "", job_id: null, items: [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" }); } }, "📄 Nuovo preventivo per questo cliente") : null,
     h("h2", {}, "Lavori"),
     jobs.length ? jobs.map((j) => h("div", { style: "margin-bottom:12px" }, jobCard(j),
