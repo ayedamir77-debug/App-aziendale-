@@ -2069,6 +2069,12 @@ async function jobSummaryView(sub) {
       reps.length > 8 ? h("div", { class: "muted", style: "margin-top:6px" }, "…e altri " + (reps.length - 8) + " nel lavoro.") : null),
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
+    own ? h("button", { id: "js_quote", class: "primary", style: "width:100%;margin-top:14px", onclick: () => {
+      const items = matList.map((m) => ({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }));
+      const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) e.t.push(r.summary.split("\n")[0].replace(/^•\s*/, "")); }
+      Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t[0] : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: "", s: "m" }); });
+      S.draft.quoteFrom = { client_id: j.client_id || null, title: j.title.replace(/^\s*🚨\s*/, ""), job_id: j.id, items: items.length ? items : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] };
+      go({ t: "quoteForm" }); } }, "📄 Preventivo da questo lavoro (PDF / Excel)") : null,
     h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
     h("button", { id: "js_pdf", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il PDF…"; await attempt(async () => { downloadBlob(await jobPdf(), xName + ".pdf"); }); btn.disabled = false; btn.textContent = "📄 Scarica in PDF"; } }, "📄 Scarica in PDF"),
     h("button", { id: "js_zip", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
@@ -3990,7 +3996,8 @@ async function quoteForm(id) {
     for (const x of r) { const m = /^(\d{4})-(\d+)$/.exec(x.number || ""); if (m && +m[1] === yr) mx = Math.max(mx, +m[2]); }
     number = yr + "-" + String(mx + 1).padStart(3, "0");
   }
-  const items = q ? (q.items || []).map((x) => ({ ...x })) : [{ d: "", q: 1, u: "pz", p: "", s: "f" }];
+  const pre = !q && S.draft.quoteFrom ? S.draft.quoteFrom : null; if (pre) S.draft.quoteFrom = null;
+  const items = q ? (q.items || []).map((x) => ({ ...x })) : pre ? pre.items.map((x) => ({ ...x })) : [{ d: "", q: 1, u: "pz", p: "", s: "f" }];
   let hourly = q && q.hourly != null ? q.hourly : (((q && q.items) || []).find((x) => x.s === "m") || {}).p || 35, disc = q ? num(q.discount) : 0;
   let rate = q ? num(q.vat_rate) : hasVat() ? 22 : 0;
   const box = h("div"), tot = h("div", { class: "note" });
@@ -4011,8 +4018,8 @@ async function quoteForm(id) {
   return [
     h("h1", {}, q ? "Modifica preventivo" : "Nuovo preventivo"),
     h("label", { for: "q_num" }, "Numero"), h("input", { id: "q_num", value: number }),
-    h("label", { for: "q_title" }, "Oggetto"), h("input", { id: "q_title", value: q?.title || "", placeholder: "Es. Impianto domotico villa" }),
-    h("label", { for: "q_cl" }, "Cliente"), h("select", { id: "q_cl" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: q?.client_id === c.id }, c.name))),
+    h("label", { for: "q_title" }, "Oggetto"), h("input", { id: "q_title", value: q ? q.title || "" : pre ? pre.title : "", placeholder: "Es. Impianto domotico villa" }),
+    h("label", { for: "q_cl" }, "Cliente"), h("select", { id: "q_cl" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (q ? q.client_id : pre && pre.client_id) === c.id }, c.name))),
     h("label", { for: "q_new" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "q_new" }),
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "q_date" }, "Data"), h("input", { id: "q_date", type: "date", value: q?.quote_date || isoDay(new Date()) })),
       h("div", {}, h("label", { for: "q_val" }, "Valido fino al"), h("input", { id: "q_val", type: "date", value: q ? q.valid_until || "" : isoDay(new Date(Date.now() + 30 * 864e5)) }))),
@@ -4032,7 +4039,7 @@ async function quoteForm(id) {
         let client_id = $("q_cl").value || null; const nn = $("q_new").value.trim();
         if (!client_id && nn) { client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nn }).select().single()).id; }
         const payload = { number: nb, title: $("q_title").value.trim() || null, client_id, quote_date: $("q_date").value || isoDay(new Date()), valid_until: $("q_val").value || null, items: clean, vat_rate: hasVat() ? rate : 0, notes: $("q_notes").value.trim() || null, discount: num(disc), hourly: items.some((x) => x.s === "m") ? num(hourly) : null, payment: $("q_pay").value.trim() || null };
-        if (id) chk(await sb.from("quotes").update(payload).eq("id", id)); else chk(await sb.from("quotes").insert({ ...payload, company_id: S.p.company_id }));
+        if (id) chk(await sb.from("quotes").update(payload).eq("id", id)); else chk(await sb.from("quotes").insert({ ...payload, company_id: S.p.company_id, job_id: pre ? pre.job_id : null }));
       });
       if (ok) back(); else e.target.disabled = false;
     } }, "Salva preventivo")
