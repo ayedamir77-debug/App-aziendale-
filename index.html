@@ -3252,7 +3252,7 @@ async function docsView() {
         status.textContent = ""; e.target.disabled = false;
       } }, "Scarica ZIP")),
     status) : null;
-  const SUPK = ["bolla", "fattura", "scontrino"], KIC = { bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
+  const SUPK = ["bolla", "scontrino"], KIC = { bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
   const KPL = { bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
   const nD = (n) => n + (n === 1 ? " documento" : " documenti");
   const supKey = (d) => String(d.counterparty || "").toLowerCase().replace(/s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?/g, " ").replace(/[^a-z0-9à-ù]+/g, " ").trim() || "senza";
@@ -3305,8 +3305,7 @@ async function docsView() {
     const yb = yearBar(sup ? ds0.filter((d) => supKey(d) === sup) : ds0), lim = S.docLim || 10;
     const grp = {}; for (const d of ds) { const jt = d.jobs ? d.jobs.title : docSplit(d) ? "\u0001" : "\u0000"; (grp[jt] = grp[jt] || []).push(d); }
     const jk = Object.keys(grp).sort((x, y) => (y === "\u0000") - (x === "\u0000") || (y === "\u0001") - (x === "\u0001") || x.localeCompare(y, "it"));
-    if (!sup && dc !== "fix" && !SUPK.includes(dc)) body = [...head, yb, ...(ds.length ? ds.slice(0, lim).map((d) => docItem(d, true)) : [h("p", { class: "muted" }, "Nessun documento.")]), ds.length > lim ? h("button", { class: "secondary", style: "width:100%", onclick: () => { S.docLim = lim + 10; render(); } }, "Mostra altri (" + (ds.length - lim) + ")") : null];
-    else body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : jt === "\u0001" ? "✂️ Diviso tra più lavori (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
+    body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : jt === "\u0001" ? "✂️ Diviso tra più lavori (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
   }
   const back0 = () => history.back();
   return [
