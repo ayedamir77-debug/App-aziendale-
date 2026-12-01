@@ -696,7 +696,7 @@ async function exportView() {
   const [clients, jobs] = await Promise.all([sb.from("clients").select("name").order("name").then(chk), sb.from("jobs").select("id,title,clients(name)").neq("status", "void").order("created_at", { ascending: false }).limit(400).then(chk)]);
   const people = [S.p, ...S.team.filter((t) => t.status === "active")];
   const pname = (id) => (id === S.p.id ? S.p.full_name : nameOf(id)) || "—";
-  const FM = { rep: ["pdf", "docx", "xlsx"], ore: ["pdf", "docx", "xlsx"], foto: ["zip", "xlsx", "pdf"], doc: ["zip", "xlsx", "pdf"], job: ["xlsx", "zip"] }, FN = { pdf: "PDF", docx: "Word", xlsx: "Excel", zip: "ZIP (i file)" }; if (E.what === "job") FN.zip = "ZIP (tutto: Excel, foto, documenti)";
+  const FM = { rep: ["pdf", "docx", "xlsx"], ore: ["pdf", "docx", "xlsx"], foto: ["zip", "xlsx", "pdf"], doc: ["zip", "xlsx", "pdf"], job: ["xlsx", "pdf", "zip"] }, FN = { pdf: "PDF", docx: "Word", xlsx: "Excel", zip: "ZIP (i file)" }; if (E.what === "job") FN.zip = "ZIP (tutto: Excel, foto, documenti)";
   if (!(FM[E.what] || []).includes(E.fmt)) E.fmt = (FM[E.what] || [])[0] || "pdf";
   const range = () => { const a = new Date(E.d1 + "T12:00"); let f = new Date(a), t = new Date(a);
     if (E.per === "week") { f.setDate(a.getDate() - ((a.getDay() + 6) % 7)); t = new Date(f); t.setDate(f.getDate() + 6); }
@@ -778,7 +778,7 @@ async function exportView() {
   if (E.what !== "job") preview(); else preview();
   return [h("h1", {}, "📤 Esporta"),
     h("h2", {}, "1. Cosa vuoi"), h("div", { class: "chips" }, opt("rep", "📝 Rapportini"), opt("ore", "🕒 Ore"), opt("foto", "📷 Foto"), own ? opt("doc", "📎 Documenti") : null, opt("job", "📦 Tutto di un lavoro")),
-    E.what === "job" ? [h("h2", {}, "2. Quale lavoro"), jobPick("ex_job", jobs, "", null, null), h("h2", {}, "3. Formato"), h("div", { class: "chips" }, ...FM.job.map(fc)), prev] : [
+    E.what === "job" ? [h("h2", {}, "2. Quale lavoro"), jobPick("ex_job", jobs, E.job || "", () => { E.job = $("ex_job").value; }, null), h("h2", {}, "3. Formato"), h("div", { class: "chips" }, ...FM.job.map(fc)), prev] : [
       h("h2", {}, "2. Quando e per chi"), h("div", { class: "chips" }, pc("day", "Un giorno"), pc("week", "Settimana"), pc("month", "Mese"), pc("range", "Da… a…")),
       h("div", { style: E.per === "range" ? "display:grid;grid-template-columns:1fr 1fr;gap:8px" : "" }, d1, E.per === "range" ? d2 : null),
       h("div", { class: "muted", style: "margin:6px 0 10px" }, "Periodo: " + perLabel()), selCli, selWho,
@@ -1937,14 +1937,14 @@ function buildXlsx(sheets) {
     { name: "_rels/.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
     { name: "xl/workbook.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' + sheets.map((sh, i) => '<sheet name="' + esc(sh.name).slice(0, 31) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>').join("") + "</sheets></workbook>" },
     { name: "xl/_rels/workbook.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + sheets.map((_, i) => '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>').join("") + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
-    { name: "xl/styles.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE9A6"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
+    { name: "xl/styles.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.00"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE9A6"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' }
   ];
   sheets.forEach((sh, si) => {
-    const widths = []; sh.rows.forEach((r) => r.forEach((v, i) => { widths[i] = Math.min(60, Math.max(widths[i] || 8, String(v == null ? "" : v).split("\n")[0].length + 2)); }));
+    const widths = []; sh.rows.forEach((r) => r.forEach((v, i) => { widths[i] = Math.min(70, Math.max(widths[i] || 8, ...String(v == null ? "" : v).split("\n").map((x) => x.length + 2))); }));
     const rows = sh.rows.map((r, ri) => '<row r="' + (ri + 1) + '">' + r.map((v, ci) => {
       if (v == null || v === "") return ""; const ref = col(ci) + (ri + 1), head = ri === 0 || (sh.boldRows && sh.boldRows.includes(ri));
       if (typeof v === "number") return '<c r="' + ref + '" s="' + (head ? 3 : 2) + '"><v>' + v + "</v></c>";
-      return '<c r="' + ref + '" t="inlineStr"' + (head ? ' s="1"' : "") + '><is><t xml:space="preserve">' + esc(v) + "</t></is></c>"; }).join("") + "</row>").join("");
+      return '<c r="' + ref + '" t="inlineStr" s="' + (head ? 1 : 4) + '"><is><t xml:space="preserve">' + esc(v) + "</t></is></c>"; }).join("") + "</row>").join("");
     files.push({ name: "xl/worksheets/sheet" + (si + 1) + ".xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols><sheetData>" + rows + "</sheetData></worksheet>" });
   });
   const blob = buildZip(files.map((f) => ({ name: f.name, bytes: enc.encode(f.x) })));
@@ -1952,7 +1952,7 @@ function buildXlsx(sheets) {
 }
 async function jobSummaryView(sub) {
   const id = sub.id;
-  if (S.autoDl && S.autoDl.id === id) { const a = S.autoDl; S.autoDl = null; setTimeout(() => { const b = document.getElementById(a.fmt === "zip" ? "js_zip" : "js_xlsx"); if (b) b.click(); }, 900); }
+  if (S.autoDl && S.autoDl.id === id) { const a = S.autoDl; S.autoDl = null; setTimeout(() => { const b = document.getElementById(a.fmt === "zip" ? "js_zip" : a.fmt === "pdf" ? "js_pdf" : "js_xlsx"); if (b) b.click(); }, 900); }
   const [j, mats, docs, reps, te] = await Promise.all([
     sb.from("jobs").select("*, clients(*), job_assignments(user_id)").eq("id", id).single().then(chk),
     sb.from("job_materials").select("*").eq("job_id", id).then(chk),
@@ -2005,7 +2005,7 @@ async function jobSummaryView(sub) {
       if (te.length) sh.push({ name: "Timbrature", rows: [["Chi", "Entrata", "Uscita", "Ore"], ...te.slice().sort((a1, b1) => String(a1.started_at).localeCompare(String(b1.started_at))).map((x) => [nm(x.user_id), ft(x.started_at), x.ended_at ? ft(x.ended_at) : "in corso", hr(Math.round(((x.ended_at ? D(x.ended_at) : new Date()) - D(x.started_at)) / 60000))])] });
       /* rapportini completi */
       const mtxt = (r) => (Array.isArray(r.materials) ? r.materials : []).map((m) => m.desc + (m.qty != null ? " – " + m.qty + (m.unit ? " " + m.unit : "") : "")).join("; ");
-      sh.push({ name: "Rapportini", rows: [["Data", "Chi", "Con", "Ore", "Lavori eseguiti", "Materiale usato"], ...reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day))).map((r) => [fd(r.day), nm(r.user_id), (r.with_ids || []).map(nm).join(", "), r.minutes != null ? hr(r.minutes) : "", r.summary || "", mtxt(r)])] });
+      sh.push({ name: "Rapportini", rows: [["Data", "Chi", "Con", "Ore", "Lavori eseguiti", "Materiale usato"], ...reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day))).map((r) => [fd(r.day), nm(r.user_id), (r.with_ids || []).map(nm).join(", "), r.minutes != null ? hr(r.minutes) : "non inserite", r.summary || "", mtxt(r)])] });
       /* materiale: totale e dettaglio */
       sh.push({ name: "Materiale totale", rows: [["Materiale", "Quantità", "Unità"], ...matList.map((m) => [m.desc, m.has ? Math.round(m.qty * 100) / 100 : "", m.unit])] });
       const mdet = [...mats.map((m) => [fd(m.created_at), nm(m.added_by), m.description, m.quantity != null ? Number(m.quantity) : "", m.unit || "", "Aggiunto al lavoro", ""]),
@@ -2026,6 +2026,18 @@ async function jobSummaryView(sub) {
       const ck = cks.flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => [c.name, it.t || "", it.d ? "Sì" : "No"]));
       if (ck.length) sh.push({ name: "Checklist", rows: [["Checklist", "Voce", "Fatto"], ...ck] });
     return buildXlsx(sh);
+  };
+  const jobPdf = async () => {
+    const fd2 = (x) => dayLabel(String(x).slice(0, 10)), cl = j.clients || {}, desc = String(j.description || "").split("\n").filter((l) => !/DA TORNARE|MANCA:/.test(l)).join("\n").trim();
+    const team = (j.job_assignments || []).map((x) => nm(x.user_id)).filter(Boolean).join(", "), b = [{ title: String(j.title || "Lavoro").replace(/^🚨\s*/, "") },
+      { kv: [["Cliente", cl.name || "—"], ["Indirizzo", j.address || cl.address || "—"], ["Stato", STATUS[j.status] || j.status], ...(team ? [["Assegnato a", team]] : []), ...(desc ? [["Descrizione", desc]] : []), ["Ore totali", D2(tot)], ["Rapportini", String(reps.length)]] }];
+    b.push({ h: "Ore per persona" }, { li: Object.entries(per).sort((a1, b1) => b1[1] - a1[1]).map(([u, m]) => "• " + nm(u) + ": " + D2(m)).join("\n") || "Nessuna ora inserita." });
+    b.push({ h: "Rapportini" });
+    const mt = (r) => (Array.isArray(r.materials) ? r.materials : []).filter((m) => m && m.desc).map((m) => m.desc + (m.qty != null ? " (" + m.qty + (m.unit ? " " + m.unit : "") + ")" : "")).join(", ");
+    b.push({ li: reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day))).map((r) => fd2(r.day) + " — " + nm(r.user_id) + (r.minutes != null ? " — " + D2(r.minutes) : " — ore non inserite") + ":\n" + String(r.summary || "").split("\n").map((x) => x.trim()).filter(Boolean).map((x) => (/^•/.test(x) ? x : "• " + x)).join("\n") + (mt(r) ? "\n• Materiale: " + mt(r) : "") + ((r.with_ids || []).length ? "\n• Insieme a: " + r.with_ids.map(nm).join(", ") : "")).join("\n\n") || "Nessun rapportino." });
+    b.push({ h: "Materiale totale" }, { li: matList.map((m) => "• " + m.desc + (m.has ? ": " + Math.round(m.qty * 100) / 100 + (m.unit ? " " + m.unit : "") : "")).join("\n") || "Nessun materiale." });
+    if (docs.length) b.push({ h: "Documenti e foto" }, { li: docs.slice().sort((a1, b1) => String(a1.doc_date || a1.created_at).localeCompare(String(b1.doc_date || b1.created_at))).map((d) => "• " + fd2(d.doc_date || d.created_at) + " · " + (KINDS[d.kind] || d.kind || "") + (d.counterparty ? " · " + d.counterparty : "") + (d.doc_number ? " n. " + d.doc_number : "") + (own && d.amount != null ? " · " + money(d.amount) : "")).join("\n") });
+    return simplePdf(b);
   };
   const xName = "Lavoro_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + "_" + isoDay(new Date());
   return [
@@ -2050,6 +2062,7 @@ async function jobSummaryView(sub) {
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
     h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
+    h("button", { id: "js_pdf", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il PDF…"; await attempt(async () => { downloadBlob(await jobPdf(), xName + ".pdf"); }); btn.disabled = false; btn.textContent = "📄 Scarica in PDF"; } }, "📄 Scarica in PDF"),
     h("button", { id: "js_zip", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
       btn.textContent = "Preparo l'Excel…"; const xb = new Uint8Array(await (await jobXlsx()).arrayBuffer());
       const kn = (k) => ((KINDS[k] || k || "Altro").replace(/^\S+ /, "")) + "/";
