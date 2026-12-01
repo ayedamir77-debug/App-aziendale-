@@ -3251,7 +3251,7 @@ async function docsView() {
 }
 async function docEditForm(id) {
   const d = chk(await sb.from("documents").select("*").eq("id", id).single());
-  const jobs = chk(await sb.from("jobs").select("id,title").order("start_at", { ascending: false, nullsFirst: false }).limit(100));
+  const jobs = chk(await sb.from("jobs").select("id,title,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300));
   const clients = chk(await sb.from("clients").select("name").order("name"));
   const ext = ((d.file_name || "").split(".").pop() || "pdf").toLowerCase();
   const val = () => ({ kind: $("ek").value, date: $("ed").value || isoDay(new Date()), party: $("ep").value.trim(), number: $("en").value.trim(), amount: $("ea").value === "" ? null : num($("ea").value) });
@@ -3265,11 +3265,11 @@ async function docEditForm(id) {
     h("label", { for: "en" }, "Numero documento"), h("input", { id: "en", value: d.doc_number || "", oninput: upd }),
     h("label", { for: "ed" }, "Data del documento"), h("input", { id: "ed", type: "date", value: d.doc_date || "", onchange: upd }),
     h("label", { for: "ea" }, "Importo totale €"), h("input", { id: "ea", type: "number", inputmode: "decimal", step: "0.01", value: d.amount != null ? d.amount : "", oninput: upd }),
-    h("label", { for: "ej" }, "Lavoro collegato"), h("select", { id: "ej" }, h("option", { value: "" }, "— nessuno —"), jobs.map((j) => h("option", { value: j.id, selected: j.id === d.job_id }, j.title))),
+    h("label", { for: "ej" }, "Lavoro collegato"), h("select", { id: "ej" }, h("option", { value: "" }, "— nessuno —"), jobOpts(jobs, d.job_id)),
     prev,
     ...(Array.isArray(d.items) && d.items.length ? [h("h2", {}, "✂️ Dividi il materiale tra più lavori"), h("div", { class: "card" },
       h("p", { class: "muted", style: "margin:0 0 8px" }, "Scegli il lavoro di ogni riga e premi il pulsante: le righe vanno nella lista materiali di quel lavoro."),
-      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobs.map((j) => h("option", { value: j.id }, j.title)));
+      ...d.items.filter((x) => x && x.desc).map((it, i) => { const sel = h("select", { "aria-label": "Lavoro", id: "spl" + i, style: "margin-top:6px" }, h("option", { value: "" }, "— non spostare —"), h("option", { value: "__stock" }, "📦 Magazzino"), jobOpts(jobs, ""));
         return h("div", { style: "border-top:1px solid #EAEDEF;padding:8px 0" }, h("div", { style: "font-weight:600" }, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].join(" ").trim() || "quantità non letta"), sel); }),
       h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const b = e.target; b.disabled = true; const sx = h("p", { class: "muted" }); b.after(sx);
         try { const rows = [], stk = []; d.items.filter((x) => x && x.desc).forEach((it, i) => { const v = $("spl" + i).value; if (v === "__stock") stk.push({ desc: it.desc, qty: it.qty, unit: it.unit }); else if (v) rows.push({ job_id: v, company_id: S.p.company_id, description: it.desc, quantity: it.qty != null ? it.qty : null, unit: it.unit || null, added_by: S.p.id, _from: v !== d.job_id }); });
@@ -3467,6 +3467,15 @@ function buildPdf(pages) {
 }
 
 /* scelta del lavoro: pagina interna (sopra il modulo) con clienti > lavori, poi si torna dove eri */
+function jobOpts(jobs, sel) {
+  const urg = [], by = {};
+  for (const j of jobs) { if (/^\s*🚨/.test(j.title || "")) urg.push(j); else { const cn = (j.clients && j.clients.name) || "Senza cliente"; (by[cn] = by[cn] || []).push(j); } }
+  const op = (j) => h("option", { value: j.id, selected: sel === j.id }, String(j.title || "").replace(/^\s*🚨\s*/, ""));
+  const out = [];
+  if (urg.length) out.push(h("optgroup", { label: "🚨 Urgenze" }, urg.map(op)));
+  for (const cn of Object.keys(by).sort((a, b) => a.localeCompare(b, "it"))) out.push(h("optgroup", { label: "👤 " + cn }, by[cn].map(op)));
+  return out;
+}
 function jobPick(id, jobs, cur, onChange, clients) {
   const lab = (j) => (j.clients && j.clients.name ? j.clients.name + " — " : "") + j.title;
   const hid = h("input", { type: "hidden", id, value: cur || "" });
@@ -3568,7 +3577,7 @@ async function docForm(jobId) {
           h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "pz, m, kg…", style: "flex:1;min-width:0", oninput: (e) => { it.unit = e.target.value; } }),
           h("button", { class: "ghost", style: "flex:none;width:40px", "aria-label": "Togli riga", onclick: () => { items.splice(i, 1); drawItems(); } }, "✕")),
         h("div", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0 30px" },
-          h("select", { "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobs.map((j) => h("option", { value: j.id, selected: it.job === j.id }, j.title))),
+          h("select", { "aria-label": "Lavoro di questa riga", style: "flex:1;min-width:0", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Lavoro del documento"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobOpts(jobs, it.job)),
           h("button", { class: "ghost", style: "flex:none;padding:0 10px", "aria-label": "Dividi la riga", onclick: () => { items.splice(i + 1, 0, { on: true, desc: it.desc, qty: null, unit: it.unit || "", job: "" }); drawItems(); } }, "✂️ Dividi")))),
       h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ on: true, desc: "", qty: null, unit: "", job: "" }); drawItems(); } }, "+ Aggiungi riga"),
       h("label", { style: "display:flex;align-items:center;gap:12px;font-size:16px;font-weight:500;margin-top:12px" }, h("input", { id: "mj", type: "checkbox", checked: true, style: "width:22px;height:22px" }), "Aggiungi alla lista materiali del lavoro"),
