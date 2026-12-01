@@ -1990,6 +1990,13 @@ async function jobSummaryView(sub) {
   const line = (l, v, b) => h("div", { class: "row", style: "padding:3px 0" }, h("span", { class: b ? "" : "muted" }, l), b ? h("strong", {}, v) : h("span", {}, v));
   const ret = /↩️ DA TORNARE/.test(j.description || "") ? ((j.description || "").match(/↩️ DA TORNARE:?\s*(.*)/) || [])[1] : null;
   const cost = own ? await jobCostCard(j, docs).catch(() => null) : null;
+  const jobQuoteItems = () => {
+    const items = matList.map((m) => ({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }));
+    const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) e.t.push(r.summary.split("\n")[0].replace(/^•\s*/, "")); }
+    Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t[0] : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: 35, s: "m" }); });
+    return items;
+  };
+  const jobQ = () => ({ items: jobQuoteItems(), quote_date: isoDay(new Date()), valid_until: null, title: String(j.title || "").replace(/^\s*🚨\s*/, ""), hourly: 35, discount: 0, payment: null, notes: null, vat_rate: 0 });
   const jobXlsx = async () => {
       const [inv, qts, cks] = await Promise.all([
         own ? sb.from("invoices").select("*").eq("job_id", id).order("doc_date").then(chk).catch(() => []) : [],
@@ -2033,7 +2040,7 @@ async function jobSummaryView(sub) {
       }
       const ck = cks.flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => [c.name, it.t || "", it.d ? "Sì" : "No"]));
       if (ck.length) sh.push({ name: "Checklist", rows: [["Checklist", "Voce", "Fatto"], ...ck] });
-    return buildXlsx(sh);
+    return quoteXlsx(jobQ(), j.clients || null, sh);
   };
   const jobPdf = async () => {
     const fd2 = (x) => dayLabel(String(x).slice(0, 10)), cl = j.clients || {}, desc = String(j.description || "").split("\n").filter((l) => !/DA TORNARE|MANCA:/.test(l)).join("\n").trim();
@@ -2045,7 +2052,7 @@ async function jobSummaryView(sub) {
     b.push({ li: reps.slice().sort((a1, b1) => String(a1.day).localeCompare(String(b1.day))).map((r) => fd2(r.day) + " — " + nm(r.user_id) + (r.minutes != null ? " — " + D2(r.minutes) : " — ore non inserite") + ":\n" + String(r.summary || "").split("\n").map((x) => x.trim()).filter(Boolean).map((x) => (/^•/.test(x) ? x : "• " + x)).join("\n") + (mt(r) ? "\n• Materiale: " + mt(r) : "") + ((r.with_ids || []).length ? "\n• Insieme a: " + r.with_ids.map(nm).join(", ") : "")).join("\n\n") || "Nessun rapportino." });
     b.push({ h: "Materiale totale" }, { li: matList.map((m) => "• " + m.desc + (m.has ? ": " + Math.round(m.qty * 100) / 100 + (m.unit ? " " + m.unit : "") : "")).join("\n") || "Nessun materiale." });
     if (docs.length) b.push({ h: "Documenti e foto" }, { li: docs.slice().sort((a1, b1) => String(a1.doc_date || a1.created_at).localeCompare(String(b1.doc_date || b1.created_at))).map((d) => "• " + fd2(d.doc_date || d.created_at) + " · " + (KINDS[d.kind] || d.kind || "") + (d.counterparty ? " · " + d.counterparty : "") + (d.doc_number ? " n. " + d.doc_number : "") + (own && d.amount != null ? " · " + money(d.amount) : "")).join("\n") });
-    return simplePdf(b);
+    return quotePdf(jobQ(), j.clients || null, b.slice(2).filter((x) => !(x.h === "Materiale totale") && !(x.li && b[b.indexOf(x) - 1] && b[b.indexOf(x) - 1].h === "Materiale totale")).map((x) => (x.h ? { h: x.h } : { t: x.li })));
   };
   const xName = "Lavoro_" + String(j.title || "lavoro").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_|_$/g, "").slice(0, 40) + "_" + isoDay(new Date());
   return [
@@ -2070,9 +2077,7 @@ async function jobSummaryView(sub) {
     j.field_notes ? sec("🗒 Note dal cantiere", h("div", { style: "white-space:pre-wrap" }, j.field_notes)) : null,
     cost,
     own ? h("button", { id: "js_quote", class: "primary", style: "width:100%;margin-top:14px", onclick: () => {
-      const items = matList.map((m) => ({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }));
-      const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) e.t.push(r.summary.split("\n")[0].replace(/^•\s*/, "")); }
-      Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t[0] : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: "", s: "m" }); });
+      const items = jobQuoteItems();
       S.draft.quoteFrom = { client_id: j.client_id || null, title: j.title.replace(/^\s*🚨\s*/, ""), job_id: j.id, items: items.length ? items : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] };
       go({ t: "quoteForm" }); } }, "📄 Preventivo da questo lavoro (PDF / Excel)") : null,
     h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
@@ -4058,15 +4063,16 @@ function qModel(q, cl) {
   const items = q.items || [], forn = items.filter((x) => x.s !== "m").map((x) => ({ d: x.d, p: num(x.p), q: num(x.q), u: x.u || "", t: r2(num(x.q) * num(x.p)) })),
     man = items.filter((x) => x.s === "m").map((x) => ({ d: x.d, q: num(x.q), t: r2(num(x.q) * num(x.p)) }));
   const tf = r2(forn.reduce((s, x) => s + x.t, 0)), tm = r2(man.reduce((s, x) => s + x.t, 0)), tot = r2(tf + tm), disc = num(q.discount), fin = r2(tot - disc);
+  const priced = !forn.length || forn.some((x) => x.p > 0), hours = r2(man.reduce((a, x) => a + x.q, 0));
   const hourly = q.hourly != null && q.hourly !== "" ? num(q.hourly) : (items.find((x) => x.s === "m") ? num(items.find((x) => x.s === "m").p) : 0);
   const days = q.valid_until ? Math.max(0, Math.round((dd(q.valid_until) - dd(q.quote_date)) / 864e5)) : 30;
   const rate = hasVat() ? num(q.vat_rate) : 0, vatAmt = r2(fin * rate / 100);
   const forf = c0.tax_regime === "forfettario";
-  return { head, client: cl ? [cl.name, ...qSplit(cl.address)] : [], date: fDay(q.quote_date), title: q.title || "", forn, man, tf, tm, tot, disc, fin, hourly, both: !!(forn.length && man.length), rate, vatAmt,
+  return { priced, hours, head, client: cl ? [cl.name, ...qSplit(cl.address)] : [], date: fDay(q.quote_date), title: q.title || "", forn, man, tf, tm, tot, disc, fin, hourly, both: !!(forn.length && man.length), rate, vatAmt,
     cond: [forf ? "Operazione senza applicazione dell'IVA ai sensi dell'art. 1, commi 54-89, L. 190/2014 (regime forfettario)." : "I prezzi indicati sono sempre da ritenersi IVA ESCLUSA", "Esclusioni fornitura: tutto quanto sopra non descritto", "I componenti possono variare a seconda delle vostre esigenze"],
     pay: q.payment || "da convenire a contratto", valid: days + " Giorni", notes: q.notes || "" };
 }
-async function quotePdf(q, cl) {
+async function quotePdf(q, cl, appendix) {
   const m = qModel(q, cl), W = 1240, H = 1754, M = 90, SF = "Arial, Helvetica, sans-serif", SR = "'Times New Roman', Times, serif";
   const [lgo, lgw] = await Promise.all([loadImg("logo.png"), loadImg("logo-wide.png")]);
   const cvs = []; let g, y, first = true;
@@ -4092,38 +4098,44 @@ async function quotePdf(q, cl) {
   newPage(); first = false;
   for (const l of wrap(m.title, W - 2 * M, "bold 34px " + SF)) { T(l, M, y, "left", "bold 34px " + SF); y += 46; }
   y += 40;
-  const colHead = (a, b, c) => { if (a) T(a, xp, y, "right", "bold 22px " + SF); if (b) T(b, xq, y, "right", "bold 22px " + SF); T(c, xt, y, "right", "bold 22px " + SF); y += 50; };
+  const colHead = (a, b, c) => { if (a) T(a, xp, y, "right", "bold 22px " + SF); if (b) T(b, xq, y, "right", "bold 22px " + SF); if (c) T(c, xt, y, "right", "bold 22px " + SF); y += 50; };
   const row = (d, a, b, c) => { const ls = wrap(d, descW), rh = Math.max(1, ls.length) * 32 + 30; if (y + rh > yMax) { newPage(); }
     ls.forEach((l, i) => T(l, M, y + i * 32)); if (a != null) T(a, xp, y, "right"); if (b != null) T(b, xq, y, "right"); T(c, xt, y, "right"); y += rh; };
   if (m.forn.length) {
     if (m.both) { U("Forniture:", M, y, "left", "bold 30px " + SF); y += 12; }
-    colHead("Prezzo cad.€", "Quantità", "Tot."); y += 6;
-    for (const x of m.forn) row(x.d, eur(x.p), String(x.q).replace(".", ",") + (x.u && x.u !== "pz" ? " " + x.u : ""), eur(x.t));
+    colHead(m.priced ? "Prezzo cad.€" : "", "Quantità", m.priced ? "Tot." : ""); y += 6;
+    for (const x of m.forn) row(x.d, m.priced ? eur(x.p) : "", String(x.q).replace(".", ",") + (x.u && x.u !== "pz" ? " " + x.u : ""), m.priced ? eur(x.t) : "");
     if (y + 100 > yMax) newPage();
-    y += 6; U(m.both ? "Totale spesa per la fornitura:" : "Totale complessivo:", xq + 20, y, "right", "bold italic 24px " + SR); T(eur(m.both ? m.tf : m.tot), xt, y, "right"); y += 70;
+    if (m.priced) { y += 6; U(m.both ? "Totale spesa per la fornitura:" : "Totale complessivo:", xq + 20, y, "right", "bold italic 24px " + SR); T(eur(m.both ? m.tf : m.tot), xt, y, "right"); y += 70; } else y += 30;
   }
   if (m.man.length) {
     if (y + 200 > yMax) newPage();
     U("Manodopera:", M, y, "left", "bold 30px " + SF); T("Prezzo di lavorazione " + String(m.hourly).replace(".", ",") + "€/ora", M + 230, y + 2, "left", "bold 26px " + SF); y += 62;
-    colHead(null, "ore", "Tot."); y += 6;
-    for (const x of m.man) row(x.d, null, String(x.q).replace(".", ","), eur(x.t));
+    colHead(null, "ore", m.priced ? "Tot." : ""); y += 6;
+    for (const x of m.man) row(x.d, null, String(x.q).replace(".", ","), m.priced ? eur(x.t) : "");
     if (y + 100 > yMax) newPage();
-    y += 6; U("Totale ore di manodopera:", xq + 20, y, "right", "bold italic 24px " + SR); T(eur(m.tm), xt, y, "right"); y += 70;
+    y += 6; U("Totale ore di manodopera:", xq + 20, y, "right", "bold italic 24px " + SR); T(m.priced ? eur(m.tm) : String(m.hours).replace(".", ",") + " ore", xt, y, "right"); y += 70;
   }
   if (y + 640 > yMax) newPage();
-  if (m.both || m.disc) { U(m.both ? "totale lavoro:" : "totale:", M, y, "left", "bold italic 26px " + SR); T(eur(m.tot), xt, y, "right", "bold 26px " + SF); y += 48; }
-  if (m.disc) { T("sconto applicato", xp - 20, y, "right"); T(eur(-m.disc), xt, y, "right", "bold 26px " + SF, "#C0392B"); y += 48; U("tot.", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(m.fin), xt, y, "right", "bold 26px " + SF); y += 52; }
-  if (m.rate) { T("IVA " + m.rate + "%", xp - 20, y, "right"); T(eur(m.vatAmt), xt, y, "right"); y += 44; U("Totale IVA inclusa", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(r2(m.fin + m.vatAmt)), xt, y, "right", "bold 26px " + SF); y += 52; }
+  if (m.priced && (m.both || m.disc)) { U(m.both ? "totale lavoro:" : "totale:", M, y, "left", "bold italic 26px " + SR); T(eur(m.tot), xt, y, "right", "bold 26px " + SF); y += 48; }
+  if (m.priced && m.disc) { T("sconto applicato", xp - 20, y, "right"); T(eur(-m.disc), xt, y, "right", "bold 26px " + SF, "#C0392B"); y += 48; U("tot.", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(m.fin), xt, y, "right", "bold 26px " + SF); y += 52; }
+  if (m.priced && m.rate) { T("IVA " + m.rate + "%", xp - 20, y, "right"); T(eur(m.vatAmt), xt, y, "right"); y += 44; U("Totale IVA inclusa", xp - 20, y, "right", "bold italic 26px " + SR); T(eur(r2(m.fin + m.vatAmt)), xt, y, "right", "bold 26px " + SF); y += 52; }
   y += 24;
   m.cond.forEach((l, i) => { for (const w of wrap(l, W - 2 * M)) { if (i === 0) U(w, M, y, "left", "bold 24px " + SF); else T(w, M, y); y += 44; } });
   y += 30; for (const w of wrap("Pagamenti: " + m.pay, W - 2 * M)) { T(w, M, y); y += 36; } y += 14; T("Validità offerta : " + m.valid, M, y); y += 70;
   if (m.notes) { for (const w of wrap(m.notes, W - 2 * M)) { T(w, M, y, "left", "22px " + SF, "#4E5A66"); y += 32; } y += 24; }
   T("Per accettazione :      data …....................................      firma …....................................", M, y); y += 90; T("Cordiali saluti", M, y);
+  let appStarted = false;
+  for (const b of appendix || []) {
+    if (b.h) { if (!appStarted || y + 160 > yMax) { newPage(); appStarted = true; } y += 10; U(b.h, M, y, "left", "bold 30px " + SF); y += 62; }
+    if (b.t) for (const w of wrap(b.t, W - 2 * M)) { if (y + 40 > yMax) newPage(); T(w, M, y, "left", "23px " + SF); y += 34; }
+    y += 14;
+  }
   const pages = [];
   for (const cv of cvs) { const blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.9)); pages.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: cv.width, h: cv.height }); }
   return buildPdf(pages);
 }
-async function quoteXlsx(q, cl) {
+async function quoteXlsx(q, cl, extra) {
   const m = qModel(q, cl), enc = new TextEncoder(), esc = (t) => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const rows = []; let r = 0; const cell = (ref, v, s, f) => '<c r="' + ref + '"' + (s ? ' s="' + s + '"' : "") + (f ? "" : typeof v === "number" ? "" : ' t="inlineStr"') + ">" + (f ? "<f>" + esc(f) + "</f><v>" + v + "</v>" : typeof v === "number" ? "<v>" + v + "</v>" : '<is><t xml:space="preserve">' + esc(v) + "</t></is>") + "</c>";
   const add = (cells, ht) => { r++; rows.push('<row r="' + r + '"' + (ht ? ' ht="' + ht + '" customHeight="1"' : "") + ">" + cells.map(([c, v, s, f]) => cell(c + r, v, s, f)).join("") + "</row>"); return r; };
@@ -4140,23 +4152,23 @@ async function quoteXlsx(q, cl) {
   let sumF = null, sumM = null;
   if (m.forn.length) {
     if (m.both) add([["A", "Forniture:", 1]]);
-    add([["B", "Prezzo cad.€", 9], ["C", "Quantità", 9], ["D", "Tot.", 9]]);
+    add(m.priced ? [["B", "Prezzo cad.€", 9], ["C", "Quantità", 9], ["D", "Tot.", 9]] : [["B", "Unità", 9], ["C", "Quantità", 9]]);
     const a = r + 1;
-    for (const x of m.forn) { const n = add([["A", x.d, 7], ["B", x.p, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]]); }
+    for (const x of m.forn) { add(m.priced ? [["A", x.d, 7], ["B", x.p, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]] : [["A", x.d, 7], ["B", x.u || "", 8], ["C", x.q, 8]]); }
     const b = r; add([]);
-    sumF = add([["A", m.both ? "Totale spesa per la fornitura:" : "Totale complessivo", 11], ["D", m.both ? m.tf : m.tot, 5, "SUM(D" + a + ":D" + b + ")"]]); add([]);
+    if (m.priced) sumF = add([["A", m.both ? "Totale spesa per la fornitura:" : "Totale complessivo", 11], ["D", m.both ? m.tf : m.tot, 5, "SUM(D" + a + ":D" + b + ")"]]); add([]);
   }
   if (m.man.length) {
     add([["A", "Manodopera:  Prezzo di lavorazione " + String(m.hourly).replace(".", ",") + "€/ora", 1]]);
-    add([["B", "€/ora", 9], ["C", "ore", 9], ["D", "Tot.", 9]]);
+    add(m.priced ? [["B", "€/ora", 9], ["C", "ore", 9], ["D", "Tot.", 9]] : [["C", "ore", 9]]);
     const a = r + 1;
-    for (const x of m.man) add([["A", x.d, 7], ["B", m.hourly, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]]);
+    for (const x of m.man) add(m.priced ? [["A", x.d, 7], ["B", m.hourly, 4], ["C", x.q, 8], ["D", x.t, 4, "B" + (r + 1) + "*C" + (r + 1)]] : [["A", x.d, 7], ["C", x.q, 8]]);
     const b = r; add([]);
-    sumM = add([["A", "Totale ore di manodopera:", 11], ["D", m.tm, 5, "SUM(D" + a + ":D" + b + ")"]]); add([]);
+    sumM = add(m.priced ? [["A", "Totale ore di manodopera:", 11], ["D", m.tm, 5, "SUM(D" + a + ":D" + b + ")"]] : [["A", "Totale ore di manodopera:", 11], ["C", m.hours, 12, "SUM(C" + a + ":C" + b + ")"]]); add([]);
   }
-  const tl = m.both ? add([["A", "totale lavoro:", 11], ["D", m.tot, 5, "D" + sumF + "+D" + sumM]]) : (sumF || sumM);
-  if (m.disc) { const sc = add([["C", "sconto applicato", 12], ["D", -m.disc, 6]]); add([["C", "tot.", 11], ["D", m.fin, 5, "D" + tl + "+D" + sc]]); }
-  if (m.rate) add([["C", "IVA " + m.rate + "%", 12], ["D", m.vatAmt, 4]]);
+  const tl = m.priced && m.both ? add([["A", "totale lavoro:", 11], ["D", m.tot, 5, "D" + sumF + "+D" + sumM]]) : (sumF || sumM);
+  if (m.priced && m.disc) { const sc = add([["C", "sconto applicato", 12], ["D", -m.disc, 6]]); add([["C", "tot.", 11], ["D", m.fin, 5, "D" + tl + "+D" + sc]]); }
+  if (m.priced && m.rate) add([["C", "IVA " + m.rate + "%", 12], ["D", m.vatAmt, 4]]);
   add([]);
   m.cond.forEach((l, i) => add([["A", l, i ? 0 : 1]]));
   if (m.notes) m.notes.split("\n").forEach((l) => add([["A", l, 0]]));
@@ -4167,13 +4179,20 @@ async function quoteXlsx(q, cl) {
   let logo = null; try { const rr = await fetch("logo-wide.png"); if (rr.ok) logo = new Uint8Array(await rr.arrayBuffer()); } catch { /* senza logo */ }
   const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
   const files = [
-    { name: "[Content_Types].xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + (logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : "") + "</Types>" },
+    { name: "[Content_Types].xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' + (extra || []).map((_, i) => '<Override PartName="/xl/worksheets/sheet' + (i + 2) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>').join("") + '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + (logo ? '<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>' : "") + "</Types>" },
     { name: "_rels/.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>' },
-    { name: "xl/workbook.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ' + NS + '><sheets><sheet name="Preventivo" sheetId="1" r:id="rId1"/></sheets></workbook>' },
-    { name: "xl/_rels/workbook.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>' },
+    { name: "xl/workbook.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook ' + NS + '><sheets><sheet name="' + (extra ? "Lavoro" : "Preventivo") + '" sheetId="1" r:id="rId1"/>' + (extra || []).map((x, i) => '<sheet name="' + esc(x.name).slice(0, 31) + '" sheetId="' + (i + 2) + '" r:id="rId' + (i + 3) + '"/>').join("") + '</sheets></workbook>' },
+    { name: "xl/_rels/workbook.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' + (extra || []).map((_, i) => '<Relationship Id="rId' + (i + 3) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 2) + '.xml"/>').join("") + '</Relationships>' },
     { name: "xl/styles.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="&quot;€ &quot;#,##0.00;[Red]&quot;-€ &quot;#,##0.00"/></numFmts><fonts count="6"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="14"/><name val="Arial"/></font><font><b/><i/><sz val="10"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><color rgb="FFC0392B"/><name val="Arial"/></font><font><b/><i/><sz val="11"/><name val="Times New Roman"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border><border><left/><right/><top/><bottom style="dashed"><color rgb="FF9AA3AB"/></bottom><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="13"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="1" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="164" fontId="4" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment horizontal="center" vertical="top"/></xf><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf><xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/><xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf></cellXfs></styleSheet>' },
     { name: "xl/worksheets/sheet1.xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ' + NS + '><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView showGridLines="0" workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="15"/><cols><col min="1" max="1" width="56" customWidth="1"/><col min="2" max="2" width="15" customWidth="1"/><col min="3" max="3" width="11" customWidth="1"/><col min="4" max="4" width="15" customWidth="1"/></cols><sheetData>' + rows.join("") + '</sheetData><pageMargins left="0.6" right="0.6" top="0.6" bottom="0.6" header="0.3" footer="0.3"/><pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>' + (logo ? '<drawing r:id="rId1"/>' : "") + "</worksheet>" }
   ];
+  const colL = (i) => { let n = i + 1, c = ""; while (n > 0) { const mm = (n - 1) % 26; c = String.fromCharCode(65 + mm) + c; n = Math.floor((n - 1) / 26); } return c; };
+  (extra || []).forEach((sh, si) => {
+    const wd = []; sh.rows.forEach((rw) => rw.forEach((v, i) => { wd[i] = Math.min(60, Math.max(wd[i] || 8, ...String(v == null ? "" : v).split("\n").map((t) => t.length + 2))); }));
+    const rr = sh.rows.map((rw, ri) => '<row r="' + (ri + 1) + '">' + rw.map((v, ci) => { if (v == null || v === "") return ""; const ref = colL(ci) + (ri + 1), hd = ri === 0 || (sh.boldRows || []).includes(ri);
+      return typeof v === "number" ? '<c r="' + ref + '" s="' + (hd ? 5 : 0) + '"><v>' + v + "</v></c>" : '<c r="' + ref + '" t="inlineStr" s="' + (hd ? 1 : 7) + '"><is><t xml:space="preserve">' + esc(v) + "</t></is></c>"; }).join("") + "</row>").join("");
+    files.push({ name: "xl/worksheets/sheet" + (si + 2) + ".xml", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet ' + NS + '><sheetViews><sheetView workbookViewId="0"/></sheetViews><cols>' + wd.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join("") + "</cols><sheetData>" + rr + "</sheetData></worksheet>" });
+  });
   const bin = [];
   if (logo) {
     files.push({ name: "xl/worksheets/_rels/sheet1.xml.rels", x: '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>' });
