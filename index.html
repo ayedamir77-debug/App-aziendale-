@@ -4517,7 +4517,7 @@ async function homeView() {
       h("div", { style: "min-width:0" },
         h("p", { class: "muted", style: "margin:8px 0 0;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })),
         h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
-    h("p", {}, today.length ? (open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : "Oggi non ci sono lavori in programma.")
+    today.length ? h("p", {}, open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : null
   ];
   const rLast = (() => { try { return JSON.parse(lk("radio_last") || "null") || radioFavs()[0] || null; } catch { return null; } })();
   nodes.push(weatherCard(), h("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
