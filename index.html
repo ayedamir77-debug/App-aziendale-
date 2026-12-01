@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy }; }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all" }; }
 function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
 function go(sub) { S.stack.push(snap()); S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
-function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } render(); window.scrollTo(0, 0); }
+function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -2944,13 +2944,13 @@ async function calView() {
 /* ---------- clienti (datore) ---------- */
 const CLCATS = { privato: "👤 Privati", azienda: "🏢 Aziende", comune: "🏛️ Comuni ed enti", condominio: "🏘️ Condomini", altro: "📁 Altro" };
 async function clientsView() {
-  const data = chk(await sb.from("clients").select("*").order("name"));
+  const data = chk(await sb.from("clients").select("*").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || ""));
   const q = S.draft.clientQ || "";
   const list0 = data.filter((c) => (c.name + " " + (c.address || "") + " " + (c.phone || "")).toLowerCase().includes(q.toLowerCase()));
   const cat = S.draft.clientCat || "all";
   const list = cat === "all" ? list0 : list0.filter((c) => (c.category || "none") === cat);
   const cnt = (k) => list0.filter((c) => (c.category || "none") === k).length;
-  const chip = (k, l) => h("button", { class: "chip" + (cat === k ? " on" : ""), onclick: () => { S.draft.clientCat = k; render(); } }, l);
+  const nCli = (n) => n + (n === 1 ? " cliente" : " clienti"), pick = (k) => { S.stack.push(snap()); history.pushState({}, ""); S.draft.clientCat = k; render(); window.scrollTo(0, 0); };
   const card = (c) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "client", id: c.id }) },
     h("div", { class: "title", style: "margin-top:0" }, c.name), c.phone ? h("div", { class: "muted" }, c.phone) : null, c.address ? addrLink(c.address) : null);
   const keys = [...Object.keys(CLCATS), "none"];
@@ -2959,9 +2959,12 @@ async function clientsView() {
     h("input", { id: "cq", placeholder: "Cerca cliente…", value: q, oninput: (e) => { S.draft.clientQ = e.target.value; } , onkeydown: (e) => { if (e.key === "Enter") render(); } }),
     h("button", { class: "secondary", style: "width:100%;margin:8px 0 12px", onclick: () => { S.draft.clientQ = $("cq").value; render(); } }, "Cerca"),
     h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "clientForm" }) }, "+ Nuovo cliente"),
-    h("div", { class: "chips", style: "margin-bottom:8px" }, chip("all", "Tutti (" + list0.length + ")"), Object.entries(CLCATS).map(([k, l]) => cnt(k) ? chip(k, l + " (" + cnt(k) + ")") : null), cnt("none") ? chip("none", "Da classificare (" + cnt("none") + ")") : null),
-    !list.length ? h("p", {}, "Nessun cliente.") : cat !== "all" ? list.map(card)
-      : keys.map((k) => { const l = list.filter((c) => (c.category || "none") === k); return l.length ? [h("h2", {}, (CLCATS[k] || "❔ Da classificare") + " (" + l.length + ")"), l.map(card)] : null; })
+    q ? (list0.length ? list0.map(card) : h("p", {}, "Nessun cliente."))
+      : cat === "all" ? h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, [...Object.entries(CLCATS), ["none", "❔ Da classificare"]].filter(([k]) => k !== "none" || cnt("none")).map(([k, l]) => { const [ic, ...r] = l.split(" ");
+        return h("button", { class: "sq", style: "min-height:110px;aspect-ratio:auto", onclick: () => pick(k) }, h("span", { class: "ic" }, ic), h("span", {}, r.join(" ")), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nCli(cnt(k)))); }))
+      : [h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ Clienti"),
+         h("h2", { style: "margin-top:0" }, CLCATS[cat] || "❔ Da classificare"),
+         list.length ? list.map(card) : h("p", { class: "muted" }, "Nessun cliente.")]
   ];
 }
 async function clientView(id) {
