@@ -2945,14 +2945,15 @@ async function calView() {
 const CLCATS = { privato: "👤 Privati", azienda: "🏢 Aziende", comune: "🏛️ Comuni ed enti", condominio: "🏘️ Condomini", altro: "📁 Altro" };
 async function clientsView() {
   const data = chk(await sb.from("clients").select("*").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || ""));
+  const jc = {}; try { for (const j of chk(await sb.from("jobs").select("client_id").not("client_id", "is", null))) jc[j.client_id] = (jc[j.client_id] || 0) + 1; } catch { /* conteggi facoltativi */ }
   const q = S.draft.clientQ || "";
   const list0 = data.filter((c) => (c.name + " " + (c.address || "") + " " + (c.phone || "")).toLowerCase().includes(q.toLowerCase()));
   const cat = S.draft.clientCat || "all";
   const list = cat === "all" ? list0 : list0.filter((c) => (c.category || "none") === cat);
   const cnt = (k) => list0.filter((c) => (c.category || "none") === k).length;
   const nCli = (n) => n + (n === 1 ? " cliente" : " clienti"), pick = (k) => { S.stack.push(snap()); history.pushState({}, ""); S.draft.clientCat = k; render(); window.scrollTo(0, 0); };
-  const card = (c) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "client", id: c.id }) },
-    h("div", { class: "title", style: "margin-top:0" }, c.name), c.phone ? h("div", { class: "muted" }, c.phone) : null, c.address ? addrLink(c.address) : null);
+  const card = (c) => { const n = jc[c.id] || 0; return h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => go({ t: "client", id: c.id }) },
+    h("div", { class: "row" }, h("div", { style: "display:flex;align-items:center;gap:10px" }, h("span", { style: "font-size:24px" }, "👤"), h("div", {}, h("div", { class: "title", style: "margin:0" }, c.name), h("div", { class: "muted" }, n + (n === 1 ? " lavoro" : " lavori")))), h("span", { class: "when", style: "font-size:20px" }, "›"))); };
   const keys = [...Object.keys(CLCATS), "none"];
   return [
     h("h1", {}, "Clienti"),
