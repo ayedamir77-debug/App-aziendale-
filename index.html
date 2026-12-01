@@ -369,16 +369,16 @@ const S = { off: "home", per: "q", invF: "all", p: null, tab: "home", sub: null,
 const OWNER = () => S.p && S.p.role === "owner";
 const nameOf = (id) => (S.team.find((t) => t.id === id) || {}).full_name || "";
 
-function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null, sk: S.stockCat || null, lc: S.libCat || null, lb: S.libBrand || null }; }
+function snap() { return { tab: S.tab, sub: S.sub, jc: S.jobCat, jcl: S.jobCli, jt: S.jobTy, cc: S.draft.clientCat || "all", dk: S.docCat || null, ds: S.docSup || null, sk: S.stockCat || null, lc: S.libCat || null, lb: S.libBrand || null, at: S.asTy || null, ac: S.asCli || null }; }
 function jobNav(c, cl, ty) { S.stack.push(snap()); history.pushState({}, ""); S.jobCat = c; S.jobCli = cl; S.jobTy = ty || null; render(); window.scrollTo(0, 0); }
-function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCat = null; if (sub && sub.t === "library") { S.libCat = null; S.libBrand = null; S.libFav = false; S.libQ = ""; } S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
+function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCat = null; if (sub && sub.t === "assets") { S.asTy = null; S.asCli = null; } if (sub && sub.t === "library") { S.libCat = null; S.libBrand = null; S.libFav = false; S.libQ = ""; } S.sub = sub; history.pushState({}, ""); render(); window.scrollTo(0, 0); }
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
 function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; if (t === "docs") { S.docCat = null; S.docSup = null; S.dq = ""; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
   const x = S.stack.pop();
-  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; S.libCat = x.lc || null; S.libBrand = x.lb || null; render(); }
+  if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; S.libCat = x.lc || null; S.libBrand = x.lb || null; S.asTy = x.at || null; S.asCli = x.ac || null; render(); }
 });
 const logout = () => sb.auth.signOut();
 
@@ -1498,12 +1498,25 @@ async function libForm(sub) {
 
 /* ---------- schede impianto ---------- */
 async function assetsView() {
-  const rows = chk(await sb.from("assets").select("*, clients(name)").order("title"));
+  const rows = chk(await sb.from("assets").select("*, clients(name,category)").order("title"));
   const q = h("input", { placeholder: "Cerca impianto o cliente…" }), list = h("div");
-  const draw = () => { const t = normT(q.value), sh = rows.filter((a) => !t || normT([a.title, a.notes, a.address_url, a.clients && a.clients.name].join(" ")).includes(t));
-    list.replaceChildren(...(sh.length ? sh.map((a) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "assetForm", id: a.id }) }, h("strong", {}, a.title), h("div", { class: "muted" }, a.clients ? a.clients.name : "Senza cliente"), a.address_url ? h("div", { class: "muted" }, a.address_url) : null)) : [h("p", {}, "Nessuna scheda.")])); };
+  const TYA = [["privato", "🏠", "Privati"], ["azienda", "🏢", "Aziende"], ["comune", "🏛️", "Comuni"], ["condominio", "🏘️", "Condomini"], ["altri", "📁", "Altri / senza cliente"]];
+  const tyA = (a) => { const c = a.clients && a.clients.category; return c === "privato" || c === "azienda" || c === "comune" || c === "condominio" ? c : "altri"; };
+  const nI = (n) => n + (n === 1 ? " impianto" : " impianti");
+  const push = (ty, cli) => { S.stack.push(snap()); history.pushState({}, ""); S.asTy = ty; S.asCli = cli; render(); window.scrollTo(0, 0); };
+  const card = (a) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "assetForm", id: a.id, lock: !!(S.asCli && S.asCli !== "__none") }) }, h("strong", {}, a.title), h("div", { class: "muted" }, a.clients ? a.clients.name : "Senza cliente"), a.address_url ? h("div", { class: "muted" }, a.address_url) : null);
+  const draw = () => { const t = normT(q.value);
+    if (t) { const sh = rows.filter((a) => normT([a.title, a.notes, a.address_url, a.clients && a.clients.name].join(" ")).includes(t)); list.replaceChildren(...(sh.length ? sh.map(card) : [h("p", {}, "Nessuna scheda.")])); return; }
+    if (!S.asTy) { list.replaceChildren(rows.length ? h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, TYA.filter((c) => rows.some((a) => tyA(a) === c[0])).map((c) => { const n = rows.filter((a) => tyA(a) === c[0]).length; return h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => push(c[0], null) }, h("span", { class: "ic" }, c[1]), h("span", {}, c[2]), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nI(n))); })) : h("p", {}, "Nessun impianto: aggiungi il primo.")); return; }
+    const inTy = rows.filter((a) => tyA(a) === S.asTy);
+    if (!S.asCli) { const by = {}; for (const a of inTy) { const k = a.client_id || "__none", nm = a.clients ? a.clients.name : "Senza cliente"; (by[k] = by[k] || { nm, n: 0 }).n++; }
+      const ks = Object.keys(by).sort((x, y) => (x === "__none") - (y === "__none") || by[x].nm.localeCompare(by[y].nm, "it"));
+      list.replaceChildren(...ks.map((k) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 8px", onclick: () => push(S.asTy, k) }, h("div", { class: "row" }, h("div", {}, h("div", { class: "title", style: "margin:0" }, by[k].nm), h("div", { class: "muted" }, nI(by[k].n))), h("span", { class: "when", style: "font-size:20px" }, "›"))))); return; }
+    const sh = inTy.filter((a) => (a.client_id || "__none") === S.asCli); list.replaceChildren(...(sh.length ? sh.map(card) : [h("p", {}, "Nessun impianto.")])); };
   q.addEventListener("input", draw); setTimeout(draw, 0);
-  return [h("h1", {}, "Impianti"), h("button", { class: "primary", style: "margin-top:0", onclick: () => go({ t: "assetForm" }) }, "+ Nuovo impianto"), h("div", { style: "margin-top:12px" }, q), h("div", { style: "margin-top:12px" }, list)];
+  const cn = S.asCli && S.asCli !== "__none" ? (rows.find((a) => a.client_id === S.asCli) || {}).clients : null;
+  const title = S.asCli ? (S.asCli === "__none" ? "Senza cliente" : (cn && cn.name) || "Impianti") : S.asTy ? (TYA.find((c) => c[0] === S.asTy) || [0, 0, "Impianti"])[2] : "Impianti";
+  return [h("h1", {}, title), h("button", { class: "primary", style: "margin-top:0", onclick: () => go(S.asCli && S.asCli !== "__none" ? { t: "assetForm", client_id: S.asCli, lock: true } : { t: "assetForm" }) }, "+ Nuovo impianto"), h("div", { style: "margin-top:12px" }, q), h("div", { style: "margin-top:12px" }, list)];
 }
 async function assetForm(sub) {
   const [a, clients] = await Promise.all([sub.id ? sb.from("assets").select("*").eq("id", sub.id).single().then(chk) : Promise.resolve({}), sb.from("clients").select("id,name").order("name").then(chk)]);
@@ -1511,7 +1524,7 @@ async function assetForm(sub) {
   return [h("h1", {}, sub.id ? "Impianto" : "Nuovo impianto"),
     h("div", { class: "note", style: "margin-top:0" }, "Attenzione: tutto quello che scrivi qui è visibile a tutti i colleghi dell'azienda."),
     h("label", { for: "a_t" }, "Nome impianto"), h("input", { id: "a_t", value: a.title || "", placeholder: "Es. Villa Rossi – Home Assistant" }),
-    h("label", { for: "a_c" }, "Cliente"), h("select", { "data-pk": "cli", id: "a_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: a.client_id === c.id }, c.name))),
+    h("label", { for: "a_c" }, "Cliente"), (sub.lock && (a.client_id || sub.client_id)) ? [h("div", { class: "card", style: "margin:0" }, h("strong", {}, (clients.find((c) => c.id === (a.client_id || sub.client_id)) || {}).name || "Cliente")), h("input", { type: "hidden", id: "a_c", value: a.client_id || sub.client_id })] : h("select", { "data-pk": "cli", id: "a_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (a.client_id || sub.client_id) === c.id }, c.name))),
     h("label", { for: "a_u" }, "Indirizzo / IP / link di accesso"), h("input", { id: "a_u", value: a.address_url || "", placeholder: "http://192.168.1.10:8123" }),
     h("label", { for: "a_n" }, "Utente"), h("input", { id: "a_n", value: a.username || "", autocomplete: "off" }),
     h("label", { for: "a_s" }, "Password"), sec, h("button", { class: "ghost", onclick: (e) => { sec.type = sec.type === "password" ? "text" : "password"; e.target.textContent = sec.type === "password" ? "Mostra password" : "Nascondi password"; } }, "Mostra password"),
