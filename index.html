@@ -1692,7 +1692,7 @@ async function matListView() {
     } catch (e) { sendMsg.textContent = "Non salvato: " + (e.message || e); }
     put.disabled = false;
   };
-  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, svgInfo ? "📐 Vuoi associare lo schema a un lavoro?" : "In quale lavoro?"), jp, put);
+  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp, put);
   drawItems();
   return [h("h1", {}, "🧰 Lista materiali"),
     h("div", { class: "note", style: "margin-top:0" }, "Scrivi o detta il materiale, una riga per ognuno. Controlli l'elenco e lo metti nel lavoro."),
