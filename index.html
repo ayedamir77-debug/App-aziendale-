@@ -2699,12 +2699,33 @@ async function jobsView() {
   ];
 }
 
+async function magView(j) {
+  const reps = await repList([j.id], "Nessuna ora segnata ancora.").catch(() => null);
+  const opts = []; for (let m = 30; m <= 480; m += 30) opts.push([m, m < 60 ? "30 minuti" : Math.floor(m / 60) + (m === 60 ? " ora" : " ore") + (m % 60 ? " e mezza" : "")]);
+  return [
+    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ Lavori"),
+    h("h1", { style: "margin-top:0" }, "📦 Magazzino"),
+    h("div", { class: "card" },
+      h("label", { for: "mg_day", style: "margin-top:0" }, "Giorno"), h("input", { id: "mg_day", type: "date", value: isoDay(new Date()) }),
+      h("label", { for: "mg_min" }, "Ore"), h("select", { id: "mg_min" }, opts.map(([m, l]) => h("option", { value: m, selected: m === 120 }, l))),
+      h("label", { for: "mg_txt" }, "Cosa hai fatto"), h("textarea", { id: "mg_txt", rows: "3", placeholder: "Es. riordinato scaffali cavi, inventario…" }),
+      h("button", { class: "primary", style: "margin-top:12px", onclick: async (e) => {
+        const day = $("mg_day").value; if (!day) { alert("Scegli il giorno."); return; }
+        e.target.disabled = true;
+        const ok = await attempt(async () => { chk(await sb.from("reports").insert({ company_id: S.p.company_id, user_id: S.p.id, day, job_id: j.id, summary: $("mg_txt").value.trim() || "Riordino magazzino", with_ids: [], materials: [], minutes: Number($("mg_min").value) })); });
+        if (ok) render(); else e.target.disabled = false;
+      } }, "Salva ore")),
+    h("h2", {}, "Ore già segnate"), reps
+  ];
+}
+
 async function jobView(id) {
   const [j, mats, docs] = await Promise.all([
     sb.from("jobs").select("*, clients(*), job_assignments(user_id)").eq("id", id).single().then(chk),
     sb.from("job_materials").select("*").eq("job_id", id).order("created_at").then(chk),
     sb.from("documents").select("*, profiles(full_name)").eq("job_id", id).order("created_at", { ascending: false }).then(chk)
   ]);
+  if (/^\s*📦\s*Magazzino/i.test(j.title || "")) return magView(j);
   const names = (j.job_assignments || []).map((a) => nameOf(a.user_id)).filter(Boolean);
   const photos = docs.filter((d) => d.kind === "foto" && /^image\//.test(d.mime || "")), schemiD = docs.filter((d) => d.kind === "schema"), others = docs.filter((d) => !photos.includes(d) && !schemiD.includes(d));
   const urls = {};
