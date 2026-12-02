@@ -177,8 +177,8 @@ for (const j of Object.values(jobsM)) {
 const haveGen = await listTagged("gen"), mimeX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 let genNew = 0, genUp = 0, genKeep = 0;
 async function putGen(id, name, names, bytes, mime, final, sig) {
-  const old = haveGen.get(id), v = (final ? "final3:" : "prog3:") + hash(names.join("/") + "|" + sig);
-  if (old && final && old.v.startsWith("final3:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
+  const old = haveGen.get(id), v = (final ? "final4:" : "prog4:") + hash(names.join("/") + "|" + sig);
+  if (old && final && old.v.startsWith("final4:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
   if (old && !final && old.v === v) return;                                       // in corso e uguale: niente
   const folder = await path(ROOT, ...names);
   if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); genUp++; } else genNew++;
