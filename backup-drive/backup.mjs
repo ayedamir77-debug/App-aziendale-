@@ -304,5 +304,22 @@ for (const p of objs) {
 console.log(`File: ${docsAll.length} documenti, ${nuovi} nuovi, ${spostati} spostati nella cartella giusta, ${errori} errori`);
 if (errori) process.exitCode = 1;
 
+/* pulizia: cartelle vuote dentro "Lavori" (restano quando un lavoro cambia stato o nome) -> cestino di Drive, recuperabili per 30 giorni */
+{
+  const lavId = await path(ROOT, "Lavori"), FOLD = "application/vnd.google-apps.folder"; let trashed = 0;
+  for (let pass = 0; pass < 5; pass++) {
+    const all = []; const walk = async (id, depth) => { for (const f of await gList(`'${id}' in parents and mimeType='${FOLD}' and trashed=false`)) { all.push({ ...f, parent: id, depth }); await walk(f.id, depth + 1); } };
+    await walk(lavId, 0);
+    let n = 0;
+    for (const f of all.filter((x) => x.depth >= 1).sort((a, b) => b.depth - a.depth)) {
+      if ((await gList(`'${f.id}' in parents and trashed=false`)).length) continue;
+      const r = await fetch(`https://www.googleapis.com/drive/v3/files/${f.id}`, { method: "PATCH", headers: { ...G, "Content-Type": "application/json" }, body: JSON.stringify({ trashed: true }) });
+      if (r.ok) { n++; trashed++; console.log("Cartella vuota nel cestino:", f.name); }
+    }
+    if (!n) break;
+  }
+  fcache.clear(); if (trashed) console.log(`Pulizia: ${trashed} cartelle vuote messe nel cestino`);
+}
+
 }
 for (const n of DESTS) { console.log("=== Destinazione Drive:", n || "account principale"); await login(n); await toDrive(); }
