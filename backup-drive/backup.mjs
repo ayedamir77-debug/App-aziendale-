@@ -98,7 +98,7 @@ const jobPath = (jobId) => {
   const j = jobsM[jobId]; if (!j) return ["Documenti senza lavoro"];
   if (isMag(j)) return ["Magazzino", "Ore di lavoro"];
   const c = clientsM[j.client_id];
-  const st = j.status === "done" ? "Completati" : j.status === "void" ? "Annullati" : "In corso";
+  const st = j.status === "done" ? "Completati" : j.status === "void" ? "Completati" : "In corso";
   return c ? [...clientDir(c), st, jobDir[j.id]] : ["Lavori", "Altri", "Senza cliente", st, jobDir[j.id]];
 };
 
@@ -186,7 +186,7 @@ async function putGen(id, name, names, bytes, mime, final, sig) {
 const hh = (m) => Math.round((m || 0) / 60 * 100) / 100, nmP = (u) => (profM[u] || {}).full_name || "?", n2 = (x) => Math.round(Number(x) * 100) / 100;
 const co0 = (T.companies || [])[0] || {};
 for (const j of Object.values(jobsM)) {
-  if (isMag(j)) continue;
+  if (isMag(j) || j.status === "void") continue;
   const names = jobPath(j.id), c = clientsM[j.client_id] || {}, final = j.status === "done";
   const reps = (T.reports || []).filter((r) => r.job_id === j.id).sort((a, b) => String(a.day).localeCompare(String(b.day)));
   const mats = (T.job_materials || []).filter((m) => m.job_id === j.id), docsJ = docsAll.filter((d) => d.job_id === j.id).sort((a, b) => String(a.doc_date || a.created_at).localeCompare(String(b.doc_date || b.created_at)));
