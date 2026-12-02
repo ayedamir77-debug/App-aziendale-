@@ -775,15 +775,15 @@ async function exportView() {
       const co0 = co(), headD = [{ t: co0.name || "", b: 1, sz: 28, after: 40 }, { t: [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), c: "4E5A66", sz: 18, after: 200 }];
       if (E.what === "rep" || E.what === "ore") {
         const base = E.what === "rep" ? "rapportini" : "ore", bl = E.what === "rep" ? blocksRep(o) : blocksOre(o);
-        if (E.fmt === "pdf") downloadBlob(await simplePdf(bl), fname(base, "pdf"));
-        else if (E.fmt === "docx") downloadBlob(buildDocx(bl, headD), fname(base, "docx"));
-        else if (E.what === "rep") downloadBlob(buildXlsx([{ name: "Rapportini", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore", "Insieme a", "Cosa è stato fatto", "Materiale"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : "", (r.with_ids || []).map(pname).join(", "), r.summary || "", matTxt(r)])] }, { name: "Ore per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
-        else downloadBlob(buildXlsx([{ name: "Ore", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : ""])] }, { name: "Totali per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
+        if (E.fmt === "pdf") await saveOut(await simplePdf(bl), fname(base, "pdf"));
+        else if (E.fmt === "docx") await saveOut(buildDocx(bl, headD), fname(base, "docx"));
+        else if (E.what === "rep") await saveOut(buildXlsx([{ name: "Rapportini", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore", "Insieme a", "Cosa è stato fatto", "Materiale"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : "", (r.with_ids || []).map(pname).join(", "), r.summary || "", matTxt(r)])] }, { name: "Ore per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
+        else await saveOut(buildXlsx([{ name: "Ore", rows: [["Giorno", "Persona", "Cliente", "Lavoro", "Ore"], ...o.reps.map((r) => [r.day, pname(r.user_id), (r.jobs && r.jobs.clients && r.jobs.clients.name) || "", r.jobs ? String(r.jobs.title || "").replace(/^🚨\s*/, "") : "", r.minutes ? Math.round(r.minutes / 6) / 10 : ""])] }, { name: "Totali per persona", rows: [["Persona", "Ore"], ...oreTot(o).map(([n, mm]) => [n, Math.round(mm / 6) / 10])] }]), fname(base, "xlsx"));
       } else {
         const base = E.what === "foto" ? "foto" : "documenti";
         if (E.fmt === "zip") await zipDocs(o.docs, (d) => sf((d.jobs && d.jobs.clients && d.jobs.clients.name) || "Senza cliente") + "/" + sf((d.jobs && d.jobs.title) || "Senza lavoro") + "/", fname(base, "zip"), (t) => { say.textContent = t; });
-        else if (E.fmt === "xlsx") downloadBlob(buildXlsx([{ name: "Elenco", rows: docRows(o) }]), fname(base, "xlsx"));
-        else downloadBlob(await simplePdf([{ title: E.what === "foto" ? "Elenco foto" : "Elenco documenti" }, { kv: [...head().slice(0, 2), ["Totale", String(o.docs.length)]] }, { li: o.docs.map((d) => "• " + String(d.doc_date || d.created_at || "").slice(0, 10) + " · " + kindL(d.kind) + " · " + (d.title || d.file_name || "") + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · " + money(d.amount) : "") + ((d.jobs && d.jobs.title) ? " (" + d.jobs.title + ")" : "")).join("\n") }]), fname(base, "pdf"));
+        else if (E.fmt === "xlsx") await saveOut(buildXlsx([{ name: "Elenco", rows: docRows(o) }]), fname(base, "xlsx"));
+        else await saveOut(await simplePdf([{ title: E.what === "foto" ? "Elenco foto" : "Elenco documenti" }, { kv: [...head().slice(0, 2), ["Totale", String(o.docs.length)]] }, { li: o.docs.map((d) => "• " + String(d.doc_date || d.created_at || "").slice(0, 10) + " · " + kindL(d.kind) + " · " + (d.title || d.file_name || "") + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · " + money(d.amount) : "") + ((d.jobs && d.jobs.title) ? " (" + d.jobs.title + ")" : "")).join("\n") }]), fname(base, "pdf"));
       }
       say.textContent = "✅ File scaricato.";
     } catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
@@ -2169,8 +2169,8 @@ async function jobSummaryView(sub) {
       const items = jobQuoteItems();
       S.draft.quoteFrom = { lock: true, client_id: j.client_id || null, title: j.title.replace(/^\s*🚨\s*/, ""), job_id: j.id, items: items.length ? items : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] };
       go({ t: "quoteForm" }); } }, "📄 Preventivo da questo lavoro (PDF / Excel)") : null,
-    h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { downloadBlob(await jobXlsx(), xName + ".xlsx"); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
-    h("button", { id: "js_pdf", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il PDF…"; await attempt(async () => { downloadBlob(await jobPdf(), xName + ".pdf"); }); btn.disabled = false; btn.textContent = "📄 Scarica in PDF"; } }, "📄 Scarica in PDF"),
+    h("button", { id: "js_xlsx", class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il file…"; await attempt(async () => { await saveOut(await jobXlsx(), xName + ".xlsx", j.id); }); btn.disabled = false; btn.textContent = "📥 Scarica in Excel"; } }, "📥 Scarica in Excel"),
+    h("button", { id: "js_pdf", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; btn.textContent = "Preparo il PDF…"; await attempt(async () => { await saveOut(await jobPdf(), xName + ".pdf", j.id); }); btn.disabled = false; btn.textContent = "📄 Scarica in PDF"; } }, "📄 Scarica in PDF"),
     h("button", { id: "js_zip", class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { const btn = e.target; btn.disabled = true; await attempt(async () => {
       btn.textContent = "Preparo l'Excel…"; const xb = new Uint8Array(await (await jobXlsx()).arrayBuffer());
       const kn = (k) => ((KINDS[k] || k || "Altro").replace(/^\S+ /, "")) + "/";
@@ -3983,6 +3983,32 @@ function downloadBlob(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
 }
+function askWhere(name) {
+  return new Promise((res) => {
+    const close = (v) => { ov.remove(); res(v); };
+    const opt = (t, sub, v) => h("button", { type: "button", class: "secondary", style: "width:100%;margin-top:8px;text-align:left;padding:12px", onclick: () => close(v) }, h("div", { style: "font-weight:700" }, t), h("div", { class: "muted", style: "font-size:12px;font-weight:400" }, sub));
+    const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:flex-end;justify-content:center", onclick: (e) => { if (e.target === ov) close(null); } },
+      h("div", { style: "background:#fff;width:100%;max-width:480px;border-radius:16px 16px 0 0;padding:16px 16px 22px" },
+        h("div", { style: "font-size:18px;font-weight:800" }, "Dove lo salvo?"), h("div", { class: "muted", style: "font-size:13px;word-break:break-all" }, name),
+        opt("📱 Sul telefono", "Si scarica o si apre la condivisione", "tel"), opt("☁️ Su Drive", "Resta nel lavoro e va su Drive col backup", "drive"), opt("📱☁️ Tutti e due", "Telefono e Drive", "both"),
+        h("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", onclick: () => close(null) }, "Annulla")));
+    document.body.append(ov);
+  });
+}
+async function saveOut(blob, name, jobId, note) {
+  const v = await askWhere(name); if (!v) return false;
+  if (v === "tel" || v === "both") downloadBlob(blob, name);
+  if (v === "drive" || v === "both") {
+    if (blob.size > 10485760) throw new Error("File troppo grande per l'archivio (max 10 MB): l'ho salvato solo sul telefono.");
+    const ext = (name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 5) || "bin", path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
+    const mime = blob.type || { pdf: "application/pdf", xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }[ext] || "application/octet-stream";
+    const up = await sb.storage.from("docs").upload(path, blob, { contentType: mime }); if (up.error) throw up.error;
+    const ins = await sb.from("documents").insert({ company_id: S.p.company_id, job_id: jobId || null, kind: "altro", title: name, doc_date: isoDay(new Date()), file_path: path, file_name: name, mime, size: blob.size, uploaded_by: S.p.id }).select("id").single();
+    if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
+    alert("Salvato nell'archivio" + (jobId ? " del lavoro" : "") + ". Va su Drive col prossimo backup (stanotte alle 03:30, o quando lo fai partire).");
+  }
+  return true;
+}
 async function sharePdf(blob, name) {
   const f = new File([blob], name, { type: "application/pdf" });
   try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name }); return; } }
@@ -4425,7 +4451,7 @@ async function quoteView(id) {
     } }, "Crea PDF e condividi"),
     h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => {
       e.target.disabled = true; e.target.textContent = "Creo l'Excel…";
-      await attempt(async () => { downloadBlob(await quoteXlsx(q, cl), "Preventivo " + q.number + ".xlsx"); });
+      await attempt(async () => { await saveOut(await quoteXlsx(q, cl), "Preventivo " + q.number + ".xlsx", q.job_id || null); });
       e.target.disabled = false; e.target.textContent = "📥 Scarica in Excel";
     } }, "📥 Scarica in Excel"),
     h("label", { for: "q_st" }, "Stato"),
