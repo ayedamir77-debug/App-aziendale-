@@ -2742,7 +2742,8 @@ function jobCard(j) {
     h("div", { class: "title" }, jobIcon(j.title) + " " + j.title),
     j.clients?.name ? h("div", { class: "muted" }, j.clients.name) : null,
     j.address ? addrLink(j.address) : null,
-    names ? h("div", { class: "muted", style: "margin-top:4px" }, "👷 " + names) : null);
+    names ? h("div", { class: "muted", style: "margin-top:4px" }, "👷 " + names) : null,
+    ...(S.jobCat === "ret" ? [["↩️ Da tornare: ", /↩️ DA TORNARE:?[ \t]*([^\n]*)/], ["🛒 Manca: ", /🛒 MANCA:?[ \t]*([^\n]*)/]].map(([l, re]) => { const m = (j.description || "").match(re); return m ? h("div", { class: "note", style: "margin-top:8px" }, l + (m[1] || "").trim()) : null; }) : []));
 }
 async function jobsView() {
   const all = chk(await sb.from("jobs").select("*, clients(name,phone,address,category), job_assignments(user_id)").order("start_at", { ascending: true, nullsFirst: false }));
@@ -2751,7 +2752,8 @@ async function jobsView() {
   const CATS = [
     { k: "todo", ic: "📌", l: "Da fare", st: "border-color:#9AA3AB", f: (j) => st(j) === "todo" },
     { k: "doing", ic: "🔧", l: "In corso", st: "border-color:#FFB800;background:#FFF9E6", f: (j) => st(j) === "doing" },
-    { k: "done", ic: "✅", l: "Completati", st: "border-color:#7BC796;background:#EEF9F1", f: (j) => st(j) === "done" }
+    { k: "done", ic: "✅", l: "Completati", st: "border-color:#7BC796;background:#EEF9F1", f: (j) => st(j) === "done" },
+    { k: "ret", ic: "↩️", l: "Da tornare", st: "border-color:#378ADD;background:#EAF3FF", f: (j) => st(j) !== "done" && /↩️ DA TORNARE|🛒 MANCA/.test(j.description || "") }
   ];
   const cat = CATS.find((c) => c.k === S.jobCat);
   if (!cat) {
