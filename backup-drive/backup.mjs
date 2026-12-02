@@ -177,8 +177,8 @@ for (const j of Object.values(jobsM)) {
 const haveGen = await listTagged("gen"), mimeX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 let genNew = 0, genUp = 0, genKeep = 0;
 async function putGen(id, name, names, bytes, mime, final, sig) {
-  const old = haveGen.get(id), v = (final ? "final2:" : "prog2:") + hash(names.join("/") + "|" + sig);
-  if (old && final && old.v.startsWith("final2:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
+  const old = haveGen.get(id), v = (final ? "final3:" : "prog3:") + hash(names.join("/") + "|" + sig);
+  if (old && final && old.v.startsWith("final3:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
   if (old && !final && old.v === v) return;                                       // in corso e uguale: niente
   const folder = await path(ROOT, ...names);
   if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); genUp++; } else genNew++;
@@ -223,7 +223,7 @@ for (const j of Object.values(jobsM)) {
     { h: "Rapportini" }, { li: reps.map((r) => fmtDay(r.day) + " — " + nmP(r.user_id) + (r.minutes != null ? " — " + hrs(r.minutes) : " — ore non inserite") + ":\n" + String(r.summary || "—").split("\n").map((x) => x.trim()).filter(Boolean).map((x) => (/^•/.test(x) ? x : "• " + x)).join("\n")).join("\n") || "Nessun rapportino." },
     { h: "Materiale totale" }, { li: matList.map((m) => "• " + m.d + (m.has ? ": " + n2(m.q) + (m.u ? " " + m.u : "") : "")).join("\n") || "Nessun materiale." }];
   if (docsJ.length) blocks.push({ h: "Documenti e foto" }, { li: docsJ.map((d) => "• " + fmtDay(d.doc_date || d.created_at) + " · " + KN(d.kind) + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · € " + n2(d.amount) : "")).join("\n") });
-  const sig = JSON.stringify([sh, blocks]);
+  const sig = JSON.stringify(["app-excel-2fogli", sh, blocks]);
   const head = [co0.name || "", [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), final ? "Versione finale, lavoro completato" : "Aggiornato il " + day + " (si aggiorna a ogni backup finché il lavoro è in corso)"];
   const xb = fromApp(j.id, "xlsx") || Buffer.from(await (await buildXlsx(sh)).arrayBuffer()), pb = fromApp(j.id, "pdf") || buildPdf(blocks, head);
   await putGen("gx:" + j.id, "Riepilogo lavoro.xlsx", names, xb, mimeX, final, sig);
