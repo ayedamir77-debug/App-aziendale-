@@ -23,6 +23,8 @@ jobs:
           if [ -z "$SUPABASE_DB_URL" ]; then echo "SUPABASE_DB_URL mancante: salto la copia SQL (non bloccante)"; exit 0; fi
           pg_dump "$SUPABASE_DB_URL" --schema=public --no-owner --no-privileges | gzip > /tmp/db-public.sql.gz || { echo "Copia SQL non riuscita (non bloccante)"; rm -f /tmp/db-public.sql.gz; exit 0; }
           pg_dump "$SUPABASE_DB_URL" --schema=auth --schema=storage --no-owner --no-privileges | gzip > /tmp/db-sistema.sql.gz || { echo "Copia di auth/storage non riuscita (non bloccante)"; rm -f /tmp/db-sistema.sql.gz; }
+      - name: Strumento per Excel e PDF identici a quelli dell'app
+        run: pip install playwright || echo "playwright non installato (non bloccante)"
       - name: Carica tutto su Drive
         run: node backup-drive/backup.mjs
         env:

@@ -1,6 +1,7 @@
 // Backup notturno COMPLETO: dati, struttura database (sistema), utenti, foto e documenti -> Google Drive.
 import { gzipSync } from "node:zlib";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, writeFileSync, mkdirSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { buildXlsx } from "./xlsx.mjs";
 import { buildPdf } from "./pdf.mjs";
 const env = (k) => { const v = process.env[k]; if (!v) throw new Error("Manca il segreto " + k); return v; };
@@ -176,8 +177,8 @@ for (const j of Object.values(jobsM)) {
 const haveGen = await listTagged("gen"), mimeX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 let genNew = 0, genUp = 0, genKeep = 0;
 async function putGen(id, name, names, bytes, mime, final, sig) {
-  const old = haveGen.get(id), v = (final ? "final:" : "prog:") + hash(names.join("/") + "|" + sig);
-  if (old && final && old.v.startsWith("final:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
+  const old = haveGen.get(id), v = (final ? "final2:" : "prog2:") + hash(names.join("/") + "|" + sig);
+  if (old && final && old.v.startsWith("final2:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
   if (old && !final && old.v === v) return;                                       // in corso e uguale: niente
   const folder = await path(ROOT, ...names);
   if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); genUp++; } else genNew++;
@@ -185,6 +186,12 @@ async function putGen(id, name, names, bytes, mime, final, sig) {
 }
 const hh = (m) => Math.round((m || 0) / 60 * 100) / 100, nmP = (u) => (profM[u] || {}).full_name || "?", n2 = (x) => Math.round(Number(x) * 100) / 100;
 const co0 = (T.companies || [])[0] || {};
+let APPDIR = null;
+try {
+  mkdirSync("/tmp/jobfiles", { recursive: true }); writeFileSync("/tmp/dump.json", JSON.stringify(out));
+  console.log(execFileSync("python3", [new URL("./jobfiles.py", import.meta.url).pathname, "/tmp/dump.json", "/tmp/jobfiles"], { encoding: "utf8", timeout: 900000 }).trim()); APPDIR = "/tmp/jobfiles";
+} catch (e) { console.log("Excel e PDF dell'app non riusciti, uso quelli semplici:", String(e.message || e).slice(0, 300)); }
+const fromApp = (id, ext) => { const p = `${APPDIR}/${id}.${ext}`; return APPDIR && existsSync(p) ? readFileSync(p) : null; };
 for (const j of Object.values(jobsM)) {
   if (isMag(j) || j.status === "void") continue;
   const names = jobPath(j.id), c = clientsM[j.client_id] || {}, final = j.status === "done";
@@ -218,7 +225,7 @@ for (const j of Object.values(jobsM)) {
   if (docsJ.length) blocks.push({ h: "Documenti e foto" }, { li: docsJ.map((d) => "• " + fmtDay(d.doc_date || d.created_at) + " · " + KN(d.kind) + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · € " + n2(d.amount) : "")).join("\n") });
   const sig = JSON.stringify([sh, blocks]);
   const head = [co0.name || "", [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), final ? "Versione finale, lavoro completato" : "Aggiornato il " + day + " (si aggiorna a ogni backup finché il lavoro è in corso)"];
-  const xb = Buffer.from(await (await buildXlsx(sh)).arrayBuffer()), pb = buildPdf(blocks, head);
+  const xb = fromApp(j.id, "xlsx") || Buffer.from(await (await buildXlsx(sh)).arrayBuffer()), pb = fromApp(j.id, "pdf") || buildPdf(blocks, head);
   await putGen("gx:" + j.id, "Riepilogo lavoro.xlsx", names, xb, mimeX, final, sig);
   await putGen("gp:" + j.id, "Riepilogo lavoro.pdf", names, pb, "application/pdf", final, sig);
 }
