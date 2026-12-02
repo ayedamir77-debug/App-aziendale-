@@ -1,6 +1,8 @@
 // Backup notturno COMPLETO: dati, struttura database (sistema), utenti, foto e documenti -> Google Drive.
 import { gzipSync } from "node:zlib";
 import { readFileSync, existsSync } from "node:fs";
+import { buildXlsx } from "./xlsx.mjs";
+import { buildPdf } from "./pdf.mjs";
 const env = (k) => { const v = process.env[k]; if (!v) throw new Error("Manca il segreto " + k); return v; };
 const URL_ = env("SUPABASE_URL").replace(/\/$/, ""), KEY = env("SUPABASE_SERVICE_KEY");
 const SB = { apikey: KEY, Authorization: "Bearer " + KEY };
@@ -96,7 +98,8 @@ const jobPath = (jobId) => {
   const j = jobsM[jobId]; if (!j) return ["Documenti senza lavoro"];
   if (isMag(j)) return ["Magazzino", "Ore di lavoro"];
   const c = clientsM[j.client_id];
-  return c ? [...clientDir(c), jobDir[j.id]] : ["Lavori", "Altri", "Senza cliente", jobDir[j.id]];
+  const st = j.status === "done" ? "Completati" : j.status === "void" ? "Annullati" : "In corso";
+  return c ? [...clientDir(c), st, jobDir[j.id]] : ["Lavori", "Altri", "Senza cliente", st, jobDir[j.id]];
 };
 
 /* strumenti Drive */
@@ -156,6 +159,7 @@ for (const c of Object.values(clientsM)) {
 }
 for (const a of (T.assets || []).filter((x) => !clientsM[x.client_id])) await putText("ast:" + a.id, safe(a.title, "Impianto") + ".txt", ["Lavori", "Altri", "Senza cliente", "Impianti"], [`IMPIANTO: ${a.title}`, a.address_url && `Indirizzo / IP / link: ${a.address_url}`, a.username && `Utente: ${a.username}`, "", a.notes || ""].filter((x) => x !== null && x !== undefined && x !== false).join("\n"));
 
+const KIND = { foto: "Foto", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", schema: "Schemi", scontrino: "Scontrini", altro: "Altro", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti" };
 const STATO = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Annullato" };
 for (const j of Object.values(jobsM)) {
   if (isMag(j)) continue;
@@ -166,6 +170,60 @@ for (const j of Object.values(jobsM)) {
   const mats = (T.job_materials || []).filter((m) => m.job_id === j.id).sort((a, b) => (a.created_at || "").localeCompare(b.created_at || ""));
   if (mats.length) await putText("mat:" + j.id, "Materiali.csv", names, toCsv(mats.map((m) => ({ Descrizione: m.description, Quantità: m.quantity, Unità: m.unit, Aggiunto: fmtDay(m.created_at), Da: (profM[m.added_by] || {}).full_name || "" })), ["Descrizione", "Quantità", "Unità", "Aggiunto", "Da"]), "text/csv");
 }
+
+/* 3b-bis. Riepilogo del lavoro (Excel + PDF) fatto dal backup.
+   In corso: si rifà a ogni backup se qualcosa è cambiato. Completato: si fa una volta sola, versione finale, poi non lo tocca più (puoi modificarlo a PC). */
+const haveGen = await listTagged("gen"), mimeX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+let genNew = 0, genUp = 0, genKeep = 0;
+async function putGen(id, name, names, bytes, mime, final, sig) {
+  const old = haveGen.get(id), v = (final ? "final:" : "prog:") + hash(names.join("/") + "|" + sig);
+  if (old && final && old.v.startsWith("final:")) { genKeep++; return; }          // versione finale già fatta: non si tocca
+  if (old && !final && old.v === v) return;                                       // in corso e uguale: niente
+  const folder = await path(ROOT, ...names);
+  if (old) { await fetch(`https://www.googleapis.com/drive/v3/files/${old.id}`, { method: "DELETE", headers: G }); genUp++; } else genNew++;
+  await gUploadTagged(name, bytes, folder, mime, { kind: "gen", id, v });
+}
+const hh = (m) => Math.round((m || 0) / 60 * 100) / 100, nmP = (u) => (profM[u] || {}).full_name || "?", n2 = (x) => Math.round(Number(x) * 100) / 100;
+const co0 = (T.companies || [])[0] || {};
+for (const j of Object.values(jobsM)) {
+  if (isMag(j)) continue;
+  const names = jobPath(j.id), c = clientsM[j.client_id] || {}, final = j.status === "done";
+  const reps = (T.reports || []).filter((r) => r.job_id === j.id).sort((a, b) => String(a.day).localeCompare(String(b.day)));
+  const mats = (T.job_materials || []).filter((m) => m.job_id === j.id), docsJ = docsAll.filter((d) => d.job_id === j.id).sort((a, b) => String(a.doc_date || a.created_at).localeCompare(String(b.doc_date || b.created_at)));
+  const team = (T.job_assignments || []).filter((x) => x.job_id === j.id).map((x) => nmP(x.user_id)).join(", ");
+  const tot = reps.reduce((s, r) => s + (r.minutes || 0), 0), per = {};
+  for (const r of reps) if (r.minutes != null) for (const u of (r.with_ids && r.with_ids.length ? r.with_ids : [r.user_id])) per[u] = (per[u] || 0) + r.minutes;
+  const matMap = {}; const addM = (d, q, u) => { const k = String(d || "").trim().toLowerCase(); if (!k) return; const e = matMap[k] = matMap[k] || { d: String(d).trim(), q: 0, has: false, u: u || "" }; if (q != null && q !== "" && !isNaN(Number(q))) { e.q += Number(q); e.has = true; } if (!e.u && u) e.u = u; };
+  for (const m of mats) addM(m.description, m.quantity, m.unit);
+  for (const r of reps) for (const m of (Array.isArray(r.materials) ? r.materials : [])) addM(m.desc, m.qty, m.unit);
+  const matList = Object.values(matMap).sort((a, b) => a.d.localeCompare(b.d));
+  const inv = (T.invoices || []).filter((i) => i.job_id === j.id), qts = (T.quotes || []).filter((q) => q.job_id === j.id);
+  const spese = docsJ.filter((d) => ["fattura", "scontrino"].includes(d.kind) && d.amount != null).reduce((x, d) => x + Number(d.amount), 0);
+  const ric = inv.filter((i) => i.direction === "emessa").reduce((x, i) => x + Number(i.total || 0), 0);
+  const kvs = [["Lavoro", j.title || ""], ["Stato", STATO[j.status] || j.status || ""], ["Cliente", c.name || ""], ["Telefono cliente", c.phone || ""], ["Email cliente", c.email || ""], ["Indirizzo cliente", c.address || ""], ["Indirizzo del lavoro", j.address || ""],
+    ["Inizio", fmtDay(j.start_at)], ["Fine", fmtDay(j.end_at)], ["Assegnato a", team], ["Ore totali", hrs(tot)], ["Rapportini", String(reps.length)], ["Descrizione", String(j.description || "").split("\n").filter((l) => !/DA TORNARE|MANCA:/.test(l)).join("\n").trim()], ["Note dal cantiere", j.field_notes || ""],
+    ["Spese documentate (fatture e scontrini) €", n2(spese)], ["Fatturato al cliente €", n2(ric)]];
+  const KN = (k) => KIND[k] || k || "";
+  const sh = [{ name: "Riepilogo", rows: [["Riepilogo lavoro", ""], ...kvs] },
+    { name: "Ore per persona", rows: [["Chi", "Ore"], ...Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => [nmP(u), hh(m)]), ["Totale", hh(tot)]], boldRows: [Object.keys(per).length + 1] },
+    { name: "Rapportini", rows: [["Data", "Chi", "Con", "Ore", "Lavori eseguiti", "Materiale usato"], ...reps.map((r) => [fmtDay(r.day), nmP(r.user_id), (r.with_ids || []).map(nmP).join(", "), r.minutes != null ? hh(r.minutes) : "non inserite", r.summary || "", (Array.isArray(r.materials) ? r.materials : []).map((m) => m.desc + (m.qty != null ? " – " + m.qty + (m.unit ? " " + m.unit : "") : "")).join("; ")])] },
+    { name: "Materiale totale", rows: [["Materiale", "Quantità", "Unità"], ...matList.map((m) => [m.d, m.has ? n2(m.q) : "", m.u])] },
+    { name: "Documenti e foto", rows: [["Data", "Tipo", "Nome", "Cliente / fornitore", "Numero", "Importo €", "Caricato il"], ...docsJ.map((d) => [fmtDay(d.doc_date || d.created_at), KN(d.kind), d.title || d.file_name || "", d.counterparty || "", d.doc_number || "", d.amount != null ? Number(d.amount) : "", fmtDay(d.created_at)])] }];
+  if (inv.length) sh.push({ name: "Fatture", rows: [["Numero", "Data", "Scadenza", "Tipo", "Cliente / fornitore", "Totale €", "Pagata"], ...inv.map((i) => [i.number || "", fmtDay(i.doc_date), fmtDay(i.due_date), i.direction === "emessa" ? "Emessa" : "Ricevuta", i.counterparty || "", n2(i.total || 0), i.paid ? "Sì" : "No"])] });
+  if (qts.length) sh.push({ name: "Preventivi", rows: [["Numero", "Data", "Stato", "Titolo", "Note"], ...qts.map((q) => [q.number || "", fmtDay(q.quote_date), q.status || "", q.title || "", q.notes || ""])] });
+  const blocks = [{ title: String(j.title || "Lavoro").replace(/^🚨\s*/u, "") }, { kv: kvs.filter((k) => k[1] !== "" && !/€$/.test(k[0])) },
+    { h: "Ore per persona" }, { li: Object.entries(per).sort((a, b) => b[1] - a[1]).map(([u, m]) => "• " + nmP(u) + ": " + hrs(m)).join("\n") || "Nessuna ora inserita." },
+    { h: "Rapportini" }, { li: reps.map((r) => fmtDay(r.day) + " — " + nmP(r.user_id) + (r.minutes != null ? " — " + hrs(r.minutes) : " — ore non inserite") + ":\n" + String(r.summary || "—").split("\n").map((x) => x.trim()).filter(Boolean).map((x) => (/^•/.test(x) ? x : "• " + x)).join("\n")).join("\n") || "Nessun rapportino." },
+    { h: "Materiale totale" }, { li: matList.map((m) => "• " + m.d + (m.has ? ": " + n2(m.q) + (m.u ? " " + m.u : "") : "")).join("\n") || "Nessun materiale." }];
+  if (docsJ.length) blocks.push({ h: "Documenti e foto" }, { li: docsJ.map((d) => "• " + fmtDay(d.doc_date || d.created_at) + " · " + KN(d.kind) + (d.counterparty ? " · " + d.counterparty : "") + (d.amount != null ? " · € " + n2(d.amount) : "")).join("\n") });
+  const sig = JSON.stringify([sh, blocks]);
+  const head = [co0.name || "", [co0.vat_number ? "P.IVA " + co0.vat_number : "", co0.address || ""].filter(Boolean).join(" · "), final ? "Versione finale, lavoro completato" : "Aggiornato il " + day + " (si aggiorna a ogni backup finché il lavoro è in corso)"];
+  const xb = Buffer.from(await (await buildXlsx(sh)).arrayBuffer()), pb = buildPdf(blocks, head);
+  await putGen("gx:" + j.id, "Riepilogo lavoro.xlsx", names, xb, mimeX, final, sig);
+  await putGen("gp:" + j.id, "Riepilogo lavoro.pdf", names, pb, "application/pdf", final, sig);
+}
+console.log(`Riepilogo lavori (Excel e PDF): ${genNew} nuovi, ${genUp} aggiornati, ${genKeep} completati lasciati com'erano`);
+
 for (const q of T.quotes || []) {
   const j = jobsM[q.job_id], c = clientsM[q.client_id] || (j && clientsM[j.client_id]);
   const names = j && !isMag(j) ? [...jobPath(j.id), "Preventivi"] : c ? [...clientDir(c), "Preventivi"] : ["Documenti senza lavoro", "Preventivi"];
@@ -207,7 +265,6 @@ async function place(map, kind, id, storagePath, name, names) {
   const folder = await path(ROOT, ...names);
   if (have) { await moveFile(have, name, folder, props); spostati++; } else { await copyFile(storagePath, name, folder, props); nuovi++; }
 }
-const KIND = { foto: "Foto", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", schema: "Schemi", scontrino: "Scontrini", altro: "Altro", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti" };
 const docSplit = (d) => Array.isArray(d.items) && d.items.filter((x) => x && x.desc).length > 0 && d.items.filter((x) => x && x.desc).every((x) => x.moved);
 for (const d of docsAll) {
   if (!d.file_path) continue; used.add(d.file_path);
