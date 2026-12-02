@@ -1458,6 +1458,19 @@ async function cropB64(im, q) {
   try { const d = g.getImageData(0, 0, sw, sh).data; let ink = 0, n = 0; for (let i = 0; i < d.length; i += 40) { n++; if (d[i] + d[i + 1] + d[i + 2] < 600) ink++; } if (n && ink / n < 0.003) return null; } catch { /* controllo saltato */ }   // ritaglio bianco = coordinate sbagliate
   return await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.92)));
 }
+/* ridisegna lo schema (IA -> SVG pulito) e lo rende come immagine; se non riesce restituisce null */
+async function redrawB64(b64) {
+  const x = await aiCall({ task: "schemi", redraw: true, images: [{ mime: "image/jpeg", b64 }], __fn: "ai-schemi" });
+  if (!x || !x.svg) return null;
+  const svg = String(x.svg), vb = (svg.match(/viewBox\s*=\s*"([^"]+)"/) || [])[1], [, , vw, vh] = vb ? vb.trim().split(/[\s,]+/).map(Number) : [0, 0, 1200, 900];
+  const W = 1600, H = Math.round(W * (vh || 900) / (vw || 1200)); if (!(H > 50 && H < 4000)) return null;
+  const url = URL.createObjectURL(new Blob([svg.replace(/<svg\b/i, '<svg width="' + W + '" height="' + H + '"')], { type: "image/svg+xml" }));
+  try {
+    const im = await new Promise((rs, rj) => { const i = new Image(); i.onload = () => rs(i); i.onerror = () => rj(new Error("SVG non valido")); i.src = url; });
+    const c = document.createElement("canvas"); c.width = W; c.height = H; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, W, H); g.drawImage(im, 0, 0, W, H);
+    return await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.92)));
+  } finally { URL.revokeObjectURL(url); }
+}
 const libParse = (n) => {
   const t = String(n || ""), i = t.search(/^## /m), secs = [];
   if (i >= 0) for (const blk of t.slice(i).split(/^## /m).slice(1)) { const nl = blk.indexOf("\n"); secs.push({ t: (nl < 0 ? blk : blk.slice(0, nl)).trim(), x: nl < 0 ? "" : blk.slice(nl + 1).trim() }); }
@@ -1526,6 +1539,7 @@ async function libForm(sub) {
           for (const q of (bs.length ? bs : [null])) {
             if (schemi.length >= 12) break;
             let b64 = im.b64; if (q) { try { b64 = (await cropB64(im, q)) || im.b64; } catch { b64 = im.b64; } }
+            try { say.textContent = "Ridisegno lo schema pulito… (mezzo minuto circa)"; const rd = await redrawB64(b64); if (rd) b64 = rd; } catch { /* se non riesce tengo il ritaglio */ }
             if (!schemi.some((z) => z.b64 === b64)) schemi.push({ b64, title: String((q && q.title) || sc.title || "Schema di collegamento").slice(0, 80) });
           }
         }
