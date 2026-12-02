@@ -1151,7 +1151,7 @@ async function backupView() {
   const spaceBox = h("div", { class: "muted" }, "Calcolo lo spazio…"), zipBox = h("div", { class: "muted" }, "Carico l'elenco…");
   (async () => {
     try {
-      const docs = chk(await sb.from("documents").select("id,kind,file_name,file_path,job_id,jobs(title,client_id,clients(name))").not("file_path", "is", null).limit(3000));
+      const docs = chk(await sb.from("documents").select("id,kind,file_name,file_path,job_id,jobs(title,client_id,clients(name,category))").not("file_path", "is", null).limit(3000));
       const lib = chk(await sb.from("library").select("id,category,brand,title,file_path,file_name,schemas"));
       const paths = new Set();
       docs.forEach((d) => paths.add(d.file_path));
@@ -1169,22 +1169,36 @@ async function backupView() {
         ...parts.map((x) => h("div", { style: "display:flex;justify-content:space-between;padding:3px 0;font-size:14px" }, h("span", {}, h("span", { style: "display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:" + x[2] }), x[0]), h("span", {}, fmtSz(x[1])))),
         h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Dati e testi (CSV) occupano pochi KB in più."));
       const pathOf = (d) => { if (d.cat !== undefined) return "Biblioteca/" + sf(d.cat) + "/" + sf(d.brand) + "/"; const j = d.jobs, t = j && j.title; if (d.job_id && !isMagT(t)) return "Lavori/" + sf(j.clients && j.clients.name) + "/" + sf(t) + "/" + sf(KPLB[d.kind] || "Altro") + "/"; if (isMagT(t) || d.kind === "bolla" || d.kind === "scontrino") return "Magazzino/" + sf(KPLB[d.kind] || "Altro") + "/"; return "Altri documenti/" + sf(KPLB[d.kind] || "Altro") + "/"; };
-      const scopes = [{ k: "all", n: "Tutto l'archivio", f: [...docs, ...libFiles] }, { k: "mag", n: "Magazzino (bolle e scontrini)", f: mg }, { k: "lib", n: "Biblioteca", f: libFiles }];
-      const byCli = {}, byJob = {};
-      lav.forEach((d) => { const cn = (d.jobs.clients && d.jobs.clients.name) || "Senza cliente"; (byCli[cn] = byCli[cn] || []).push(d); const jn = cn + " — " + d.jobs.title; (byJob[jn] = byJob[jn] || []).push(d); });
-      Object.keys(byCli).sort().forEach((n) => scopes.push({ k: "c:" + n, n: "Cliente: " + n, f: byCli[n] }));
-      Object.keys(byJob).sort().forEach((n) => scopes.push({ k: "j:" + n, n: "Lavoro: " + n, f: byJob[n] }));
-      const sel = h("select", {}, ...scopes.map((x, i) => h("option", { value: i }, x.n))), info = h("div", { class: "muted", style: "margin:8px 0;font-size:13px" }), zb = h("button", { class: "primary" }, "⬇️ Scarica ZIP"), say = h("p", { class: "muted", style: "margin:8px 0 0" });
-      const upd = () => { const sc = scopes[sel.value]; info.textContent = sc.f.length + " file · " + fmtSz(tot(sc.f)); };
-      sel.onchange = upd; upd();
-      zb.onclick = async () => {
-        const sc = scopes[sel.value]; if (!sc.f.length) { say.textContent = "Qui non ci sono file."; return; }
-        zb.disabled = true;
-        try { await zipDocs(sc.f.map((f) => ({ ...f, file_name: f.file_name || f.id })), pathOf, "light-project-" + sf(sc.n).slice(0, 40) + "-" + isoDay(new Date()) + ".zip", (m) => { say.textContent = m; }); say.textContent = "ZIP pronto."; }
+      const byCli = {};
+      lav.forEach((d) => { const c = d.jobs.clients, cn = (c && c.name) || "Senza cliente", e = byCli[cn] = byCli[cn] || { cat: (c && CLCATS[c.category] && c.category) || "none", f: [], jobs: {} }; e.f.push(d); (e.jobs[d.jobs.title] = e.jobs[d.jobs.title] || []).push(d); });
+      const CK = [...Object.keys(CLCATS), "none"], say = h("p", { class: "muted", style: "margin:8px 0 0" });
+      const row = (label, files, onTap, dl) => h("div", { style: "display:flex;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid rgba(128,128,128,.25)" },
+        h("div", { style: "flex:1;min-width:0;cursor:pointer", onclick: onTap }, h("div", {}, label), h("div", { class: "muted", style: "font-size:12px" }, files.length + " file · " + fmtSz(tot(files)))),
+        dl ? h("button", { onclick: () => down(label, files) }, "⬇️") : null, onTap ? h("span", { class: "muted", onclick: onTap, style: "cursor:pointer" }, "›") : null);
+      async function down(name, files) {
+        if (!files.length) { say.textContent = "Qui non ci sono file."; return; }
+        say.textContent = "Preparo lo ZIP…";
+        try { await zipDocs(files.map((f) => ({ ...f, file_name: f.file_name || f.id })), pathOf, "light-project-" + sf(name).slice(0, 40) + "-" + isoDay(new Date()) + ".zip", (m) => { say.textContent = m; }); say.textContent = "ZIP pronto."; }
         catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
-        zb.disabled = false;
+      }
+      const back = (to) => h("button", { onclick: to, style: "margin-bottom:8px" }, "‹ Indietro");
+      const show = (v) => {
+        say.textContent = "";
+        if (v.t === "cat") {
+          const names = Object.keys(byCli).filter((n) => byCli[n].cat === v.k).sort();
+          zipBox.replaceChildren(back(() => show({ t: "home" })), h("div", { style: "font-weight:600;margin-bottom:4px" }, CLCATS[v.k] || "❔ Da classificare"),
+            ...names.map((n) => row(n, byCli[n].f, () => show({ t: "cli", n }), true)), ...(names.length ? [] : [h("p", { class: "muted" }, "Nessun cliente con file.")]), say);
+        } else if (v.t === "cli") {
+          const e = byCli[v.n], jn = Object.keys(e.jobs).sort();
+          zipBox.replaceChildren(back(() => show({ t: "cat", k: e.cat })), h("div", { style: "font-weight:600;margin-bottom:4px" }, v.n),
+            row("Tutto il cliente", e.f, null, true), ...jn.map((n) => row(n, e.jobs[n], null, true)), say);
+        } else {
+          zipBox.replaceChildren(
+            h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr);gap:8px" }, ...CK.map((k) => { const fs = Object.values(byCli).filter((x) => x.cat === k).flatMap((x) => x.f); return fs.length ? h("div", { class: "card", style: "cursor:pointer;margin:0;padding:10px", onclick: () => show({ t: "cat", k }) }, h("div", {}, CLCATS[k] || "❔ Da classificare"), h("div", { class: "muted", style: "font-size:12px" }, fmtSz(tot(fs)))) : null; })),
+            row("📦 Magazzino (bolle e scontrini)", mg, null, true), row("📚 Biblioteca", libFiles, null, true), row("🗂️ Tutto l'archivio", [...docs, ...libFiles], null, true), say);
+        }
       };
-      zipBox.replaceChildren(sel, info, zb, say);
+      show({ t: "home" });
     } catch (e) { spaceBox.textContent = "Non riesco a calcolare lo spazio: " + (e.message || e); zipBox.textContent = ""; }
   })();
   return [h("h1", {}, "💾 Backup"),
