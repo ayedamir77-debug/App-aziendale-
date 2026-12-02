@@ -1447,12 +1447,15 @@ function manualView(txt) {
 /* ritaglia dalla pagina solo il riquadro dello schema (coordinate 0-1) e lo rende come foto nuova */
 async function cropB64(im, q) {
   let x = Number(q.x), y = Number(q.y), w = Number(q.w), hh = Number(q.h);
-  if (![x, y, w, hh].every(Number.isFinite) || w < 0.08 || hh < 0.08) return null;
+  if (![x, y, w, hh].every(Number.isFinite)) return null;
+  const mx = Math.max(x, y, w, hh); if (mx > 1) { const d = mx > 100 ? 1000 : 100; x /= d; y /= d; w /= d; hh /= d; }   // se l'IA risponde in % o in millesimi
+  if (x < 0 || y < 0 || x >= 1 || y >= 1 || w < 0.08 || hh < 0.08) return null;
   const m = 0.015; x = Math.max(0, x - m); y = Math.max(0, y - m); w = Math.min(1 - x, w + 2 * m); hh = Math.min(1 - y, hh + 2 * m);
   if (w > 0.97 && hh > 0.97) return im.b64;
   const bmp = await createImageBitmap(await (await fetch("data:" + im.mime + ";base64," + im.b64)).blob());
   const sx = Math.round(x * bmp.width), sy = Math.round(y * bmp.height), sw = Math.max(1, Math.round(w * bmp.width)), sh = Math.max(1, Math.round(hh * bmp.height));
   const c = document.createElement("canvas"); c.width = sw; c.height = sh; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, sw, sh); g.drawImage(bmp, sx, sy, sw, sh, 0, 0, sw, sh);
+  try { const d = g.getImageData(0, 0, sw, sh).data; let ink = 0, n = 0; for (let i = 0; i < d.length; i += 40) { n++; if (d[i] + d[i + 1] + d[i + 2] < 600) ink++; } if (n && ink / n < 0.003) return null; } catch { /* controllo saltato */ }   // ritaglio bianco = coordinate sbagliate
   return await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.92)));
 }
 const libParse = (n) => {
@@ -1553,7 +1556,7 @@ async function libForm(sub) {
     h("button", { type: "button", class: "ghost", onclick: () => scIn.click() }, "➕ Aggiungi uno schema (foto)"),
     h("button", { type: "button", class: "ghost", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per cercare gli schemi serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } scPh.click(); } }, "🔎 Cerca gli schemi nelle foto"),
     h("button", { type: "button", class: "ghost", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per cercare gli schemi serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } scPdf.click(); } }, "🔎 Cerca gli schemi in un PDF"),
-    r.file_path && /\.pdf$/i.test(r.file_path) ? h("button", { type: "button", class: "ghost", onclick: async () => { try { say.textContent = "Scarico il PDF allegato…"; const sg = await sb.storage.from("docs").createSignedUrl(r.file_path, 600); if (sg.error) throw sg.error; const bl = await (await fetch(sg.data.signedUrl)).blob(); await read(null, true, [new File([bl], r.file_name || "istruzioni.pdf", { type: "application/pdf" })]); } catch (e) { say.textContent = "Non riesco: " + (e.message || e); } } }, "🔎 Cerca gli schemi nel PDF allegato") : null);
+    r.file_path && /\.pdf$/i.test(r.file_path) ? h("button", { type: "button", class: "ghost", onclick: async () => { try { say.textContent = "Scarico il PDF allegato…"; const sg = await sb.storage.from("docs").createSignedUrl(r.file_path, 600); if (sg.error) throw sg.error; const bl = await (await fetch(sg.data.signedUrl)).blob(); await read(null, true, [new File([bl], r.file_name || "istruzioni.pdf", { type: "application/pdf" })]); } catch (e) { say.textContent = "Non riesco: " + (e.message || e); } } }, "🔎 Cerca gli schemi nel PDF allegato") : "");
   const scIn = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: async (e) => { const fs = [...e.target.files]; e.target.value = ""; for (const f of fs) { try { const bmp = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); schemi.push({ b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))), title: "Schema " + (schemi.length + 1) }); } catch { /* foto non leggibile */ } } drawSc(); } });
   const scPdf = h("input", { type: "file", accept: "application/pdf", multiple: true, style: "display:none", onchange: () => read(scPdf, true) });
   const scPh = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: () => read(scPh, true) });
