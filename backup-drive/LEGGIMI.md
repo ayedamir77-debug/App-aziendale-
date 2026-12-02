@@ -32,6 +32,6 @@ Il workflow li legge: vedi `.github/workflows/backup.yml`.
 Funzione Supabase `backup-now` (cartella supabase/functions/backup-now). Serve un segreto su Supabase: `GITHUB_TOKEN`, un token GitHub "fine-grained" solo per questo repository con permesso Actions: Read and write. Solo il titolare può usarla. Il tasto è in Menu → Backup.
 
 ## Lavori: In corso / Completati
-Dentro ogni cliente i lavori sono divisi in `In corso`, `Completati`. In ogni lavoro il backup crea `Riepilogo lavoro.xlsx` e `Riepilogo lavoro.pdf`.
+Dentro ogni cliente i lavori sono divisi in `Da fare`, `In corso`, `Completati`. In ogni lavoro il backup crea `Riepilogo lavoro.xlsx` e `Riepilogo lavoro.pdf`.
 - Lavoro in corso: i due file si rifanno a ogni backup se qualcosa è cambiato.
 - Lavoro completato: la versione finale si crea una volta sola e poi non viene più toccata (puoi modificarla a PC).

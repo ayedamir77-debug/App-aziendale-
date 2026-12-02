@@ -98,7 +98,7 @@ const jobPath = (jobId) => {
   const j = jobsM[jobId]; if (!j) return ["Documenti senza lavoro"];
   if (isMag(j)) return ["Magazzino", "Ore di lavoro"];
   const c = clientsM[j.client_id];
-  const st = j.status === "done" ? "Completati" : j.status === "void" ? "Completati" : "In corso";
+  const st = j.status === "done" || j.status === "void" ? "Completati" : j.status === "todo" ? "Da fare" : "In corso";
   return c ? [...clientDir(c), st, jobDir[j.id]] : ["Lavori", "Altri", "Senza cliente", st, jobDir[j.id]];
 };
 
