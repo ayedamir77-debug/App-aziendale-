@@ -2163,7 +2163,7 @@ async function jobSummaryView(sub) {
     h("h1", {}, "📊 Riepilogo"),
     h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
     h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
-    h("div", { class: "chips", style: "margin:4px 0 10px" }, [["riep", "📊 Riepilogo"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale"], ["sch", "📐 Schemi"], ["doc", "📎 Foto e documenti"], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
+    h("div", { class: "chips", style: "margin:4px 0 10px" }, [["rep", "📝 Rapportini"], ["mat", "🧰 Materiale"], ["sch", "📐 Schemi"], ["doc", "📎 Foto e documenti"], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
     ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
     /🛒 MANCA/.test(j.description || "") ? h("div", { class: "note" }, "🛒 Materiale che manca: " + (((j.description || "").match(/🛒 MANCA:?\s*(.*)/) || [])[1] || "")) : null,
     sec("⏱ Ore lavorate", line("Totale", D2(tot), true), tot ? line("Giorni di lavoro", String(days || "—")) : null,
@@ -2839,7 +2839,7 @@ async function jobView(id) {
   const cost = OWNER() ? await jobCostCard(j, docs).catch(() => null) : null;
   if (S.jobTabFor !== id) { S.jobTabFor = id; S.jobTab = "stato"; }
   const tab = S.jobTab || "stato";
-  const tabs = h("div", { class: "chips", style: "margin:14px 0 6px" }, [["stato", "📌 Stato"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale" + (mats.length ? " (" + mats.length + ")" : "")], ["sch", "📐 Schemi" + (schemiD.length ? " (" + schemiD.length + ")" : "")], ["doc", "📎 Foto e documenti" + (docs.length ? " (" + docs.length + ")" : "")], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip" + (tab === k ? " on" : ""), onclick: () => { if (k === "riep") go({ t: "job", id }); else { S.jobTab = k; render(); } } }, l)));
+  const tabs = h("div", { class: "chips", style: "margin:14px 0 6px" }, [["riep", "📊 Riepilogo"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale" + (mats.length ? " (" + mats.length + ")" : "")], ["sch", "📐 Schemi" + (schemiD.length ? " (" + schemiD.length + ")" : "")], ["doc", "📎 Foto e documenti" + (docs.length ? " (" + docs.length + ")" : "")], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip" + (tab === k ? " on" : ""), onclick: () => { if (k === "riep") go({ t: "job", id }); else { S.jobTab = k; render(); } } }, l)));
   return [
     h("div", { class: "row" }, h("h1", { style: "margin-right:8px" }, jobIcon(j.title) + " " + j.title), badge(j.status)),
     j.start_at ? h("p", { class: "when" }, "🕒 " + fDT(j.start_at) + (j.end_at ? " → " + fTime(j.end_at) : "")) : null,
