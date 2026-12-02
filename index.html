@@ -2144,7 +2144,16 @@ async function jobSummaryView(sub) {
       }
       const ck = cks.flatMap((c) => (Array.isArray(c.items) ? c.items : []).map((it) => [c.name, it.t || "", it.d ? "Sì" : "No"]));
       if (ck.length) sh.push({ name: "Checklist", rows: [["Checklist", "Voce", "Fatto"], ...ck] });
-    return quoteXlsx(jobQ(), j.clients || null, sh);
+    /* una sola pagina di dettagli: le sezioni una sotto l'altra */
+    const one = { name: "Dettagli", rows: [], boldRows: [] };
+    sh.forEach((x, si) => {
+      if (si) one.rows.push([]);
+      one.boldRows.push(one.rows.length); one.rows.push([String(x.name).toUpperCase()]);
+      const base = one.rows.length; (x.boldRows || []).forEach((b) => one.boldRows.push(base + b));
+      if (x.rows.length) one.boldRows.push(base);
+      x.rows.forEach((r2_) => one.rows.push(r2_));
+    });
+    return quoteXlsx(jobQ(), j.clients || null, [one]);
   };
   const jobPdf = async () => {
     const fd2 = (x) => dayLabel(String(x).slice(0, 10)), cl = j.clients || {}, desc = String(j.description || "").split("\n").filter((l) => !/DA TORNARE|MANCA:/.test(l)).join("\n").trim();
