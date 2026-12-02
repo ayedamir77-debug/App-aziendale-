@@ -2071,6 +2071,7 @@ async function jobSummaryView(sub) {
     sb.from("reports").select("*").eq("job_id", id).order("day", { ascending: false }).then(chk),
     sb.from("time_entries").select("user_id,started_at,ended_at").eq("job_id", id).then(chk).catch(() => [])
   ]);
+  if (/^\s*📦\s*Magazzino/i.test(j.title || "")) return jobView(id);
   await loadTeam();
   const own = OWNER(), D2 = (m) => dur(m * 60000), nm = (u) => (u === S.p.id ? S.p.full_name : nameOf(u)) || "?";
   /* ore: dai rapportini (ognuno a chi è segnato), altrimenti dalle timbrature */
@@ -2162,6 +2163,7 @@ async function jobSummaryView(sub) {
     h("h1", {}, "📊 Riepilogo"),
     h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
     h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
+    h("div", { class: "chips", style: "margin:4px 0 10px" }, [["stato", "📌 Stato"], ["rep", "📝 Rapportini"], ["mat", "🧰 Materiale"], ["sch", "📐 Schemi"], ["doc", "📎 Foto e documenti"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
     ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
     /🛒 MANCA/.test(j.description || "") ? h("div", { class: "note" }, "🛒 Materiale che manca: " + (((j.description || "").match(/🛒 MANCA:?\s*(.*)/) || [])[1] || "")) : null,
     sec("⏱ Ore lavorate", line("Totale", D2(tot), true), tot ? line("Giorni di lavoro", String(days || "—")) : null,
@@ -2658,7 +2660,8 @@ async function render() {
     const sub = S.sub;
     let nodes;
     if (sub) {
-      if (sub.t === "job") nodes = await jobView(sub.id);
+      if (sub.t === "job") nodes = await jobSummaryView(sub);
+      else if (sub.t === "jobFull") nodes = await jobView(sub.id);
       else if (sub.t === "jobForm") nodes = await jobForm(sub.id);
       else if (sub.t === "client") nodes = await clientView(sub.id);
       else if (sub.t === "clientForm") nodes = await clientForm(sub.id);
@@ -2848,7 +2851,6 @@ async function jobView(id) {
       h("a", { class: "link", href: mapsUrl(j.address), target: "_blank", rel: "noopener" }, "🗺️ Indicazioni")) : null,
     j.description ? h("div", { class: "card" }, h("div", { class: "muted" }, "Descrizione"), h("div", { style: "white-space:pre-wrap;margin-top:2px" }, j.description)) : null,
     OWNER() && names.length ? h("p", {}, "👷 Assegnato a: " + names.join(", ")) : null,
-    h("button", { class: "primary", style: "width:100%;margin:8px 0", onclick: () => go({ t: "jobSummary", id: j.id }) }, "📊 Riepilogo del lavoro"),
 
     tabs,
     ...(tab === "stato" ? [
