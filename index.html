@@ -1530,17 +1530,19 @@ async function libForm(sub) {
       h("div", { style: "font-size:13px;margin:4px 2px;font-weight:600;word-break:break-word" }, z.title),
       h("button", { type: "button", class: "ghost", style: "color:#A32121;font-size:13px;height:32px;padding:0", onclick: () => { if (!confirm("Togliere questo schema?")) return; if (z.path) gone.push(z.path); schemi.splice(i, 1); drawSc(); } }, "✕ Togli")))) : h("p", { class: "muted" }, "Nessuno schema. Se nelle pagine che mandi ci sono schemi di collegamento li tengo qui come immagini."),
     h("button", { type: "button", class: "ghost", onclick: () => scIn.click() }, "➕ Aggiungi uno schema (foto)"),
+    h("button", { type: "button", class: "ghost", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per cercare gli schemi serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } scPh.click(); } }, "🔎 Cerca gli schemi nelle foto"),
     h("button", { type: "button", class: "ghost", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per cercare gli schemi serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } scPdf.click(); } }, "🔎 Cerca gli schemi in un PDF"),
     r.file_path && /\.pdf$/i.test(r.file_path) ? h("button", { type: "button", class: "ghost", onclick: async () => { try { say.textContent = "Scarico il PDF allegato…"; const sg = await sb.storage.from("docs").createSignedUrl(r.file_path, 600); if (sg.error) throw sg.error; const bl = await (await fetch(sg.data.signedUrl)).blob(); await read(null, true, [new File([bl], r.file_name || "istruzioni.pdf", { type: "application/pdf" })]); } catch (e) { say.textContent = "Non riesco: " + (e.message || e); } } }, "🔎 Cerca gli schemi nel PDF allegato") : null);
   const scIn = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: async (e) => { const fs = [...e.target.files]; e.target.value = ""; for (const f of fs) { try { const bmp = await createImageBitmap(f), k = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); schemi.push({ b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))), title: "Schema " + (schemi.length + 1) }); } catch { /* foto non leggibile */ } } drawSc(); } });
   const scPdf = h("input", { type: "file", accept: "application/pdf", multiple: true, style: "display:none", onchange: () => read(scPdf, true) });
+  const scPh = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: () => read(scPh, true) });
   drawSc();
   drawS();
   return [h("h1", {}, sub.id ? "Scheda" : "Nuova scheda"),
     h("label", { for: "l_c" }, "Categoria"), selC, newC,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "l_b" }, "Marca"), h("input", { id: "l_b", value: r.brand || preBrand })), h("div", {}, h("label", { for: "l_m" }, "Modello"), h("input", { id: "l_m", value: r.model || "" }))),
     h("label", { for: "l_t" }, "Titolo"), h("input", { id: "l_t", value: r.title || "", placeholder: "Es. Centralina cancello Came" }),
-    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box, scBox, scIn, scPdf,
+    h("h2", {}, "📖 Istruzioni"), ph, h("div", { style: "margin-top:8px" }, ph2), h("div", { style: "margin-top:8px" }, ph3), pick, cam, pdfIn, say, box, scBox, scIn, scPdf, scPh,
     r.file_path ? h("div", {}, h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri il file caricato in precedenza")) : null,
     h("label", { for: "l_n" }, "Note tue (trucchi, errori comuni…)"), h("textarea", { id: "l_n", rows: "4" }, P.head),
     h("label", { for: "l_u" }, "Link (video o pagina del produttore)"), h("input", { id: "l_u", type: "url", value: r.url || "", placeholder: "https://…" }),
