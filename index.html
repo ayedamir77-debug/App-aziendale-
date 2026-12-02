@@ -1130,7 +1130,7 @@ async function backupView() {
     } catch (e) { alert("Backup non riuscito: " + (e.message || e)); }
     btn.disabled = false; btn.textContent = "💾 Crea backup e salva";
   };
-  const dst = h("p", { class: "muted", style: "margin:8px 0 0" }, "Salva tutto su Google Drive: dati, rapportini, foto e documenti, divisi per cliente e lavoro."), dbtn = h("button", { class: "primary", style: "margin-top:8px" }, "☁️ Fai il backup su Drive adesso");
+  const dst = h("p", { class: "muted", style: "margin:8px 0 0" }, "Salva tutto su Google Drive, in cartelle: Lavori (per tipo, cliente e lavoro), Magazzino, Biblioteca. Parte da solo ogni notte alle 03:30."), dbtn = h("button", { class: "primary", style: "margin-top:8px" }, "☁️ Fai il backup su Drive adesso");
   const fnCall = async (task) => { const { data, error } = await sb.functions.invoke("backup-now", { body: { task } }); if (error || (data && data.error)) { let m = data && data.error; if (!m && error && error.context && error.context.json) { try { m = (await error.context.json()).error; } catch { /* nessun dettaglio */ } } throw new Error(m || "funzione non ancora attivata"); } return data; };
   async function watch(since) {
     for (let i = 0; i < 40; i++) {
@@ -1145,11 +1145,55 @@ async function backupView() {
     try { await fnCall("run"); dst.textContent = "⏳ Backup avviato. Di solito servono pochi minuti."; dbtn.textContent = "In corso…"; watch(since); }
     catch (e) { dst.textContent = "Non è partito: " + (e.message || e); dbtn.disabled = false; dbtn.textContent = "☁️ Fai il backup su Drive adesso"; }
   };
+  const KPLB = { bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
+  const sf = (x) => String(x || "").replace(/[\\/:*?"<>|]/g, "-").trim() || "Senza nome";
+  const fmtSz = (n) => n >= 1073741824 ? (n / 1073741824).toLocaleString("it-IT", { maximumFractionDigits: 2 }) + " GB" : MB(n);
+  const spaceBox = h("div", { class: "muted" }, "Calcolo lo spazio…"), zipBox = h("div", { class: "muted" }, "Carico l'elenco…");
+  (async () => {
+    try {
+      const docs = chk(await sb.from("documents").select("id,kind,file_name,file_path,job_id,jobs(title,client_id,clients(name))").not("file_path", "is", null).limit(3000));
+      const lib = chk(await sb.from("library").select("id,category,brand,title,file_path,file_name,schemas"));
+      const paths = new Set();
+      docs.forEach((d) => paths.add(d.file_path));
+      const libFiles = [];
+      lib.forEach((r) => { if (r.file_path) libFiles.push({ id: r.id, file_path: r.file_path, file_name: r.file_name || r.title, cat: r.category, brand: r.brand }); (Array.isArray(r.schemas) ? r.schemas : []).forEach((x, i) => { if (x && x.path) libFiles.push({ id: r.id + "s" + i, file_path: x.path, file_name: "schema-" + (i + 1) + ".jpg", cat: r.category, brand: r.brand }); }); });
+      libFiles.forEach((f) => paths.add(f.file_path));
+      const dirs = [...new Set([...paths].map((x) => x.split("/").slice(0, -1).join("/")))], size = {};
+      for (const dr of dirs) { const r = await sb.storage.from("docs").list(dr, { limit: 1000 }); (r.data || []).forEach((o) => { if (o.metadata && o.metadata.size != null) size[(dr ? dr + "/" : "") + o.name] = Number(o.metadata.size); }); }
+      const sz = (f) => size[f.file_path] || 0, isMagT = (t) => /^\s*(?:📦\s*)?Magazzino/iu.test(t || "");
+      const lav = [], mg = [], oth = [];
+      docs.forEach((d) => { const t = d.jobs && d.jobs.title; if (d.job_id && !isMagT(t)) lav.push(d); else if (isMagT(t) || d.kind === "bolla" || d.kind === "scontrino") mg.push(d); else oth.push(d); });
+      const tot = (a) => a.reduce((n, f) => n + sz(f), 0), parts = [["Lavori (foto, bolle, schemi…)", tot(lav), "#378ADD"], ["Magazzino e bolle", tot(mg), "#1D9E75"], ["Biblioteca schede", tot(libFiles), "#BA7517"], ["Altri documenti", tot(oth), "#888780"]], all = parts.reduce((n, x) => n + x[1], 0) || 1;
+      spaceBox.replaceChildren(h("div", { class: "muted", style: "font-size:13px" }, "File salvati sul Drive (foto, PDF, schede)"), h("div", { style: "font-size:24px;font-weight:600;margin:2px 0 8px" }, fmtSz(all === 1 && !parts.some((x) => x[1]) ? 0 : all)),
+        h("div", { style: "display:flex;height:8px;border-radius:4px;overflow:hidden;margin-bottom:8px;background:rgba(128,128,128,.2)" }, ...parts.map((x) => h("div", { style: "width:" + Math.round(x[1] / all * 100) + "%;background:" + x[2] }))),
+        ...parts.map((x) => h("div", { style: "display:flex;justify-content:space-between;padding:3px 0;font-size:14px" }, h("span", {}, h("span", { style: "display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:6px;background:" + x[2] }), x[0]), h("span", {}, fmtSz(x[1])))),
+        h("p", { class: "muted", style: "font-size:12px;margin:8px 0 0" }, "Dati e testi (CSV) occupano pochi KB in più."));
+      const pathOf = (d) => { if (d.cat !== undefined) return "Biblioteca/" + sf(d.cat) + "/" + sf(d.brand) + "/"; const j = d.jobs, t = j && j.title; if (d.job_id && !isMagT(t)) return "Lavori/" + sf(j.clients && j.clients.name) + "/" + sf(t) + "/" + sf(KPLB[d.kind] || "Altro") + "/"; if (isMagT(t) || d.kind === "bolla" || d.kind === "scontrino") return "Magazzino/" + sf(KPLB[d.kind] || "Altro") + "/"; return "Altri documenti/" + sf(KPLB[d.kind] || "Altro") + "/"; };
+      const scopes = [{ k: "all", n: "Tutto l'archivio", f: [...docs, ...libFiles] }, { k: "mag", n: "Magazzino (bolle e scontrini)", f: mg }, { k: "lib", n: "Biblioteca", f: libFiles }];
+      const byCli = {}, byJob = {};
+      lav.forEach((d) => { const cn = (d.jobs.clients && d.jobs.clients.name) || "Senza cliente"; (byCli[cn] = byCli[cn] || []).push(d); const jn = cn + " — " + d.jobs.title; (byJob[jn] = byJob[jn] || []).push(d); });
+      Object.keys(byCli).sort().forEach((n) => scopes.push({ k: "c:" + n, n: "Cliente: " + n, f: byCli[n] }));
+      Object.keys(byJob).sort().forEach((n) => scopes.push({ k: "j:" + n, n: "Lavoro: " + n, f: byJob[n] }));
+      const sel = h("select", {}, ...scopes.map((x, i) => h("option", { value: i }, x.n))), info = h("div", { class: "muted", style: "margin:8px 0;font-size:13px" }), zb = h("button", { class: "primary" }, "⬇️ Scarica ZIP"), say = h("p", { class: "muted", style: "margin:8px 0 0" });
+      const upd = () => { const sc = scopes[sel.value]; info.textContent = sc.f.length + " file · " + fmtSz(tot(sc.f)); };
+      sel.onchange = upd; upd();
+      zb.onclick = async () => {
+        const sc = scopes[sel.value]; if (!sc.f.length) { say.textContent = "Qui non ci sono file."; return; }
+        zb.disabled = true;
+        try { await zipDocs(sc.f.map((f) => ({ ...f, file_name: f.file_name || f.id })), pathOf, "light-project-" + sf(sc.n).slice(0, 40) + "-" + isoDay(new Date()) + ".zip", (m) => { say.textContent = m; }); say.textContent = "ZIP pronto."; }
+        catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
+        zb.disabled = false;
+      };
+      zipBox.replaceChildren(sel, info, zb, say);
+    } catch (e) { spaceBox.textContent = "Non riesco a calcolare lo spazio: " + (e.message || e); zipBox.textContent = ""; }
+  })();
   return [h("h1", {}, "💾 Backup"),
     h("div", { class: "card" }, h("div", { class: "title", style: "margin-top:0" }, "☁️ Su Google Drive"), dbtn, dst),
+    h("div", { class: "card" }, h("div", { class: "title", style: "margin-top:0" }, "📦 Spazio occupato"), spaceBox),
+    h("div", { class: "card" }, h("div", { class: "title", style: "margin-top:0" }, "⬇️ Scarica uno ZIP"), h("p", { class: "muted", style: "margin-top:0" }, "Scegli cosa scaricare: un lavoro, un cliente, il magazzino, la biblioteca o tutto."), zipBox),
     h("div", { class: "card" }, h("p", { style: "margin-top:0" }, "Crea un file con tutti i dati: clienti, lavori, rapportini, ore, impianti, fatture, spese, mezzi, chat."), btn, st,
       h("p", { class: "muted" }, "Quando si apre il menu di condivisione scegli Drive e poi una cartella. Se non si apre, il file va nei Download.")),
-    h("p", { class: "muted" }, "Le foto e i PDF non sono dentro il file: si conservano con il backup dell'archivio (NAS). Fai un backup almeno una volta a settimana.")];
+    h("p", { class: "muted" }, "Le foto e i PDF non sono dentro questo file: li salva il backup su Drive.")];
 }
 
 /* ---------- interventi urgenti ---------- */
