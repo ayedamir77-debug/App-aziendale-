@@ -851,7 +851,6 @@ async function reportsView() {
         return h("div", { class: "row", style: "padding:3px 0" }, h("span", {}, m.desc + (m.qty != null ? " · " + m.qty + " " + (m.unit || "") : "")), h("span", { class: "muted", style: "text-align:right" }, tag));
       })) : null,
       recov.length ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted" }, "♻️ Recuperato (in magazzino)"), recov.map((m) => h("div", { style: "padding:3px 0" }, m.desc + (m.qty != null ? " · " + m.qty + " " + (m.unit || "") : "")))) : null,
-      unsigned.length ? h("div", { class: "note", style: "margin-top:8px" }, "In bolla ma non segnato nei rapportini: " + unsigned.map((b) => b.description).join(", ")) : null,
       commentBlock("report", r.id, cm[r.id] || []),
       mine || OWNER() ? h("div", { class: "btns" }, mine ? h("button", { class: "secondary", onclick: () => go({ t: "reportForm", id: r.id }) }, "Modifica") : null,
         h("button", { class: "deny", onclick: async () => { if (confirm("Eliminare questo rapportino?") && await attempt(async () => { chk(await sb.from("reports").delete().eq("id", r.id)); })) render(); } }, "Elimina")) : null);
