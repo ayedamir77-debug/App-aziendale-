@@ -2211,6 +2211,7 @@ async function jobSummaryView(sub) {
   return [
     h("h1", {}, "📊 Riepilogo"),
     h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
+    h("button", { class: "secondary", style: "width:100%;margin:8px 0", onclick: () => go({ t: "jobForm", id: j.id }) }, "✏️ Cambia nome o dati del lavoro"),
     h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
     h("div", { class: "chips", style: "margin:4px 0 10px" }, [["rep", "📝 Rapportini"], ["mat", "🧰 Materiale"], ["sch", "📐 Schemi"], ["doc", "📎 Foto e documenti"], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
     ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
