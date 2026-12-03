@@ -913,7 +913,7 @@ async function reportForm(sub) {
   const missInit = missOf(pre.job_id || (rep && rep.job_id) || "");
   let backTouched = false, missTouched = false;
   const matBox = h("div"); let bolle = [];
-  const loadBolle = async () => { const jid = $("r_job") && $("r_job").value; bolle = jid && !jid.startsWith("client:") ? chk(await sb.from("documents").select("id,title,doc_date").eq("job_id", jid).eq("kind", "bolla").order("created_at", { ascending: false })) : []; drawMats(); };
+  const loadBolle = async () => { const jid = $("r_job") && $("r_job").value; bolle = jid && !jid.startsWith("client:") ? chk(await sb.from("documents").select("id,title,doc_date,file_path").eq("job_id", jid).eq("kind", "bolla").order("created_at", { ascending: false })) : []; drawMats(); };
   const drawMats = () => {
     matBox.replaceChildren(...mats.map((m, i) => h("div", { class: "card", style: "padding:10px 12px" },
       h("input", { value: m.desc || "", placeholder: "Materiale (es. cavo 3x1.5)", oninput: (e) => { m.desc = e.target.value; stash(); } }),
@@ -927,6 +927,7 @@ async function reportForm(sub) {
         h("select", { onchange: (e) => { const b = bolle.find((x) => x.id === e.target.value); m.bolla_id = b ? b.id : null; m.bolla_title = b ? (b.title || "Bolla") : null; stash(); } },
           h("option", { value: "" }, bolle.length ? "— scegli la bolla —" : "— nessuna bolla caricata per questo lavoro —"),
           bolle.map((b) => h("option", { value: b.id, selected: m.bolla_id === b.id }, (b.doc_date ? fDate(b.doc_date) + " · " : "") + (b.title || "Bolla")))),
+        bolle.length ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:13px" }, "👁 Tocca per aprire e guardare:"), bolle.map((b) => h("button", { type: "button", class: "ghost", style: "height:auto;min-height:36px;padding:4px 0;text-align:left;font-size:14px;word-break:break-all" + (m.bolla_id === b.id ? ";font-weight:700" : ""), onclick: async () => { try { const sg = await sb.storage.from("docs").createSignedUrl(b.file_path, 600); if (sg.error || !sg.data) throw new Error("Impossibile aprire il file."); window.open(sg.data.signedUrl, "_blank"); } catch (e) { alert(e.message || e); } } }, "📄 " + (b.doc_date ? fDate(b.doc_date) + " · " : "") + (b.title || "Bolla")))) : null,
         !m.bolla_id ? h("div", { class: "muted", style: "font-size:13px;margin-top:4px" }, "Se non l'hai ancora caricata, salva lo stesso: nel Riepilogo resta l'avviso «Manca la bolla».") : null) : null)));
   };
   const stash = () => { if (rep) return; sk("rep_draft", JSON.stringify({ day: $("r_day") && $("r_day").value, job_id: $("r_job") && $("r_job").value, lock: !!pre.lock, summary: $("r_sum") && $("r_sum").value, with_ids: [...withSet], materials: mats })); };
