@@ -970,7 +970,7 @@ async function reportForm(sub) {
             if (r.summary) $("r_sum").value = String(r.summary);
             if (Array.isArray(r.materials) && r.materials.length) { const have = new Set(mats.map((x) => (x.desc || "").toLowerCase())); for (const x of r.materials) if (x && x.desc && !have.has(String(x.desc).toLowerCase())) mats.push({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit || "", src: ["comprato", "recuperato"].includes(x.src) ? x.src : "nostro" }); drawMats(); }
             if (Array.isArray(r.with)) for (const nm of r.with) { const t = tm.find((x) => normT(x.full_name) === normT(nm) || normT(x.full_name).includes(normT(nm))); if (t && t.id !== S.p.id) withSet.add(t.id); }
-            stash(); m.st.textContent = "Fatto. Controlla e correggi se serve."; if (!rep) render();
+            stash(); m.st.textContent = "Fatto. Controlla e correggi se serve."; drawMats(); { const cb = $("r_chips"); if (cb) [...cb.children].forEach((el, i) => { el.className = "chip" + (tm[i] && withSet.has(tm[i].id) ? " on" : ""); }); }
           } else { $("r_sum").value = tidyText(raw) || raw; stash(); m.st.textContent = "Messo in elenco. Con l'assistente IA attivo mette in ordine meglio e trova anche materiale e colleghi."; }
         } catch (e) { m.st.textContent = "Non riesco: " + (e.message || e); }
         tidy.disabled = false;
@@ -978,7 +978,7 @@ async function reportForm(sub) {
       return h("div", {}, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, m.btn, tidy), m.st);
     })(),
     h("label", {}, "Chi ha fatto il lavoro"),
-    tm.length ? h("div", { class: "chips" }, tm.map((t) => { const b = h("button", { class: "chip" + (withSet.has(t.id) ? " on" : ""), onclick: () => { if (withSet.has(t.id)) withSet.delete(t.id); else withSet.add(t.id); b.className = "chip" + (withSet.has(t.id) ? " on" : ""); stash(); } }, t.full_name); return b; })) : h("p", { class: "muted" }, "Nessun collega."),
+    tm.length ? h("div", { class: "chips", id: "r_chips" }, tm.map((t) => { const b = h("button", { class: "chip" + (withSet.has(t.id) ? " on" : ""), onclick: () => { if (withSet.has(t.id)) withSet.delete(t.id); else withSet.add(t.id); b.className = "chip" + (withSet.has(t.id) ? " on" : ""); stash(); } }, t.full_name); return b; })) : h("p", { class: "muted" }, "Nessun collega."),
     h("label", { for: "r_back" }, "↩️ Devo tornare per… (facoltativo)"),
     h("textarea", { id: "r_back", rows: "3", oninput: () => { backTouched = true; }, placeholder: "Es. portare il motore del cancello 2, impostare gli orari. Si aggiorna anche nel lavoro." }, backInit),
     (() => {
