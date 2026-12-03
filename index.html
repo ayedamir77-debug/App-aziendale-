@@ -467,7 +467,7 @@ function commentBlock(type, id, list0) {
     const send = h("button", { class: "secondary", style: "height:48px", onclick: async () => {
       const body = inp.value.trim(); if (!body) return;
       send.disabled = true;
-      try { const r = chk(await sb.from("comments").insert({ company_id: S.p.company_id, user_id: S.p.id, ref_type: type, ref_id: id, body }).select().single()); list.push(r); draw(); if (OWNER()) pushNotify("tutti", "💬 Commento di " + chiSono(), body, "commento"); else pushOwner("💬 Commento di " + chiSono(), body, "commento"); } catch (e) { alert(translate(e.message || e)); send.disabled = false; }
+      try { const r = chk(await sb.from("comments").insert({ company_id: S.p.company_id, user_id: S.p.id, ref_type: type, ref_id: id, body }).select().single()); list.push(r); draw(); pushNotify("tutti", "💬 Commento di " + chiSono(), body, "commento"); } catch (e) { alert(translate(e.message || e)); send.disabled = false; }
     } }, "Invia");
     box.replaceChildren(
       ...list.map((c) => h("div", { style: "padding:8px 0;border-top:1px solid #EAEDEF" },
@@ -1092,7 +1092,7 @@ async function reportForm(sub) {
         }
         for (const c of cm) { const o = mats.find((m) => (m.desc || "").trim() === c.desc && m.src === c.src); if (o && o.stocked) c.stocked = true; }
         const row = { day, job_id: jobId, summary: summary || null, with_ids: [...withSet], materials: cm, minutes };
-        if (rep) chk(await sb.from("reports").update(row).eq("id", rep.id)); else { chk(await sb.from("reports").insert({ ...row, company_id: S.p.company_id, user_id: S.p.id })); if (!OWNER()) pushOwner("📝 Nuovo rapportino", chiSono() + (row.summary ? ": " + String(row.summary).replace(/\s+/g, " ") : ""), "rapportino"); }
+        if (rep) chk(await sb.from("reports").update(row).eq("id", rep.id)); else { chk(await sb.from("reports").insert({ ...row, company_id: S.p.company_id, user_id: S.p.id })); pushNotify("tutti", "📝 Nuovo rapportino", chiSono() + (row.summary ? ": " + String(row.summary).replace(/\s+/g, " ").slice(0, 140) : ""), "rapportino"); }
         sk("rep_draft", "");
         /* aggiorna "Da tornare" nel lavoro */
         if (jobId) {
@@ -2915,11 +2915,11 @@ async function jobView(id) {
     h("h2", {}, "Avanzamento"),
     h("div", { class: "card" },
       h("label", { for: "st", style: "margin-top:0" }, "Stato"),
-      h("select", { id: "st", onchange: reloadAfter(async () => { if ($("st").value === "void") { const { count } = await sb.from("reports").select("id", { count: "exact", head: true }).eq("job_id", j.id); if (count && !confirm("Questo lavoro ha " + count + " rapportino/i. Se lo annulli sparisce anche dai rapportini. Annullare comunque?")) { $("st").value = j.status; return; } } chk(await sb.rpc("update_job_progress", { p_job: j.id, p_status: $("st").value, p_notes: $("fn").value })); if (!OWNER()) pushOwner("⚙️ Lavoro aggiornato", chiSono() + " · " + (j.title || "") + " → " + ({ todo: "da fare", doing: "in corso", done: "completato", void: "annullato" }[$("st").value] || $("st").value), "lavoro"); if (["done", "void"].includes($("st").value)) { S.jobFilter = "open"; back(); } }) }, (j.status === "void" ? ["todo", "doing", "done", "void"] : ["todo", "doing", "done"]).map((s) => h("option", { value: s, selected: j.status === s }, STATUS[s]))),
+      h("select", { id: "st", onchange: reloadAfter(async () => { if ($("st").value === "void") { const { count } = await sb.from("reports").select("id", { count: "exact", head: true }).eq("job_id", j.id); if (count && !confirm("Questo lavoro ha " + count + " rapportino/i. Se lo annulli sparisce anche dai rapportini. Annullare comunque?")) { $("st").value = j.status; return; } } chk(await sb.rpc("update_job_progress", { p_job: j.id, p_status: $("st").value, p_notes: $("fn").value })); pushNotify("tutti", "⚙️ Lavoro aggiornato", chiSono() + " · " + (j.title || "") + " → " + ({ todo: "da fare", doing: "in corso", done: "completato", void: "annullato" }[$("st").value] || $("st").value), "lavoro"); if (["done", "void"].includes($("st").value)) { S.jobFilter = "open"; back(); } }) }, (j.status === "void" ? ["todo", "doing", "done", "void"] : ["todo", "doing", "done"]).map((s) => h("option", { value: s, selected: j.status === s }, STATUS[s]))),
       h("p", { class: "muted", style: "margin:6px 0 0" }, "Quando scegli «Completato» il lavoro si salva da solo e va nell'📦 Archivio."),
       h("label", { for: "fn" }, "Note dal cantiere"),
       h("textarea", { id: "fn", rows: "3", placeholder: "Cosa hai fatto, problemi, cose da ricordare…" }, j.field_notes || ""),
-      h("button", { class: "primary", style: "margin-top:12px", onclick: reloadAfter(async () => { chk(await sb.rpc("update_job_progress", { p_job: j.id, p_status: $("st").value, p_notes: $("fn").value })); if (!OWNER()) pushOwner("⚙️ Lavoro aggiornato", chiSono() + " · " + (j.title || "") + " → " + ({ todo: "da fare", doing: "in corso", done: "completato", void: "annullato" }[$("st").value] || $("st").value), "lavoro"); }) }, "Salva avanzamento")),
+      h("button", { class: "primary", style: "margin-top:12px", onclick: reloadAfter(async () => { chk(await sb.rpc("update_job_progress", { p_job: j.id, p_status: $("st").value, p_notes: $("fn").value })); pushNotify("tutti", "⚙️ Lavoro aggiornato", chiSono() + " · " + (j.title || "") + " → " + ({ todo: "da fare", doing: "in corso", done: "completato", void: "annullato" }[$("st").value] || $("st").value), "lavoro"); }) }, "Salva avanzamento")),
 
     h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: () => go({ t: "signoff", job: j.id }) }, "✍️ Rapporto e firma del cliente"),
     cost,
@@ -4101,7 +4101,8 @@ async function uploadDoc(f0, kind, title, jobId, m) {
   const ins = await sb.from("documents").insert({ company_id: S.p.company_id, job_id: jobId || null, kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount != null ? m.amount : null,
     doc_date: date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id, ...(m.phase ? { phase: m.phase } : {}), ...(m.vehicle ? { vehicle_id: m.vehicle } : {}) }).select("id").single();
   if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
-  if (!OWNER()) pushOwner("📄 Nuovo documento", chiSono() + " ha caricato: " + name, "documento");
+  if (kind === "fattura") pushOwner("📄 Nuova fattura", chiSono() + " ha caricato: " + name, "documento");   /* la parte fiscale la vede solo il titolare */
+  else pushNotify("tutti", "📄 Nuovo documento", chiSono() + " ha caricato: " + name, "documento");
   return ins.data.id;
 }
 
