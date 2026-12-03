@@ -4664,7 +4664,7 @@ async function homeView() {
     h("button", { class: "secondary", style: "width:auto;margin:0;padding:0 16px;height:40px;border-radius:999px", onclick: () => { if (RP.cur) { if (RP.a.paused) RP.a.play().catch(() => {}); else RP.a.pause(); } else if (rLast) radioPlay(rLast); else go({ t: "radio" }); } }, "📻 " + (RP.cur ? (RP.a.paused ? "Riprendi" : "Pausa") : rLast ? "Radio ▶" : "Radio")),
     ...radioFavs().slice(0, 4).map((f) => h("button", { class: "secondary", style: "width:auto;max-width:46%;margin:0;padding:0 14px;height:40px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", onclick: () => radioPlay(f) }, "★ " + f.name)),
     h("button", { class: "ghost", style: "width:auto;margin:0;padding:0 12px;height:40px", onclick: () => go({ t: "radio" }) }, radioFavs().length ? "Altre ›" : "★ Scegli le preferite ›")),
-  h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin-top:12px", onclick: () => go({ t: "chat" }) }, h("div", { class: "row" }, h("strong", {}, "💬 Chat dell'azienda"), h("span", { class: "when" }, "Apri ›"))));
+  h("div", { style: "margin-top:12px" }, chatCard()));
   return nodes;
 }
 
