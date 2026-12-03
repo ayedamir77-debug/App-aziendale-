@@ -3378,7 +3378,7 @@ async function docsView() {
     .order("doc_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1000);
   if (term) q = q.or(["file_name", "title", "counterparty", "doc_number", "ocr_text"].map((c) => c + '.ilike."*' + term + '*"').join(","));
   const all = chk(await q);
-  const needFix = (d) => d.kind !== "foto" && d.kind !== "bolla" && !d.job_id && !docSplit(d);
+  const needFix = (d) => d.kind !== "foto" && !d.job_id && !docSplit(d) && (d.kind !== "bolla" || (Array.isArray(d.items) && d.items.some((x) => x && x.desc && !x.moved)));   /* bolle: solo se hanno righe ancora da assegnare */
   const dayOf = (d) => String(d.doc_date || d.created_at || "").slice(0, 10);
   const nFix = all.filter(needFix).length;
   const unpaid = all.filter((d) => d.kind === "fattura" && !d.paid && d.amount != null).reduce((s, d) => s + Number(d.amount), 0);
@@ -3426,7 +3426,7 @@ async function docsView() {
     body = [h("p", { class: "muted" }, nD(all.length) + " trovati."), ...(all.length ? all.map((d) => docItem(d, true)) : [h("p", {}, "Nessun documento trovato.")]), h("button", { class: "ghost", onclick: () => { S.dq = ""; render(); } }, "✕ Togli la ricerca")];
   } else if (!dc) {
     const kinds = Object.keys(KPL).filter((k) => ["bolla", "fattura", "preventivo", "foto", "schema", "altro"].includes(k) || all.some((d) => d.kind === k));
-    body = [nFix ? h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 12px;border-color:#F2A9A9;background:#FDECEC", onclick: () => docNav("fix", null) }, h("div", { class: "row" }, h("span", {}, "⚠️ ", h("b", {}, nFix + (nFix === 1 ? " documento senza lavoro" : " documenti senza lavoro"))), h("span", { class: "when", style: "font-size:20px" }, "›"))) : null,
+    body = [nFix ? h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 12px;border-color:#F2A9A9;background:#FDECEC", onclick: () => docNav("fix", null) }, h("div", { class: "row" }, h("span", {}, "⚠️ ", h("b", {}, nFix + (nFix === 1 ? " documento da assegnare (senza lavoro o bolla non assegnata)" : " documenti da assegnare (senza lavoro o bolle non assegnate)"))), h("span", { class: "when", style: "font-size:20px" }, "›"))) : null,
       h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr);margin-top:6px" }, kinds.map((k) => { const n = all.filter((d) => d.kind === k).length;
         return h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => docNav(k, null) }, h("span", { class: "ic" }, KIC[k] || "📎"), h("span", {}, KPL[k]), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nD(n))); })),
       tools ? h("details", { style: "margin-top:16px" }, h("summary", { class: "muted", style: "padding:8px 0" }, "⬇️ Esporta archivio (Excel / ZIP)"), tools) : null];
