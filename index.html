@@ -828,14 +828,14 @@ async function reportsView() {
   await loadTeam(); const tm0 = await team0();
   const cm = await commentsFor("report", list.map((r) => r.id));
   const jobIds = [...new Set(list.map((r) => r.job_id).filter(Boolean))];
-  const jm = jobIds.length ? chk(await sb.from("job_materials").select("job_id,description,quantity,unit").in("job_id", jobIds)) : [];
+  const jm = jobIds.length ? chk(await sb.from("job_materials").select("job_id,description,quantity,unit,created_at").in("job_id", jobIds)) : [];
   const allReps = jobIds.length ? chk(await sb.from("reports").select("job_id,materials").in("job_id", jobIds)) : [];
   const shift = (n) => { const d = new Date(S.repDay + "T12:00"); d.setDate(d.getDate() + n); S.repDay = isoDay(d); render(); };
   const card = (r) => {
     const mats = (Array.isArray(r.materials) ? r.materials : []).filter((m) => m.src !== "recuperato"), recov = (Array.isArray(r.materials) ? r.materials : []).filter((m) => m.src === "recuperato"), jobMats = jm.filter((x) => x.job_id === r.job_id);
     const cmp = compareMats(mats, jobMats);
     const allRep = allReps.filter((x) => x.job_id === r.job_id).flatMap((x) => (Array.isArray(x.materials) ? x.materials : []).filter((m) => m.src !== "recuperato"));
-    const unsigned = r.job_id ? jobMats.filter((b) => !compareMats(allRep, [b])[0] || !compareMats(allRep, [b])[0].hit) : [];
+    const unsigned = r.job_id ? jobMats.filter((b) => b.created_at && isoDay(new Date(b.created_at)) === r.day).filter((b) => !compareMats(allRep, [b])[0] || !compareMats(allRep, [b])[0].hit) : [];   /* solo la roba arrivata in bolla quel giorno */
     const mine = r.user_id === S.p.id, foc = S.repFocus === r.id;
     if (foc) setTimeout(() => { const e = document.getElementById("rp_" + r.id); if (e) e.scrollIntoView({ block: "center" }); S.repFocus = null; }, 500);
     return h("div", { class: "card", id: "rp_" + r.id, style: foc ? "outline:3px solid #FFB800" : "" },
