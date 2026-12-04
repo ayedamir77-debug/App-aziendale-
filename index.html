@@ -4728,16 +4728,16 @@ async function homeView() {
   const dayS = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
   const [tes, reps] = await Promise.all([
     sb.from("time_entries").select("started_at,ended_at").eq("user_id", S.p.id).gte("started_at", t0.toISOString()).lt("started_at", t1.toISOString()).then(chk).catch(() => []),
-    sb.from("reports").select("id").eq("user_id", S.p.id).eq("day", dayS).limit(1).then(chk).catch(() => [])
+    sb.from("reports").select("id,user_id,with_ids,minutes").eq("day", dayS).limit(200).then(chk).then((rr) => rr.filter((r) => r.user_id === S.p.id || (r.with_ids || []).includes(S.p.id))).catch(() => [])
   ]);
-  const ms = tes.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0);
+  const repMin = reps.reduce((t, r) => t + (Number(r.minutes) || 0), 0), msT = tes.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0), ms = repMin ? repMin * 60000 : msT;
   const openTe = tes.find((e) => !e.ended_at);
   const tile = (lab, val, sub, col) => h("div", { style: "background:#F3F5F7;border-radius:10px;padding:10px;min-width:0" }, h("div", { class: "muted", style: "font-size:12px" }, lab), h("div", { style: "font-size:20px;font-weight:600" }, val), h("div", { style: "font-size:12px;color:" + col }, sub));
   const hhmm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
   const giorn = h("div", { class: "card" },
     h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", {}, "La tua giornata"), h("span", { class: "muted" }, "oggi")),
     h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px" },
-      tile("Ore lavorate", tes.length ? dur(ms) : "0h 00m", openTe ? "▶ in corso da " + hhmm(openTe.started_at) : tes.length ? "timbratura chiusa" : "non hai timbrato", openTe ? "#14602B" : "#6B7580"),
+      tile("Ore lavorate", repMin || tes.length ? dur(ms) : "0h 00m", repMin ? "dal rapportino" : openTe ? "▶ in corso da " + hhmm(openTe.started_at) : tes.length ? "timbratura chiusa" : "nessuna ora ancora", repMin || openTe ? "#14602B" : "#6B7580"),
       tile("Rapportino", reps.length ? "Fatto" : "Da fare", reps.length ? "✓ inserito oggi" : "manca ancora", reps.length ? "#14602B" : "#7A4B00")),
     h("div", { class: "muted", style: "font-size:13px;margin-bottom:2px" }, "Lavori di oggi (" + today.length + ")"),
     today.length ? today.map((j) => h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => go({ t: "job", id: j.id }) },
