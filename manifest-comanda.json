@@ -1,7 +1,7 @@
 {
   "id": "./comanda",
-  "name": "Comanda",
-  "short_name": "Comanda",
+  "name": "Light Comanda",
+  "short_name": "Light Comanda",
   "description": "Detta un rapportino, un cliente o un lavoro a voce",
   "start_url": "./comanda.html",
   "scope": "./",
