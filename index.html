@@ -4855,7 +4855,7 @@ const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(
 
 function cmdView() {
   const auto = !!S.cmdAuto; S.cmdAuto = false;
-  const cb = h("input", { type: "checkbox" }); cb.checked = lk("cmd_autoopen") === "1";
+  const cb = h("input", { type: "checkbox", style: "width:22px;height:22px;min-width:22px;padding:0;margin:0;flex:none" }); cb.checked = lk("cmd_autoopen") === "1";
   cb.onchange = () => sk("cmd_autoopen", cb.checked ? "1" : "0");
   return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto),
     h("label", { class: "muted", style: "display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px" }, [cb, "Apri e ascolta subito quando entro nell'app (da furgone)"])];
