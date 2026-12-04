@@ -4773,7 +4773,8 @@ async function homeView() {
     ...people.map(person));
   const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
   const lm = lastMsg[0];
-  const chat = h("div", { class: "card tap", role: "button", tabindex: "0", style: "display:flex;gap:8px;align-items:center;padding:10px 14px", onclick: () => go({ t: "chat" }) }, h("strong", {}, "💬 Chat"), h("span", { class: "muted", style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, lm ? (lm.user_id === S.p.id ? "Tu" : (nameOf(lm.user_id) || "").split(" ")[0]) + ": " + lm.body : "Nessun messaggio"), h("span", { class: "when" }, "Apri ›"));
+  const chat = h("div", { class: "card", style: "padding:10px 14px" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
+  const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
     weatherCard(),
