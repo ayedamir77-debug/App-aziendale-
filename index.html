@@ -2003,9 +2003,9 @@ try {
   let hiddenAt = 0;
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
-    if (S.p && hiddenAt && Date.now() - hiddenAt > 15000 && !(S.sub && S.sub.t === "cmd")) { S.cmdAuto = true; go({ t: "cmd" }); }
+    if (S.p && hiddenAt && Date.now() - hiddenAt > 15000 && !(S.sub && S.sub.t === "cmd") && lk("cmd_autoopen") === "1") { S.cmdAuto = true; go({ t: "cmd" }); }
   });
-  if (!q0) setTimeout(() => { if (S.p && !(S.sub && S.sub.t === "cmd")) { S.cmdAuto = true; go({ t: "cmd" }); } }, 1500);
+  if (!q0 && lk("cmd_autoopen") === "1") setTimeout(() => { if (S.p && !(S.sub && S.sub.t === "cmd")) { S.cmdAuto = true; go({ t: "cmd" }); } }, 1500);
   const clearNotifs = async () => { try { const reg = await navigator.serviceWorker.ready; (await reg.getNotifications()).forEach((n) => n.close()); } catch { /* ignora */ } };
   if ("serviceWorker" in navigator) { clearNotifs(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") clearNotifs(); }); }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) deepLink(e.data.go); });
@@ -4853,7 +4853,13 @@ const vListenYN = async () => { const t = await vListen(9000); if (!t) return nu
 const catFrom = (t) => { t = String(t || ""); return /privat/.test(t) ? "privato" : /condomin/.test(t) ? "condominio" : /comun|\bent[ei]\b/.test(t) ? "comune" : /aziend|ditta|societ/.test(t) ? "azienda" : /altro/.test(t) ? "altro" : null; };
 const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? " ora" : " ore") + (m % 60 ? " e " + (m % 60) + " minuti" : ""));
 
-function cmdView() { const auto = !!S.cmdAuto; S.cmdAuto = false; return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto)]; }
+function cmdView() {
+  const auto = !!S.cmdAuto; S.cmdAuto = false;
+  const cb = h("input", { type: "checkbox" }); cb.checked = lk("cmd_autoopen") === "1";
+  cb.onchange = () => sk("cmd_autoopen", cb.checked ? "1" : "0");
+  return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto),
+    h("label", { class: "muted", style: "display:flex;gap:8px;align-items:center;margin-top:14px;font-size:13px" }, [cb, "Apri e ascolta subito quando entro nell'app (da furgone)"])];
+}
 /* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
 function cmdCard(full, auto) {
   const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
