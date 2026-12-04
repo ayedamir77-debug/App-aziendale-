@@ -2358,15 +2358,17 @@ rbar.id = "rbar"; document.body.appendChild(rbar);
 function rbarDraw() {
   if (!RP.cur) { rbar.style.display = "none"; return; }
   rbar.style.display = "flex";
-  rbar.replaceChildren(h("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, "📻 " + RP.cur.name),
+  rbar.replaceChildren(h("span", { style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, (RP.bad ? "⚠️ Nessun audio da: " : RP.ok ? "📻 " : "⏳ ") + RP.cur.name),
     h("button", { class: "ghost", "aria-label": "Play o pausa", style: "padding:0 14px;font-size:20px", onclick: () => { if (RP.a.paused) RP.a.play().catch(() => {}); else RP.a.pause(); } }, RP.a.paused ? "▶" : "⏸"),
     h("button", { class: "ghost", "aria-label": "Spegni radio", style: "padding:0 14px;font-size:18px", onclick: radioStop }, "✕"));
 }
 RP.a.addEventListener("play", rbarDraw); RP.a.addEventListener("pause", rbarDraw);
+RP.a.addEventListener("playing", () => { RP.ok = true; RP.bad = false; rbarDraw(); });   /* l'audio sta davvero arrivando */
+RP.a.addEventListener("stalled", () => { if (!RP.ok) { RP.bad = true; rbarDraw(); } });
 RP.a.addEventListener("error", () => { if (!RP.cur) return; if (!RP.tried && /^http:/.test(RP.cur.url || "")) { RP.tried = true; RP.a.src = RP.cur.url; RP.a.play().catch(() => {}); return; } alert("Questa stazione non risponde. Provane un'altra."); });
 function radioPlay(st) {
   try { localStorage.setItem("radio_last", JSON.stringify(st)); } catch { /* ok */ }
-  RP.cur = st; RP.tried = false; RP.a.src = String(st.url).replace(/^http:/, "https:"); RP.a.play().catch(() => {}); rbarDraw();
+  RP.cur = st; RP.tried = false; RP.ok = false; RP.bad = false; clearTimeout(RP.chk); RP.chk = setTimeout(() => { if (RP.cur === st && !RP.ok) { RP.bad = true; rbarDraw(); } }, 10000); RP.a.src = String(st.url).replace(/^http:/, "https:"); RP.a.play().catch(() => {}); rbarDraw();
   try {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: st.name, artist: "Radio" });
