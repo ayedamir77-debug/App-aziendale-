@@ -931,7 +931,7 @@ async function reportForm(sub) {
   };
   const stash = () => { if (rep) return; sk("rep_draft", JSON.stringify({ day: $("r_day") && $("r_day").value, job_id: $("r_job") && $("r_job").value, lock: !!pre.lock, summary: $("r_sum") && $("r_sum").value, with_ids: [...withSet], materials: mats })); };
   const hoursBox = h("div", { class: "muted" }, "");
-  let minutes = rep ? rep.minutes : null, manual = false;
+  let minutes = rep ? rep.minutes : (pre.cmdMin != null ? Number(pre.cmdMin) : null), manual = !rep && pre.cmdMin != null;
   const calcHours = async () => {
     const d = $("r_day").value; if (!d) return;
     const a = new Date(d + "T00:00:00"), b = new Date(a.getTime() + 864e5);
@@ -940,7 +940,7 @@ async function reportForm(sub) {
     if (!manual) minutes = rows.length ? Math.round(ms / 60000) : (rep ? rep.minutes : null);
     hoursBox.textContent = rows.length ? "Ore timbrate quel giorno: " + dur(ms) : "Nessuna timbratura quel giorno.";
   };
-  const manBox = h("div", { style: "font-weight:700;margin:6px 0" }, rep && rep.minutes != null ? "Totale ore: " + dur(rep.minutes * 60000) : "");
+  const manBox = h("div", { style: "font-weight:700;margin:6px 0" }, rep && rep.minutes != null ? "Totale ore: " + dur(rep.minutes * 60000) : (!rep && pre.cmdMin != null ? "Totale ore: " + dur(Number(pre.cmdMin) * 60000) : ""));
   const calcMan = () => {
     const f = $("r_from").value, t = $("r_to").value; if (!f || !t) return;
     const [fh, fm] = f.split(":").map(Number), [th, tm] = t.split(":").map(Number);
@@ -4797,10 +4797,86 @@ async function homeView() {
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
+    cmdCard(),
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
     giorn, lavori, chat];
   return nodes;
+}
+
+
+/* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
+function cmdCard() {
+  const ta = h("textarea", { rows: "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
+  const out = h("div");
+  const mic = micButton(ta, () => {});
+  const send = h("button", { class: "primary", style: "flex:1" }, "➡️ Esegui");
+  const nm = (arr, id, k) => { const x = arr.find((y) => y.id === id); return x ? x[k] : null; };
+  const box = (title, ...kids) => h("div", { class: "card", style: "margin:8px 0 0;border:1px solid #C9D3F0" }, h("strong", { style: "display:block;margin-bottom:6px" }, title), ...kids);
+  const done = (el, msg) => { el.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ " + msg)); };
+  const run = async () => {
+    const text = ta.value.trim(); if (!text) return;
+    send.disabled = true; out.replaceChildren(h("div", { class: "muted" }, "Sto capendo il comando…"));
+    try {
+      const [cl, jb, tm0] = await Promise.all([
+        sb.from("clients").select("id,name").order("name").then(chk),
+        sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(150).then(chk),
+        team0().catch(() => [S.p])]);
+      const clients = cl.filter((c) => !/^\s*magazzino\s*$/i.test(c.name || "")), jobs = jb.filter((j) => !/^\s*📦\s*Magazzino/i.test(j.title || ""));
+      const tm = tm0.map((t) => ({ id: t.id, name: t.full_name }));
+      const r = await aiCall({ __fn: "ai-comando", text, today: isoDay(new Date()), me: S.p.full_name || "", clients: clients.map((c) => ({ id: c.id, name: c.name })), jobs: jobs.map((j) => ({ id: j.id, title: j.title, client: j.clients && j.clients.name })), team: tm });
+      const acts = Array.isArray(r.actions) ? r.actions : [];
+      const els = acts.map((a) => {
+        if (a.type === "report") {
+          const jid = jobs.some((j) => j.id === a.job_id) ? a.job_id : null, cid = clients.some((c) => c.id === a.client_id) ? a.client_id : null;
+          const wit = (a.with_ids || []).filter((id) => tm.some((t) => t.id === id) && id !== S.p.id);
+          const mats = (Array.isArray(a.materials) ? a.materials : []).filter((m) => m && m.desc).map((m) => ({ desc: String(m.desc), qty: numOrNull(m.qty), unit: m.unit || "", src: m.src === "comprato" ? "comprato" : "nostro" }));
+          const min = a.minutes != null && !isNaN(Number(a.minutes)) ? Math.round(Number(a.minutes)) : null;
+          const who = jid ? "🔧 " + nm(jobs, jid, "title") : cid ? "👤 " + nm(clients, cid, "name") + " (solo cliente)" : a.new_client_name ? "⚠️ Cliente «" + a.new_client_name + "» non c'è ancora: crealo prima o sceglilo a mano" : "⚠️ Lavoro o cliente da scegliere";
+          return box("📝 Rapportino" + (a.day && a.day !== isoDay(new Date()) ? " del " + fDate(a.day) : ""),
+            h("div", {}, who), h("div", { class: "muted" }, "⏱ " + (min != null ? dur(min * 60000) : "ore non dette") + (wit.length ? " · con " + wit.map((id) => nm(tm, id, "name")).join(", ") : "")),
+            h("div", { style: "white-space:pre-wrap;margin:6px 0" }, a.summary || ""), mats.length ? h("div", { class: "muted" }, "🧰 " + mats.map((m) => (m.qty != null ? m.qty + (m.unit ? " " + m.unit : "") + " " : "") + m.desc).join("; ")) : null,
+            h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: a.day || isoDay(new Date()), job_id: jid || (cid ? "client:" + cid : ""), lock: false, summary: a.summary || "", with_ids: [S.p.id, ...wit], materials: mats, cmdMin: min })); go({ t: "reportForm" }); } }, "Controlla e salva il rapportino ›"));
+        }
+        if (a.type === "client") {
+          const n = h("input", { value: a.name || "", placeholder: "Nome" }), ph = h("input", { value: a.phone || "", placeholder: "Telefono", inputmode: "tel", style: "margin-top:6px" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
+          const ct = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— in che sezione lo metto? —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k, selected: a.category === k }, l)));
+          const el = box("👤 Nuovo cliente", n, ph, ad, ct, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
+            e.target.disabled = true;
+            const ok = await attempt(async () => { if (!n.value.trim()) throw new Error("Scrivi il nome"); if (!ct.value) throw new Error("Scegli in che sezione mettere il cliente"); chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: n.value.trim(), phone: ph.value.trim() || null, address: ad.value.trim() || null, category: ct.value })); });
+            if (ok) done(el, "Cliente «" + n.value.trim() + "» salvato"); else e.target.disabled = false;
+          } }, "Salva cliente"));
+          return el;
+        }
+        if (a.type === "job") {
+          const cid = clients.some((c) => c.id === a.client_id) ? a.client_id : "";
+          const t = h("input", { value: a.title || "", placeholder: "Titolo del lavoro" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
+          const cs = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— nessun cliente —"), a.new_client_name && !cid ? h("option", { value: "new", selected: true }, "➕ Nuovo cliente: " + a.new_client_name) : null, clients.map((c) => h("option", { value: c.id, selected: c.id === cid }, c.name)));
+          const cc = h("select", { style: "margin-top:6px;display:" + (cs.value === "new" ? "block" : "none") }, h("option", { value: "" }, "— sezione del cliente nuovo —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k }, l)));
+          cs.onchange = () => { cc.style.display = cs.value === "new" ? "block" : "none"; };
+          const st = h("select", { style: "margin-top:6px" }, [["todo", "Da fare"], ["doing", "In corso"], ["done", "Finito"]].map(([k, l]) => h("option", { value: k, selected: (a.status || "todo") === k }, l)));
+          const el = box("🔧 Nuovo lavoro", t, cs, cc, ad, st, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
+            e.target.disabled = true;
+            const ok = await attempt(async () => {
+              if (!t.value.trim()) throw new Error("Scrivi il titolo del lavoro");
+              let client_id = cs.value && cs.value !== "new" ? cs.value : null;
+              if (cs.value === "new") { if (!cc.value) throw new Error("Scegli in che sezione mettere il cliente nuovo"); client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: a.new_client_name, category: cc.value }).select().single()).id; }
+              chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id, title: t.value.trim(), address: ad.value.trim() || null, status: st.value, created_by: S.p.id }));
+            });
+            if (ok) done(el, "Lavoro «" + t.value.trim() + "» salvato"); else e.target.disabled = false;
+          } }, "Salva lavoro"));
+          return el;
+        }
+        return null;
+      }).filter(Boolean);
+      const un = (Array.isArray(r.unclear) ? r.unclear : []).filter(Boolean);
+      out.replaceChildren(...els, ...(un.length ? [h("div", { class: "muted", style: "margin-top:8px;white-space:pre-wrap" }, "❓ " + un.join("\n❓ "))] : []), ...(!els.length && !un.length ? [h("div", { class: "muted" }, "Non ho capito: riprova con altre parole.")] : []));
+    } catch (e) { out.replaceChildren(h("div", { style: "color:#B00020" }, String((e && e.message) || e))); }
+    send.disabled = false;
+  };
+  send.onclick = run;
+  return h("div", { class: "card" }, h("strong", { style: "font-size:17px" }, "🎙️ Comanda"), h("div", { class: "muted", style: "font-size:13px" }, "Detta o scrivi: rapportino, nuovo cliente, nuovo lavoro. Prima di salvare controlli tu."),
+    ta, h("div", { class: "btns", style: "margin:0" }, mic.btn, send), mic.st, out);
 }
 
 
