@@ -4721,59 +4721,58 @@ async function expenseForm(id) {
 
 /* ---------- home ---------- */
 async function homeView() {
-  const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), t1 = new Date(t0.getTime() + 864e5), t8 = new Date(t0.getTime() + 8 * 864e5);
+  const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate()), t1 = new Date(t0.getTime() + 864e5);
   const sel = "*, clients(name,phone,address), job_assignments(user_id)";
-  const today = await sb.from("jobs").select(sel).gte("start_at", t0.toISOString()).lt("start_at", t1.toISOString()).order("start_at").then(chk);
+  const isOwner = OWNER();
+  const dayS = isoDay(now);
+  const [todayJ, tesAll, repsAll, teamL, lastMsg] = await Promise.all([
+    sb.from("jobs").select(sel).gte("start_at", t0.toISOString()).lt("start_at", t1.toISOString()).order("start_at").then(chk),
+    sb.from("time_entries").select("user_id,started_at,ended_at").gte("started_at", t0.toISOString()).lt("started_at", t1.toISOString()).then(chk).catch(() => []),
+    sb.from("reports").select("id,user_id,with_ids,minutes,job_id").eq("day", dayS).limit(300).then(chk).catch(() => []),
+    isOwner ? team0().catch(() => [S.p]) : Promise.resolve([S.p]),
+    sb.from("chat_messages").select("user_id,body").order("created_at", { ascending: false }).limit(1).then(chk).catch(() => [])
+  ]);
+  /* lavori di oggi: in agenda + quelli su cui qualcuno ha fatto il rapportino oggi */
+  const ids = new Set(todayJ.map((j) => j.id)), extra = [...new Set(repsAll.map((r) => r.job_id).filter((x) => x && !ids.has(x)))];
+  const exJ = extra.length ? await sb.from("jobs").select(sel).in("id", extra).then(chk).catch(() => []) : [];
+  const today = [...todayJ, ...exJ].filter((j) => j.status !== "void");
   const hr0 = now.getHours(), greet = hr0 < 13 ? "Buongiorno" : hr0 < 18 ? "Buon pomeriggio" : "Buonasera";
   const first = (S.p.full_name || "").split(" ")[0];
-  const open = today.filter((j) => j.status !== "done" && j.status !== "void");
-  const nodes = [
-    h("div", { class: "hero" }, h("div", { style: "display:flex;align-items:center;gap:12px" }, logoBox(52), h("div", {}, h("div", { class: "nm" }, S.p.companies?.name || "La tua azienda"), h("div", { class: "tg" }, "Impianti elettrici · Sicurezza · Reti · Domotica"))),
-      h("div", { class: "ico", "aria-hidden": "true" }, ["⚡", "🚪", "📹", "🚨", "🌐", "📡", "🏠"].map((x) => h("span", {}, x)))),
-    h("div", { style: "display:flex;align-items:flex-start;justify-content:space-between;gap:10px" },
-      h("div", { style: "min-width:0" },
-        h("p", { class: "muted", style: "margin:8px 0 0;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })),
-        h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
-    today.length ? h("p", {}, open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : null
-  ];
-  const dayS = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
-  const isOwner = OWNER();
-  const [tesAll, repsAll, teamL] = await Promise.all([
-    sb.from("time_entries").select("user_id,started_at,ended_at").gte("started_at", t0.toISOString()).lt("started_at", t1.toISOString()).then(chk).catch(() => []),
-    sb.from("reports").select("id,user_id,with_ids,minutes").eq("day", dayS).limit(300).then(chk).catch(() => []),
-    isOwner ? team0().catch(() => [S.p]) : Promise.resolve([S.p])
-  ]);
-  const tes = tesAll.filter((e) => e.user_id === S.p.id), reps = repsAll.filter((r) => r.user_id === S.p.id || (r.with_ids || []).includes(S.p.id));
-  const repMin = reps.reduce((t, r) => t + (Number(r.minutes) || 0), 0), msT = tes.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0), ms = repMin ? repMin * 60000 : msT;
-  const openTe = tes.find((e) => !e.ended_at);
-  const tile = (lab, val, sub, col) => h("div", { style: "background:#F3F5F7;border-radius:10px;padding:10px;min-width:0" }, h("div", { class: "muted", style: "font-size:12px" }, lab), h("div", { style: "font-size:20px;font-weight:600" }, val), h("div", { style: "font-size:12px;color:" + col }, sub));
   const hhmm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  const ini = (n) => String(n || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+  const mineR = (r, id) => r.user_id === id || (r.with_ids || []).includes(id);
+  const chip = (txt, ok) => h("span", { style: "font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;white-space:nowrap;background:" + (ok ? "#DDF3E4" : "#FFF1D6") + ";color:" + (ok ? "#14602B" : "#7A4B00") }, txt);
+  const newRep = (job) => { if (job) sk("rep_draft", JSON.stringify({ day: dayS, job_id: job, lock: true, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); };
+  const openJob = (j) => { const mine = repsAll.find((r) => mineR(r, S.p.id) && r.job_id === j.id); if (mine) go({ t: "reportForm", id: mine.id }); else if (j.status !== "done") newRep(j.id); else go({ t: "job", id: j.id }); };
+  const person = (m) => { const mr = repsAll.filter((r) => mineR(r, m.id)), mm = mr.reduce((t, r) => t + (Number(r.minutes) || 0), 0), mt = tesAll.filter((e) => e.user_id === m.id), mo = mt.find((e) => !e.ended_at);
+    const ms = mm ? mm * 60000 : mt.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0);
+    const jt = mr.map((r) => (today.find((j) => j.id === r.job_id) || {}).title).filter(Boolean)[0];
+    const sub = jt || (mo ? "▶ timbrato dalle " + hhmm(mo.started_at) : mt.length ? "timbratura chiusa" : "nessuna ora ancora");
+    const me = m.id === S.p.id;
+    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px", onclick: () => { if (me) { if (mr[0]) go({ t: "reportForm", id: mr[0].id }); else newRep(); } else go({ t: "reports" }); } },
+      h("div", { style: "width:34px;height:34px;border-radius:50%;background:#02175A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none" }, ini(m.full_name)),
+      h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, me && !isOwner ? "Tu" : me ? "Tu" : (m.full_name || "—")), h("div", { class: "muted", style: "font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, sub)),
+      h("div", { style: "text-align:right" }, h("div", { style: "font-weight:600" }, mm || mt.length ? dur(ms) : "—"), chip(mr.length ? "Fatto ›" : "Da fare ›", !!mr.length))); };
+  const jobRow = (j) => { const names = [...new Set([...(j.job_assignments || []).map((a) => a.user_id), ...repsAll.filter((r) => r.job_id === j.id).flatMap((r) => [r.user_id, ...(r.with_ids || [])])])].map((id) => (id === S.p.id ? "Tu" : nameOf(id))).filter(Boolean).join(", ");
+    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => openJob(j) },
+      todayJ.includes(j) ? h("span", { class: "muted", style: "min-width:42px;font-size:13px" }, hhmm(j.start_at)) : null,
+      h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, ((j.clients && j.clients.name) ? j.clients.name + " — " : "") + (j.title || "Lavoro")), h("div", { class: "muted", style: "font-size:13px" }, names)), badge(j.status)); };
+  const nrep = (isOwner ? teamL : [S.p]).filter((m) => repsAll.some((r) => mineR(r, m.id))).length, ntot = (isOwner ? teamL : [S.p]).length;
+  const people = isOwner ? teamL : [S.p];
+  const totMin = people.reduce((t, m) => { const mm = repsAll.filter((r) => mineR(r, m.id)).reduce((u, r) => u + (Number(r.minutes) || 0), 0); return t + (mm || tesAll.filter((e) => e.user_id === m.id).reduce((u, e) => u + Math.round(((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)) / 60000), 0)); }, 0);
+  const tile = (lab, val) => h("div", { style: "flex:1;background:#E8ECF8;border-radius:10px;padding:8px 10px" }, h("div", { class: "muted", style: "font-size:12px" }, lab), h("div", { style: "font-size:20px;font-weight:700;color:#02175A" }, val));
   const giorn = h("div", { class: "card" },
-    h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", {}, "La tua giornata"), h("span", { class: "muted" }, "oggi")),
-    h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px" },
-      tile("Ore lavorate", repMin || tes.length ? dur(ms) : "0h 00m", repMin ? "dal rapportino" : openTe ? "▶ in corso da " + hhmm(openTe.started_at) : tes.length ? "timbratura chiusa" : "nessuna ora ancora", repMin || openTe ? "#14602B" : "#6B7580"),
-      tile("Rapportino", reps.length ? "Fatto" : "Da fare", reps.length ? "✓ inserito oggi" : "manca ancora", reps.length ? "#14602B" : "#7A4B00")),
-    h("div", { class: "muted", style: "font-size:13px;margin-bottom:2px" }, "Lavori di oggi (" + today.length + ")"),
-    today.length ? today.map((j) => h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => go({ t: "job", id: j.id }) },
-      h("span", { class: "muted", style: "min-width:42px;font-size:13px" }, hhmm(j.start_at)),
-      h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, j.title || "Lavoro"), h("div", { class: "muted", style: "font-size:13px" }, (j.clients && j.clients.name) || "")),
-      badge(j.status))) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
-  const hhmm2 = hhmm;
-  const ditta = h("div", { class: "card" },
-    h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", {}, "La giornata della ditta"), h("span", { class: "muted" }, "oggi")),
-    ...teamL.map((m) => { const mr = repsAll.filter((r) => r.user_id === m.id || (r.with_ids || []).includes(m.id)), mm = mr.reduce((t, r) => t + (Number(r.minutes) || 0), 0), mt = tesAll.filter((e) => e.user_id === m.id), mo = mt.find((e) => !e.ended_at), mms = mm ? mm * 60000 : mt.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0);
-      return h("div", { class: "row", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px" }, h("div", { style: "min-width:0;flex:1" }, h("div", { style: "font-weight:600" }, (m.id === S.p.id ? "Tu" : (m.full_name || "—"))), h("div", { class: "muted", style: "font-size:13px" }, mm ? "ore dal rapportino" : mo ? "▶ timbrato dalle " + hhmm2(mo.started_at) : mt.length ? "timbratura chiusa" : "nessuna ora ancora")),
-        h("div", { style: "text-align:right" }, h("div", { style: "font-weight:600" }, mm || mt.length ? dur(mms) : "—"), h("div", { style: "font-size:12px;color:" + (mr.length ? "#14602B" : "#7A4B00") }, mr.length ? "✓ rapportino" : "rapportino da fare"))); }),
-    h("div", { class: "muted", style: "font-size:13px;margin:10px 0 2px" }, "Lavori di oggi (" + today.length + ")"),
-    today.length ? today.map((j) => { const nm = (j.job_assignments || []).map((a) => (a.user_id === S.p.id ? "Tu" : nameOf(a.user_id) || "")).filter(Boolean).join(", ");
-      return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => go({ t: "job", id: j.id }) },
-        h("span", { class: "muted", style: "min-width:42px;font-size:13px" }, hhmm(j.start_at)),
-        h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, j.title || "Lavoro"), h("div", { class: "muted", style: "font-size:13px" }, [(j.clients && j.clients.name) || "", nm].filter(Boolean).join(" · "))), badge(j.status)); })
-      : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
-  nodes.push(weatherCard(), isOwner ? ditta : giorn);
-  const chatMini = h("div", { class: "card" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
-  const lst = chatMini.lastChild && chatMini.lastChild.firstChild; if (lst && lst.style) lst.style.maxHeight = "140px";
-  nodes.push(h("div", { style: "margin-top:12px" }, chatMini));
+    h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", { style: "font-size:17px" }, isOwner ? "La giornata della ditta" : "La tua giornata"), chip(nrep + " su " + ntot + (ntot === 1 ? " rapportino" : " rapportini"), nrep === ntot && ntot > 0)),
+    h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
+    ...people.map(person));
+  const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
+  const lm = lastMsg[0];
+  const chat = h("div", { class: "card tap", role: "button", tabindex: "0", style: "display:flex;gap:8px;align-items:center;padding:10px 14px", onclick: () => go({ t: "chat" }) }, h("strong", {}, "💬 Chat"), h("span", { class: "muted", style: "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, lm ? (lm.user_id === S.p.id ? "Tu" : (nameOf(lm.user_id) || "").split(" ")[0]) + ": " + lm.body : "Nessun messaggio"), h("span", { class: "when" }, "Apri ›"));
+  const nodes = [
+    h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
+    weatherCard(),
+    !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
+    giorn, lavori, chat];
   return nodes;
 }
 
