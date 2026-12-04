@@ -4800,11 +4800,30 @@ async function homeView() {
     isOwner ? null : h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
     ...people.map(person));
   const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
+  let chkRows = [];
+  try {
+    const [rr, cc, jj] = await Promise.all([
+      sb.from("reports").select("id,user_id,day,summary,jobs(title,clients(name))").eq("needs_check", true).order("created_at", { ascending: false }).limit(30).then(chk).catch(() => []),
+      sb.from("clients").select("id,name").eq("needs_check", true).limit(30).then(chk).catch(() => []),
+      sb.from("jobs").select("id,title,created_by,clients(name)").eq("needs_check", true).limit(30).then(chk).catch(() => [])]);
+    chkRows = [
+      ...rr.filter((r) => isOwner || r.user_id === S.p.id).map((r) => ({ tb: "reports", id: r.id, ic: "📝", t: "Rapportino" + (r.jobs && r.jobs.title ? " · " + (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " — " : "") + r.jobs.title : " senza lavoro"), sub: (isOwner && r.user_id !== S.p.id ? nameOf(r.user_id) + " · " : "") + fDate(r.day) + (r.summary ? " · " + String(r.summary).replace(/\s+/g, " ").slice(0, 70) : ""), open: () => go({ t: "reportForm", id: r.id }) })),
+      ...cc.map((c) => ({ tb: "clients", id: c.id, ic: "👤", t: "Cliente · " + c.name, sub: "salvato a voce", open: () => go({ t: "client", id: c.id }) })),
+      ...jj.filter((j) => isOwner || j.created_by === S.p.id).map((j) => ({ tb: "jobs", id: j.id, ic: "🔧", t: "Lavoro · " + j.title, sub: (j.clients && j.clients.name ? j.clients.name + " · " : "") + "salvato a voce", open: () => go({ t: "job", id: j.id }) }))];
+  } catch { /* colonne non ancora disponibili */ }
+  const daCtl = chkRows.length ? h("div", { class: "card", style: "border:2px solid #FFB800;background:#FFFBEF" },
+    h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "⚠️ Da controllare (" + chkRows.length + ")"),
+    h("div", { class: "muted", style: "font-size:13px;margin-bottom:4px" }, "Salvato a voce: controlla e approva."),
+    chkRows.map((x) => h("div", { style: "border-top:1px solid #E6D9B0;padding:8px 0" },
+      h("div", { class: "tap", role: "button", tabindex: "0", style: "font-weight:600", onclick: x.open }, x.ic + " " + x.t + " ›"),
+      h("div", { class: "muted", style: "font-size:13px;margin:2px 0 6px" }, x.sub),
+      h("button", { class: "ok", style: "height:40px;width:100%", onclick: async () => { if (await attempt(async () => { chk(await sb.from(x.tb).update({ needs_check: false }).eq("id", x.id)); })) render(); } }, "✅ Approva")))) : null;
   const lm = lastMsg[0];
   const chat = h("div", { class: "card", style: "padding:10px 14px" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
+    daCtl,
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
     giorn, lavori, chat];
@@ -4878,7 +4897,7 @@ function cmdCard(full, auto) {
             h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: a.day || isoDay(new Date()), job_id: jid || (cid ? "client:" + cid : ""), lock: false, summary: a.summary || "", with_ids: [S.p.id, ...wit], materials: mats, cmdMin: min })); go({ t: "reportForm" }); } }, "Controlla e salva il rapportino ›"));
         }
         if (a.type === "client") {
-          if (a.name) vs.push({ say: "Nuovo cliente " + a.name, needCat: !CLCATS[a.category], cname: a.name, save: async (cat) => { chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.name).trim(), phone: a.phone || null, address: a.address || null, category: CLCATS[a.category] ? a.category : cat })); } }); else manual++;
+          if (a.name) vs.push({ say: "Nuovo cliente " + a.name, needCat: !CLCATS[a.category], cname: a.name, save: async (cat) => { chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.name).trim(), phone: a.phone || null, address: a.address || null, category: CLCATS[a.category] ? a.category : cat, needs_check: true })); } }); else manual++;
           const n = h("input", { value: a.name || "", placeholder: "Nome" }), ph = h("input", { value: a.phone || "", placeholder: "Telefono", inputmode: "tel", style: "margin-top:6px" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
           const ct = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— in che sezione lo metto? —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k, selected: a.category === k }, l)));
           const el = box("👤 Nuovo cliente", n, ph, ad, ct, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
@@ -4890,7 +4909,7 @@ function cmdCard(full, auto) {
         }
         if (a.type === "job") {
           const cid = clients.some((c) => c.id === a.client_id) ? a.client_id : "";
-          if (a.title) vs.push({ say: "Nuovo lavoro " + a.title + (cid ? " per " + nm(clients, cid, "name") : a.new_client_name ? " per il cliente nuovo " + a.new_client_name : ""), needCat: !cid && !!a.new_client_name, cname: a.new_client_name, save: async (cat) => { let ncid = cid || null; if (!ncid && a.new_client_name) ncid = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.new_client_name).trim(), category: cat }).select().single()).id; chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: ncid, title: String(a.title).trim(), address: a.address || null, status: ["todo", "doing", "done"].includes(a.status) ? a.status : "todo", created_by: S.p.id })); } }); else manual++;
+          if (a.title) vs.push({ say: "Nuovo lavoro " + a.title + (cid ? " per " + nm(clients, cid, "name") : a.new_client_name ? " per il cliente nuovo " + a.new_client_name : ""), needCat: !cid && !!a.new_client_name, cname: a.new_client_name, save: async (cat) => { let ncid = cid || null; if (!ncid && a.new_client_name) ncid = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.new_client_name).trim(), category: cat, needs_check: true }).select().single()).id; chk(await sb.from("jobs").insert({ needs_check: true, company_id: S.p.company_id, client_id: ncid, title: String(a.title).trim(), address: a.address || null, status: ["todo", "doing", "done"].includes(a.status) ? a.status : "todo", created_by: S.p.id })); } }); else manual++;
           const t = h("input", { value: a.title || "", placeholder: "Titolo del lavoro" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
           const cs = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— nessun cliente —"), a.new_client_name && !cid ? h("option", { value: "new", selected: true }, "➕ Nuovo cliente: " + a.new_client_name) : null, clients.map((c) => h("option", { value: c.id, selected: c.id === cid }, c.name)));
           const cc = h("select", { style: "margin-top:6px;display:" + (cs.value === "new" ? "block" : "none") }, h("option", { value: "" }, "— sezione del cliente nuovo —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k }, l)));
