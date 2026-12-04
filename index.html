@@ -2568,7 +2568,7 @@ async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clo
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  chat: chatView, cmd: cmdView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
@@ -2853,15 +2853,16 @@ function quickSheet() {
   document.body.append(ov);
 }
 function navbar() {
-  const items = [["search", "🔎", "Cerca"], ["home", "🏠", "Home"], ["more", "☰", "Menu"]];
-  const cur = S.sub && S.sub.t === "search" ? "search" : S.tab === "home" && !S.sub ? "home" : "more";
+  const items = [["search", "🔎", "Cerca"], ["cmd", "🎙️", "Comanda"], ["home", "🏠", "Home"], ["more", "☰", "Menu"]];
+  const cur = S.sub && S.sub.t === "search" ? "search" : S.sub && S.sub.t === "cmd" ? "cmd" : S.tab === "home" && !S.sub ? "home" : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
-    return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
+    const cb = h("button", { class: S.sub && S.sub.t === "cmd" ? "on" : "", onclick: () => go({ t: "cmd" }) }, h("span", {}, "🎙️"), "Comanda");
+    return h("div", { class: "nav side" }, top, cb, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else if (k === "cmd") { if (!(S.sub && S.sub.t === "cmd")) go({ t: "cmd" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
@@ -4797,7 +4798,6 @@ async function homeView() {
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
-    cmdCard(),
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
     giorn, lavori, chat];
@@ -4805,9 +4805,10 @@ async function homeView() {
 }
 
 
+function cmdView() { return [h("h1", {}, "🎙️ Comanda"), cmdCard(true)]; }
 /* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
-function cmdCard() {
-  const ta = h("textarea", { rows: "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
+function cmdCard(full) {
+  const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
   const out = h("div");
   const mic = micButton(ta, () => {});
   const send = h("button", { class: "primary", style: "flex:1" }, "➡️ Esegui");
@@ -4875,7 +4876,7 @@ function cmdCard() {
     send.disabled = false;
   };
   send.onclick = run;
-  return h("div", { class: "card" }, h("strong", { style: "font-size:17px" }, "🎙️ Comanda"), h("div", { class: "muted", style: "font-size:13px" }, "Detta o scrivi: rapportino, nuovo cliente, nuovo lavoro. Prima di salvare controlli tu."),
+  return h("div", { class: "card" }, h("div", { class: "muted", style: "font-size:13px" }, "Detta o scrivi: rapportino, nuovo cliente, nuovo lavoro. Prima di salvare controlli tu."),
     ta, h("div", { class: "btns", style: "margin:0" }, mic.btn, send), mic.st, out);
 }
 
