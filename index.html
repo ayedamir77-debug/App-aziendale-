@@ -4834,8 +4834,8 @@ function cmdView() {
 function cmdCard(full, auto) {
   const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
   const out = h("div");
-  let silT = null;
-  const mic = micButton(ta, () => { if (!auto) return; clearTimeout(silT); silT = setTimeout(() => { if (ta.value.trim()) { try { mic.stop && mic.stop(); } catch { /* già fermo */ } run(); } }, 2500); });
+  let silT = null, spoken = false;
+  const mic = micButton(ta, () => { spoken = true; clearTimeout(silT); silT = setTimeout(() => { if (ta.value.trim()) { try { mic.stop && mic.stop(); } catch { /* già fermo */ } run(); } }, 2500); });
   const send = h("button", { class: "primary", style: "flex:1;margin-top:0;height:44px" }, "➡️ Esegui");
   const nm = (arr, id, k) => { const x = arr.find((y) => y.id === id); return x ? x[k] : null; };
   const box = (title, ...kids) => h("div", { class: "card", style: "margin:8px 0 0;border:1px solid #C9D3F0" }, h("strong", { style: "display:block;margin-bottom:6px" }, title), ...kids);
@@ -4910,7 +4910,8 @@ function cmdCard(full, auto) {
       }).filter(Boolean);
       const un = (Array.isArray(r.unclear) ? r.unclear : []).filter(Boolean);
       out.replaceChildren(...els, ...(un.length ? [h("div", { class: "muted", style: "margin-top:8px;white-space:pre-wrap" }, "❓ " + un.join("\n❓ "))] : []), ...(!els.length && !un.length ? [h("div", { class: "muted" }, "Non ho capito: riprova con altre parole.")] : []));
-      if (auto && els.length) {
+      const byVoice = auto || spoken; spoken = false;
+      if (byVoice && els.length) {
         if (!manual && vs.length && !un.length) {
           const sentence = vs.map((x) => x.say).join(". ") + ". Salvo?";
           out.append(h("div", { class: "muted", style: "margin-top:8px" }, "🔊 " + sentence + " (di' sì o no)"));
