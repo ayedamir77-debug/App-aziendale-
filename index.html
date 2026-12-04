@@ -2371,7 +2371,7 @@ async function radioFallback(st) {
   try {
     if (!RP.alt) {
       const nm = String(st.name || "").replace(/[^\p{L}\p{N} ]/gu, " ").trim();
-      const all = (await radioFetch("/json/stations/byname/" + encodeURIComponent(nm) + "?hidebroken=true&limit=15&order=clickcount&reverse=true")).map(toSt);
+      const all = zonaOrdina((await radioFetch("/json/stations/byname/" + encodeURIComponent(nm) + "?hidebroken=true&limit=15&order=clickcount&reverse=true")).map(toSt));
       const seen = new Set([String(st.url).replace(/^http:/, "https:")]);
       RP.alt = all.map((x) => String(x.url).replace(/^http:/, "https:")).filter((u) => /^https:/.test(u) && !seen.has(u) && seen.add(u));
     }
@@ -2396,7 +2396,11 @@ function radioPlay(st) {
 function radioStop() { clearTimeout(RP.timer); RP.timer = null; RP.a.pause(); RP.a.removeAttribute("src"); RP.a.load(); RP.cur = null; rbarDraw(); }
 const radioFavs = () => { try { return JSON.parse(lk("radio_favs") || "[]"); } catch { return []; } };
 const CURATED = ["Radio Paradise", "SomaFM Groove Salad", "SomaFM Drone Zone", "SomaFM Secret Agent", "SomaFM Lush", "Jazz24", "Radio Swiss Jazz", "Radio Swiss Classic", "Radio Swiss Pop", "FIP"];
-const toSt = (s) => ({ name: s.name, url: s.url_resolved || s.url, bitrate: s.bitrate, tags: s.tags, country: s.country });
+const toSt = (s) => ({ name: s.name, url: s.url_resolved || s.url, bitrate: s.bitrate, tags: s.tags, country: s.country, state: s.state || "" });
+/* zona dell'azienda: Casale Monferrato (Piemonte). Le stazioni locali (es. Discoradio Piemonte invece di Milano) vengono prima. */
+const RADIO_ZONA = { stato: "Piemonte", parole: /torino|piemont|piedmont|alessandria|monferrat|casale|asti|vercelli|novara|biella|cuneo/i, altre: /milano|lombard|bergamo|brescia|roma|lazio|napoli|campania|sicilia|sardegn|veneto|emilia|toscana|puglia/i };
+const zonaPunti = (x) => { const t = [x.name, x.state, x.tags].join(" "); return (RADIO_ZONA.parole.test(t) ? 2 : 0) + (/piemont|piedmont/i.test(x.state || "") ? 2 : 0) - (RADIO_ZONA.altre.test(t) && !RADIO_ZONA.parole.test(t) ? 1 : 0); };
+const zonaOrdina = (arr) => arr.map((x, i) => [x, i]).sort((a, b) => zonaPunti(b[0]) - zonaPunti(a[0]) || a[1] - b[1]).map((x) => x[0]);
 async function radioView() {
   const R = (S.radio = S.radio || { q: "", tag: "", cc: "IT", eco: true, mode: "search" });
   const list = h("div"), say = h("p", { class: "muted" }), qIn = h("input", { placeholder: "Cerca una radio (nome)…", value: R.q });
@@ -2418,7 +2422,10 @@ async function radioView() {
       if (R.q) p.set("name", R.q); if (R.tag) p.set("tag", R.tag); if (R.cc) p.set("countrycode", R.cc);
       let r = (await radioFetch("/json/stations/search?" + p.toString())).map(toSt);
       if (!r.length && R.q && R.cc) { p.delete("countrycode"); r = (await radioFetch("/json/stations/search?" + p.toString())).map(toSt); }
-      say.textContent = ""; show(r);
+      if (R.q && (!R.cc || R.cc === "IT")) {   // aggiungo anche le stazioni del Piemonte con quel nome: così la versione locale è tra le prime
+        try { const pl = new URLSearchParams({ hidebroken: "true", limit: "30", order: "clickcount", reverse: "true", name: R.q, state: RADIO_ZONA.stato, countrycode: "IT" }); const loc = (await radioFetch("/json/stations/search?" + pl.toString())).map(toSt); const have = new Set(r.map((x) => x.url)); r = loc.filter((x) => !have.has(x.url)).concat(r); } catch { /* ok */ }
+      }
+      say.textContent = ""; show(zonaOrdina(r));
     } catch (e) { say.textContent = e.message || "Errore"; list.replaceChildren(); }
   }
   const setMode = (m, tag) => { R.mode = m; if (tag !== undefined) R.tag = tag; drawChips(); load().catch(() => {}); };
