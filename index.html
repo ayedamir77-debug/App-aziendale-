@@ -1249,7 +1249,7 @@ async function urgentForm() {
   return [
     h("h1", {}, "🚨 Intervento urgente"),
     h("label", { for: "u_c" }, "Cliente"), h("select", { "data-pk": "cli", id: "u_c" }, h("option", { value: "" }, "— nessuno —"), clientsL.map((c) => h("option", { value: c.id }, c.name))),
-    h("label", { for: "u_cn" }, "Oppure scrivi il nome di un cliente nuovo"), h("input", { id: "u_cn", placeholder: "Es. Mario Rossi — viene salvato tra i clienti" }),
+    h("label", { for: "u_cn" }, "Oppure scrivi il nome di un cliente nuovo"), h("input", { id: "u_cn", placeholder: "Es. Mario Rossi — viene salvato tra i clienti" }), catSel("u_cc"),
     h("label", { for: "u_ad" }, "Indirizzo (facoltativo)"), h("input", { id: "u_ad", placeholder: "Via, numero, città" }),
     h("label", { for: "u_w" }, "Che intervento è"), h("input", { id: "u_w", placeholder: "Es. Cancello bloccato, quadro saltato" }),
     h("label", { for: "u_done" }, "Cosa hai fatto"), h("textarea", { id: "u_done", rows: "5", placeholder: "Scrivi o detta a voce 🎤" }),
@@ -1271,7 +1271,7 @@ async function urgentForm() {
         if (nm) {
           const nn = normT(nm), ex = clientsL.find((c) => normT(c.name) === nn);
           if (ex) { cid2 = ex.id; nm = ""; }
-          else { const nc = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nm, address: $("u_ad").value.trim() || null }).select().single()); cid2 = nc.id; nm = ""; }
+          else { if (!$("u_cc").value) throw new Error("Scegli in che sezione mettere il cliente nuovo"); const nc = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nm, category: $("u_cc").value || null, address: $("u_ad").value.trim() || null }).select().single()); cid2 = nc.id; nm = ""; }
         }
         const base = { company_id: S.p.company_id, client_id: cid2, address: $("u_ad").value.trim() || (cl && cl.address) || null, created_by: S.p.id };
         const back2 = $("u_back").checked ? "↩️ DA TORNARE" + ($("u_bn").value.trim() ? ": " + $("u_bn").value.trim() : "") : null;
@@ -3034,7 +3034,7 @@ async function jobForm(id) {
     h("label", { for: "jc" }, "Cliente"),
     h("select", { "data-pk": "cli", id: "jc", onchange: () => { const c = clients.find((x) => x.id === $("jc").value); if (c && c.address && !$("ja").value) $("ja").value = c.address; } },
       h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: j.client_id === c.id }, c.name))),
-    h("label", { for: "jn" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "jn", placeholder: "Crea un cliente al volo" }),
+    h("label", { for: "jn" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "jn", placeholder: "Crea un cliente al volo" }), catSel("jnc"),
     h("label", { for: "ja" }, "Indirizzo del lavoro"), h("input", { id: "ja", value: j.address || "", placeholder: "Via, numero, città" }),
     h("label", { for: "js" }, "Inizio"), h("input", { id: "js", type: "datetime-local", value: toInput(j.start_at) }),
     h("label", { for: "je" }, "Fine"), h("input", { id: "je", type: "datetime-local", value: toInput(j.end_at) }),
@@ -3049,7 +3049,8 @@ async function jobForm(id) {
         const title = $("jt").value.trim(); if (!title) throw new Error("Inserisci il titolo");
         let client_id = $("jc").value || null;
         const newName = $("jn").value.trim();
-        if (!client_id && newName) { const c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: newName, address: $("ja").value.trim() || null }).select().single()); client_id = c.id; }
+        if (!client_id && newName && !$("jnc").value) throw new Error("Scegli in che sezione mettere il cliente nuovo");
+        if (!client_id && newName) { const c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, category: $("jnc").value || null, name: newName, address: $("ja").value.trim() || null }).select().single()); client_id = c.id; }
         const payload = { title, client_id, address: $("ja").value.trim() || null, description: $("jd").value.trim() || null, start_at: fromInput($("js").value), end_at: fromInput($("je").value) };
         let jobId = id;
         if (id) chk(await sb.from("jobs").update(payload).eq("id", id));
@@ -3147,6 +3148,7 @@ async function calView() {
 }
 
 /* ---------- clienti (datore) ---------- */
+const catSel = (id) => h("select", { id, style: "margin-top:8px" }, h("option", { value: "" }, "— in che sezione lo metto? —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k }, l)));
 const CLCATS = { privato: "👤 Privati", azienda: "🏢 Aziende", comune: "🏛️ Comuni ed enti", condominio: "🏘️ Condomini", altro: "📁 Altro" };
 async function clientsView() {
   const data = chk(await sb.from("clients").select("*").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || ""));
@@ -3853,13 +3855,14 @@ function jobPick(id, jobs, cur, onChange, clients) {
   btn.onclick = async () => {
     let cls = []; try { cls = chk(await sb.from("clients").select("id,name,category").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || "")); } catch { cls = (clients || []).slice(); }
     const jb = jobs.filter((j) => !/^\s*📦\s*Magazzino/i.test(j.title || ""));
-    const nw = (close) => { const box = h("div", { class: "card", style: "margin:0 0 10px" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), say = h("div", { class: "muted" }), nj = h("input", { placeholder: "Titolo del lavoro (se vuoi crearlo subito)", style: "margin:8px 0" });
-      box.append(nn, nj, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
+    const nw = (close) => { const box = h("div", { class: "card", style: "margin:0 0 10px" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), ncat = catSel("pk_cat"), say = h("div", { class: "muted" }), nj = h("input", { placeholder: "Titolo del lavoro (se vuoi crearlo subito)", style: "margin:8px 0" });
+      box.append(nn, ncat, nj, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
         const name = titleCase(nn.value.trim()); if (!name) { say.textContent = "Scrivi il nome del cliente."; return; }
+        if (!ncat.value && !(clients || []).find((x) => normT(x.name) === normT(name))) { say.textContent = "Scegli in che sezione metterlo."; return; }
         e.target.disabled = true;
         try {
           let c = (clients || []).find((x) => normT(x.name) === normT(name));
-          if (!c) { c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name }).select("id,name").single()); if (clients) { clients.push(c); clients.sort((a, b) => a.name.localeCompare(b.name)); } }
+          if (!c) { c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name, category: ncat.value || null }).select("id,name").single()); if (clients) { clients.push(c); clients.sort((a, b) => a.name.localeCompare(b.name)); } }
           if (nj.value.trim()) await newJob(c, nj.value.trim()); else pick("client:" + c.id); close();
         } catch (er) { say.textContent = "Non riesco: " + (er.message || er); e.target.disabled = false; }
       } }, "Crea cliente e usalo"), say); return box; };
@@ -4397,7 +4400,7 @@ async function quoteForm(id) {
     h("label", { for: "q_title" }, "Oggetto"), h("input", { id: "q_title", value: q ? q.title || "" : pre ? pre.title : "", placeholder: "Es. Impianto domotico villa" }),
     (!q && pre && pre.lock && pre.client_id && clients.find((c) => c.id === pre.client_id)) ? [h("label", {}, "Cliente"), h("input", { type: "hidden", id: "q_cl", value: pre.client_id }), h("input", { type: "hidden", id: "q_new", value: "" }), h("div", { class: "card", style: "margin:0" }, h("div", { class: "title", style: "margin:0" }, "👤 " + clients.find((c) => c.id === pre.client_id).name))] : [
     h("label", { for: "q_cl" }, "Cliente"), h("select", { "data-pk": "cli", id: "q_cl" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (q ? q.client_id : pre && pre.client_id) === c.id }, c.name))),
-    h("label", { for: "q_new" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "q_new" })],
+    h("label", { for: "q_new" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "q_new" }), catSel("q_nc")],
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "q_date" }, "Data"), h("input", { id: "q_date", type: "date", value: q?.quote_date || isoDay(new Date()) })),
       h("div", {}, h("label", { for: "q_val" }, "Valido fino al"), h("input", { id: "q_val", type: "date", value: q ? q.valid_until || "" : isoDay(new Date(Date.now() + 30 * 864e5)) }))),
     h("h2", {}, "Voci"), box,
@@ -4414,7 +4417,8 @@ async function quoteForm(id) {
         if (!clean.length) throw new Error("Aggiungi almeno una voce");
         const nb = $("q_num").value.trim(); if (!nb) throw new Error("Inserisci il numero");
         let client_id = $("q_cl").value || null; const nn = $("q_new").value.trim();
-        if (!client_id && nn) { client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nn }).select().single()).id; }
+        if (!client_id && nn && !$("q_nc").value) throw new Error("Scegli in che sezione mettere il cliente nuovo");
+        if (!client_id && nn) { client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nn, category: $("q_nc").value || null }).select().single()).id; }
         const payload = { number: nb, title: $("q_title").value.trim() || null, client_id, quote_date: $("q_date").value || isoDay(new Date()), valid_until: $("q_val").value || null, items: clean, vat_rate: hasVat() ? rate : 0, notes: $("q_notes").value.trim() || null, discount: num(disc), hourly: items.some((x) => x.s === "m") ? num(hourly) : null, payment: $("q_pay").value.trim() || null };
         if (id) chk(await sb.from("quotes").update(payload).eq("id", id)); else chk(await sb.from("quotes").insert({ ...payload, company_id: S.p.company_id, job_id: pre ? pre.job_id : null }));
       });
