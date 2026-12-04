@@ -2575,6 +2575,9 @@ const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, ma
 /* ---------- mezzi (veicoli, scadenze, scontrini carburante) ---------- */
 const VDL_KINDS = ["Assicurazione", "Bollo", "Revisione", "Tagliando", "Gomme", "Altro"];
 const fdate = (d) => new Date(d + "T12:00").toLocaleDateString("it-IT", { day: "numeric", month: "short", year: "numeric" });
+const CAR_BRANDS = { fiat: "fiat.it", ford: "ford.it", renault: "renault.it", peugeot: "peugeot.it", citroen: "citroen.it", "citroën": "citroen.it", iveco: "iveco.com", mercedes: "mercedes-benz.it", vw: "volkswagen.it", volkswagen: "volkswagen.it", opel: "opel.it", nissan: "nissan.it", toyota: "toyota.it", piaggio: "piaggio.com", "porter": "piaggio.com", dacia: "dacia.it", jeep: "jeep.it", audi: "audi.it", bmw: "bmw.it", skoda: "skoda-auto.it", seat: "seat.it", hyundai: "hyundai.it", kia: "kia.com", suzuki: "auto.suzuki.it", honda: "honda.it", mitsubishi: "mitsubishi-motors.it", isuzu: "isuzu.it", maxus: "maxusvan.it", ducato: "fiat.it", doblo: "fiat.it", "doblò": "fiat.it", scudo: "fiat.it", fiorino: "fiat.it", panda: "fiat.it", transit: "ford.it", ranger: "ford.it", kangoo: "renault.it", master: "renault.it", trafic: "renault.it", partner: "peugeot.it", boxer: "peugeot.it", expert: "peugeot.it", berlingo: "citroen.it", jumper: "citroen.it", daily: "iveco.com", sprinter: "mercedes-benz.it", vito: "mercedes-benz.it", caddy: "volkswagen.it", crafter: "volkswagen.it", transporter: "volkswagen.it", combo: "opel.it", vivaro: "opel.it", movano: "opel.it", nv200: "nissan.it", hilux: "toyota.it", proace: "toyota.it" };
+const carBrandDom = (v) => { const t = String([v.name, v.kind, v.notes].join(" ")).toLowerCase().split(/[^a-zà-ÿ0-9]+/); for (const w of t) if (CAR_BRANDS[w]) return CAR_BRANDS[w]; return null; };
+const carLogo = (v, px) => { const d = carBrandDom(v); return d ? h("img", { src: "https://www.google.com/s2/favicons?domain=" + encodeURIComponent(d) + "&sz=128", alt: "", width: px, height: px, style: "width:" + px + "px;height:" + px + "px;border-radius:8px;background:#fff;object-fit:contain;flex:none", onerror: (e) => { e.target.replaceWith(h("span", {}, "🚐")); } }) : h("span", {}, "🚐"); };
 async function vehiclesView() {
   const [vs, dl] = await Promise.all([sb.from("vehicles").select("*").order("name").then(chk), sb.from("vehicle_deadlines").select("*").eq("done", false).order("due_date").then(chk)]);
   const today = isoDay(new Date());
@@ -2582,7 +2585,7 @@ async function vehiclesView() {
     h("div", { class: "btns", style: "margin-top:0" }, OWNER() ? h("button", { class: "ok", onclick: () => go({ t: "vehForm" }) }, "+ Mezzo") : null, h("button", { class: OWNER() ? "secondary" : "ok", onclick: () => go({ t: "fuelForm" }) }, "⛽ Scontrino carburante")),
     vs.length ? vs.map((v) => { const next = dl.find((d) => d.vehicle_id === v.id), late = next && next.due_date < today;
       return h("div", { class: "card tap", role: "button", tabindex: "0", style: late ? "border-color:#E08A00" : "", onclick: () => go({ t: "vehicle", id: v.id }) },
-        h("div", { class: "row" }, h("strong", {}, "🚐 " + v.name), h("span", { class: "muted" }, v.plate || "")),
+        h("div", { class: "row" }, h("strong", { style: "display:flex;align-items:center;gap:10px" }, carLogo(v, 28), v.name), h("span", { class: "muted" }, v.plate || "")),
         v.kind ? h("div", { class: "muted" }, v.kind) : null,
         next ? h("div", { class: late ? "when" : "muted", style: late ? "color:#A32121" : "" }, (late ? "Scaduto: " : "Prossima scadenza: ") + next.kind + " · " + fdate(next.due_date)) : h("div", { class: "muted" }, "Nessuna scadenza")); })
       : h("p", {}, OWNER() ? "Ancora nessun mezzo: aggiungi il primo." : "Il titolare non ha ancora inserito i mezzi.")];
@@ -2596,7 +2599,7 @@ async function vehicleView(sub) {
   const dcard = (d) => { const late = !d.done && d.due_date < today;
     return h("div", { class: "card tap", role: "button", tabindex: "0", style: late ? "border-color:#E08A00" : "", onclick: () => go({ t: "vdlForm", vid: v.id, id: d.id }) },
       h("div", { class: "row" }, h("strong", {}, d.kind), h("span", { class: late ? "when" : "muted", style: late ? "color:#A32121" : "" }, late ? "Scaduto " + fdate(d.due_date) : fdate(d.due_date))), d.notes ? h("div", { class: "muted" }, d.notes) : null); };
-  return [h("h1", {}, v.name), h("p", { class: "muted" }, [v.plate, v.kind].filter(Boolean).join(" · ")), v.notes ? h("div", { class: "card", style: "white-space:pre-wrap" }, v.notes) : null,
+  return [h("div", { style: "display:flex;align-items:center;gap:12px" }, carLogo(v, 44), h("h1", { style: "margin:0" }, v.name)), h("p", { class: "muted" }, [v.plate, v.kind].filter(Boolean).join(" · ")), v.notes ? h("div", { class: "card", style: "white-space:pre-wrap" }, v.notes) : null,
     h("button", { class: "ok", style: "width:100%;margin:10px 0", onclick: () => go({ t: "fuelForm", vid: v.id }) }, "➕ Nuova spesa (carburante, assicurazione, tagliando…)"),
     h("h2", {}, "Scadenze"), open.length ? open.map(dcard) : h("p", { class: "muted" }, "Nessuna scadenza: si crea da sola quando registri assicurazione, bollo, tagliando o revisione."),
     done.length ? [h("h2", {}, "Fatte"), done.slice(-5).reverse().map(dcard)] : null,
@@ -2609,7 +2612,7 @@ async function vehicleView(sub) {
 async function vehForm(sub) {
   ownerNeeded(); const v = sub.id ? chk(await sb.from("vehicles").select("*").eq("id", sub.id).single()) : {};
   return [h("h1", {}, sub.id ? "Modifica mezzo" : "Nuovo mezzo"),
-    h("label", { for: "v_n" }, "Nome"), h("input", { id: "v_n", value: v.name || "", placeholder: "Es. Furgone bianco" }),
+    h("label", { for: "v_n" }, "Nome"), h("input", { id: "v_n", value: v.name || "", placeholder: "Es. Fiat Ducato bianco (con la marca esce il logo)" }),
     h("label", { for: "v_p" }, "Targa"), h("input", { id: "v_p", value: v.plate || "", autocapitalize: "characters" }),
     h("label", { for: "v_k" }, "Tipo"), h("input", { id: "v_k", value: v.kind || "", list: "dl_vk", placeholder: "Furgone, auto, rimorchio…" }), h("datalist", { id: "dl_vk" }, ["Furgone", "Auto", "Rimorchio", "Scala/Attrezzatura"].map((x) => h("option", { value: x }))),
     h("label", { for: "v_o" }, "Note"), h("textarea", { id: "v_o", rows: "3" }, v.notes || ""),
