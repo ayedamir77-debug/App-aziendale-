@@ -945,7 +945,7 @@ async function reportForm(sub) {
     const f = $("r_from").value, t = $("r_to").value; if (!f || !t) return;
     const [fh, fm] = f.split(":").map(Number), [th, tm] = t.split(":").map(Number);
     let m = (th * 60 + tm) - (fh * 60 + fm); if (m < 0) m += 1440;
-    m -= Math.max(0, Number($("r_brk").value) || 0); if (m < 0) m = 0;
+    m -= Math.round(Math.max(0, Number(String($("r_brk").value).replace(",", ".")) || 0) * 60); if (m < 0) m = 0;
     manual = true; minutes = m; manBox.textContent = "Totale ore: " + dur(m * 60000);
   };
   setTimeout(() => { drawMats(); loadBolle().catch(() => {}); calcHours().catch(() => {}); }, 0);
@@ -954,7 +954,7 @@ async function reportForm(sub) {
     h("label", { for: "r_day" }, "Giorno"), h("input", { id: "r_day", type: "date", value: pre.day || isoDay(new Date()), onchange: () => { calcHours().catch(() => {}); stash(); } }), hoursBox,
     h("label", {}, "Ore di lavoro (facoltativo)"),
     h("div", { class: "sp" }, h("div", {}, h("div", { class: "muted" }, "Dalle"), h("input", { id: "r_from", type: "time", onchange: calcMan })), h("div", {}, h("div", { class: "muted" }, "Alle"), h("input", { id: "r_to", type: "time", onchange: calcMan }))),
-    h("div", { class: "muted", style: "margin-top:8px" }, "Pausa (minuti)"), h("input", { id: "r_brk", type: "number", inputmode: "numeric", placeholder: "0", oninput: calcMan }), manBox,
+    h("div", { class: "muted", style: "margin-top:8px" }, "Pausa (ore, es. 0,5 = mezz'ora)"), h("input", { id: "r_brk", type: "number", inputmode: "decimal", step: "0.25", min: "0", placeholder: "0", oninput: calcMan }), manBox,
     h("div", { id: "jobBox" }, h("label", { for: "r_job" }, "Lavoro o cliente"), (!rep && pre.lock && pre.job_id && jobs.find((x) => x.id === pre.job_id)) ? [h("input", { type: "hidden", id: "r_job", value: pre.job_id }), h("div", { class: "card", style: "margin:0" }, h("div", { class: "title", style: "margin:0" }, "🔧 " + jobs.find((x) => x.id === pre.job_id).title), (jobs.find((x) => x.id === pre.job_id).clients || {}).name ? h("div", { class: "muted" }, "👤 " + jobs.find((x) => x.id === pre.job_id).clients.name) : null)] : jobPick("r_job", jobs, pre.job_id, () => { stash(); loadBolle().catch(() => {}); if ($("r_back") && !backTouched) $("r_back").value = markOf($("r_job").value); if ($("r_miss") && !missTouched) $("r_miss").value = missOf($("r_job").value); }, clientsAll)),
     h("label", { for: "r_sum" }, "Cosa è stato fatto"), h("textarea", { id: "r_sum", rows: "7", placeholder: "Scrivi, oppure premi 🎤 e racconta a voce com'è andata…", oninput: stash }, pre.summary || ""),
     (() => {
@@ -1243,7 +1243,7 @@ async function urgentForm() {
     const f = $("u_from").value, t = $("u_to").value; if (!f || !t) return;
     const [fh, fm] = f.split(":").map(Number), [th, tm2] = t.split(":").map(Number);
     let m = (th * 60 + tm2) - (fh * 60 + fm); if (m < 0) m += 1440;
-    m = Math.max(0, m - Math.max(0, Number($("u_brk").value) || 0)); minutes = m; tot.textContent = "Totale ore: " + dur(m * 60000);
+    m = Math.max(0, m - Math.round(Math.max(0, Number(String($("u_brk").value).replace(",", ".")) || 0) * 60)); minutes = m; tot.textContent = "Totale ore: " + dur(m * 60000);
   };
   const mic = micButton({ get value() { return $("u_done").value; }, set value(v) { $("u_done").value = v; } }, () => {});
   return [
@@ -1257,7 +1257,7 @@ async function urgentForm() {
     h("label", { for: "u_day" }, "Giorno"), h("input", { id: "u_day", type: "date", value: isoDay(new Date()) }),
     h("label", {}, "Ore (facoltativo)"),
     h("div", { class: "sp" }, h("div", {}, h("div", { class: "muted" }, "Dalle"), h("input", { id: "u_from", type: "time", onchange: calc })), h("div", {}, h("div", { class: "muted" }, "Alle"), h("input", { id: "u_to", type: "time", onchange: calc }))),
-    h("div", { class: "muted", style: "margin-top:8px" }, "Pausa (minuti)"), h("input", { id: "u_brk", type: "number", inputmode: "numeric", placeholder: "0", oninput: calc }), tot,
+    h("div", { class: "muted", style: "margin-top:8px" }, "Pausa (ore, es. 0,5 = mezz'ora)"), h("input", { id: "u_brk", type: "number", inputmode: "decimal", step: "0.25", min: "0", placeholder: "0", oninput: calc }), tot,
     h("label", {}, "Chi ha fatto il lavoro"),
     tm.length ? h("div", { class: "chips" }, tm.map((t) => { const b = h("button", { class: "chip" + (withSet.has(t.id) ? " on" : ""), onclick: () => { if (withSet.has(t.id)) withSet.delete(t.id); else withSet.add(t.id); b.className = "chip" + (withSet.has(t.id) ? " on" : ""); } }, t.full_name); return b; })) : h("p", { class: "muted" }, "Nessun collega."),
     h("label", { style: "display:flex;gap:10px;align-items:center;margin-top:16px" }, h("input", { id: "u_back", type: "checkbox", style: "width:24px;height:24px" }), "↩️ Chiuso, ma c'è da tornare"),
