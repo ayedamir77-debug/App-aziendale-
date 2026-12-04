@@ -4814,14 +4814,16 @@ async function homeView() {
 
 /* ---------- voce: parla e ascolta un sì/no (per la Comanda a mani libere) ---------- */
 const vSay = (t) => new Promise((res) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; u.onend = () => res(); u.onerror = () => res(); speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, 15000); } catch { res(); } });
-const vListenYN = () => new Promise((res) => {
+const vListen = (ms) => new Promise((res) => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return res(null);
   const r = new SR(); r.lang = "it-IT"; r.interimResults = false; r.continuous = false; let done = false;
   const fin = (v) => { if (done) return; done = true; try { r.stop(); } catch { /* già fermo */ } res(v); };
-  r.onresult = (e) => { const t = String((e.results[0] && e.results[0][0] && e.results[0][0].transcript) || "").toLowerCase(); fin(/\b(si|ok|okay|salva|conferma|certo)\b|sì|va bene/.test(t) ? "si" : /\b(no|annulla|stop|cancella)\b/.test(t) ? "no" : null); };
-  r.onerror = () => fin(null); r.onend = () => fin(null); setTimeout(() => fin(null), 9000);
+  r.onresult = (e) => fin(String((e.results[0] && e.results[0][0] && e.results[0][0].transcript) || "").toLowerCase());
+  r.onerror = () => fin(null); r.onend = () => fin(null); setTimeout(() => fin(null), ms || 9000);
   try { r.start(); } catch { fin(null); }
 });
+const vListenYN = async () => { const t = await vListen(9000); if (!t) return null; return /\b(si|ok|okay|salva|conferma|certo)\b|sì|va bene/.test(t) ? "si" : /\b(no|annulla|stop|cancella)\b/.test(t) ? "no" : null; };
+const catFrom = (t) => { t = String(t || ""); return /privat/.test(t) ? "privato" : /condomin/.test(t) ? "condominio" : /comun|\bent[ei]\b/.test(t) ? "comune" : /aziend|ditta|societ/.test(t) ? "azienda" : /altro/.test(t) ? "altro" : null; };
 const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? " ora" : " ore") + (m % 60 ? " e " + (m % 60) + " minuti" : ""));
 
 function cmdView() {
@@ -4859,14 +4861,14 @@ function cmdCard(full, auto) {
           const wit = (a.with_ids || []).filter((id) => tm.some((t) => t.id === id) && id !== S.p.id);
           const mats = (Array.isArray(a.materials) ? a.materials : []).filter((m) => m && m.desc).map((m) => ({ desc: String(m.desc), qty: numOrNull(m.qty), unit: m.unit || "", src: m.src === "comprato" ? "comprato" : "nostro" }));
           const min = a.minutes != null && !isNaN(Number(a.minutes)) ? Math.round(Number(a.minutes)) : null;
-          if ((jid || cid) && (a.summary || mats.length)) vs.push({ say: "Rapportino " + (jid ? "sul lavoro " + nm(jobs, jid, "title") : "da " + nm(clients, cid, "name")) + ", " + vOre(min) + (wit.length ? ", con " + wit.map((id) => nm(tm, id, "name")).join(" e ") : ""), save: async () => {
-            let jobId = jid;
-            if (!jobId) {
+          if (a.summary || mats.length) vs.push({ say: "Rapportino " + (jid ? "sul lavoro " + nm(jobs, jid, "title") : cid ? "da " + nm(clients, cid, "name") : a.new_client_name ? "per " + a.new_client_name + ", cliente non in elenco, senza lavoro" : "senza lavoro") + ", " + vOre(min) + (wit.length ? ", con " + wit.map((id) => nm(tm, id, "name")).join(" e ") : ""), save: async () => {
+            let jobId = jid || null;
+            if (!jobId && cid) {
               const ex = chk(await sb.from("jobs").select("id,status").eq("client_id", cid).eq("title", "Interventi vari").limit(5)), use = ex.find((x) => x.status !== "void");
               if (use) { jobId = use.id; if (use.status === "done") chk(await sb.from("jobs").update({ status: "doing" }).eq("id", use.id)); }
               else jobId = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: cid, title: "Interventi vari", status: "doing", created_by: S.p.id }).select("id").single()).id;
             }
-            chk(await sb.from("reports").insert({ company_id: S.p.company_id, user_id: S.p.id, day: a.day || isoDay(new Date()), job_id: jobId, summary: a.summary || null, with_ids: [S.p.id, ...wit], materials: mats, minutes: min, needs_check: true }));
+            chk(await sb.from("reports").insert({ company_id: S.p.company_id, user_id: S.p.id, day: a.day || isoDay(new Date()), job_id: jobId, summary: (!jid && !cid && a.new_client_name ? "• Cliente: " + a.new_client_name + "\n" : "") + (a.summary || "") || null, with_ids: [S.p.id, ...wit], materials: mats, minutes: min, needs_check: true }));
             pushNotify("tutti", "📝 Nuovo rapportino", chiSono() + (a.summary ? ": " + String(a.summary).replace(/\s+/g, " ").slice(0, 140) : ""), "rapportino");
           } }); else manual++;
           const who = jid ? "🔧 " + nm(jobs, jid, "title") : cid ? "👤 " + nm(clients, cid, "name") + " (solo cliente)" : a.new_client_name ? "⚠️ Cliente «" + a.new_client_name + "» non c'è ancora: crealo prima o sceglilo a mano" : "⚠️ Lavoro o cliente da scegliere";
@@ -4876,7 +4878,7 @@ function cmdCard(full, auto) {
             h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: a.day || isoDay(new Date()), job_id: jid || (cid ? "client:" + cid : ""), lock: false, summary: a.summary || "", with_ids: [S.p.id, ...wit], materials: mats, cmdMin: min })); go({ t: "reportForm" }); } }, "Controlla e salva il rapportino ›"));
         }
         if (a.type === "client") {
-          if (a.name && CLCATS[a.category]) vs.push({ say: "Nuovo cliente " + a.name, save: async () => { chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.name).trim(), phone: a.phone || null, address: a.address || null, category: a.category })); } }); else manual++;
+          if (a.name) vs.push({ say: "Nuovo cliente " + a.name, needCat: !CLCATS[a.category], cname: a.name, save: async (cat) => { chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.name).trim(), phone: a.phone || null, address: a.address || null, category: CLCATS[a.category] ? a.category : cat })); } }); else manual++;
           const n = h("input", { value: a.name || "", placeholder: "Nome" }), ph = h("input", { value: a.phone || "", placeholder: "Telefono", inputmode: "tel", style: "margin-top:6px" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
           const ct = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— in che sezione lo metto? —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k, selected: a.category === k }, l)));
           const el = box("👤 Nuovo cliente", n, ph, ad, ct, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
@@ -4888,7 +4890,7 @@ function cmdCard(full, auto) {
         }
         if (a.type === "job") {
           const cid = clients.some((c) => c.id === a.client_id) ? a.client_id : "";
-          if (a.title && (cid || !a.new_client_name)) vs.push({ say: "Nuovo lavoro " + a.title + (cid ? " per " + nm(clients, cid, "name") : ""), save: async () => { chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: cid || null, title: String(a.title).trim(), address: a.address || null, status: ["todo", "doing", "done"].includes(a.status) ? a.status : "todo", created_by: S.p.id })); } }); else manual++;
+          if (a.title) vs.push({ say: "Nuovo lavoro " + a.title + (cid ? " per " + nm(clients, cid, "name") : a.new_client_name ? " per il cliente nuovo " + a.new_client_name : ""), needCat: !cid && !!a.new_client_name, cname: a.new_client_name, save: async (cat) => { let ncid = cid || null; if (!ncid && a.new_client_name) ncid = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.new_client_name).trim(), category: cat }).select().single()).id; chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: ncid, title: String(a.title).trim(), address: a.address || null, status: ["todo", "doing", "done"].includes(a.status) ? a.status : "todo", created_by: S.p.id })); } }); else manual++;
           const t = h("input", { value: a.title || "", placeholder: "Titolo del lavoro" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
           const cs = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— nessun cliente —"), a.new_client_name && !cid ? h("option", { value: "new", selected: true }, "➕ Nuovo cliente: " + a.new_client_name) : null, clients.map((c) => h("option", { value: c.id, selected: c.id === cid }, c.name)));
           const cc = h("select", { style: "margin-top:6px;display:" + (cs.value === "new" ? "block" : "none") }, h("option", { value: "" }, "— sezione del cliente nuovo —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k }, l)));
@@ -4912,13 +4914,22 @@ function cmdCard(full, auto) {
       out.replaceChildren(...els, ...(un.length ? [h("div", { class: "muted", style: "margin-top:8px;white-space:pre-wrap" }, "❓ " + un.join("\n❓ "))] : []), ...(!els.length && !un.length ? [h("div", { class: "muted" }, "Non ho capito: riprova con altre parole.")] : []));
       const byVoice = auto || spoken; spoken = false;
       if (byVoice && els.length) {
-        if (!manual && vs.length && !un.length) {
-          const sentence = vs.map((x) => x.say).join(". ") + ". Salvo?";
+        let okAll = !manual && vs.length > 0;
+        if (okAll) for (const x of vs) if (x.needCat) {
+          await vSay("In che sezione metto il cliente " + x.cname + "? Privato, azienda, comune, condominio o altro?");
+          let c = catFrom(await vListen(8000));
+          if (!c) { await vSay("Non ho capito. Dimmi: privato, azienda, comune, condominio o altro."); c = catFrom(await vListen(8000)); }
+          if (!c) { okAll = false; break; }
+          x.cat = c;
+        }
+        if (okAll) {
+          const note = un.length ? "Nota: " + un.slice(0, 2).map((t) => String(t).slice(0, 120)).join(". ") + ". " : "";
+          const sentence = vs.map((x) => x.say).join(". ") + ". " + note + "Salvo?";
           out.append(h("div", { class: "muted", style: "margin-top:8px" }, "🔊 " + sentence + " (di' sì o no)"));
           await vSay(sentence);
           const ans = await vListenYN();
           if (ans === "si") {
-            try { for (const x of vs) await x.save(); ta.value = ""; out.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ Salvato. Da controllare a fine giornata.")); await vSay("Fatto, salvato. Lo trovi da controllare."); }
+            try { for (const x of vs) await x.save(x.cat); ta.value = ""; out.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ Salvato. Da controllare a fine giornata.")); await vSay("Fatto, salvato. Lo trovi da controllare."); }
             catch (e) { out.append(h("div", { style: "color:#B00020;margin-top:8px" }, String((e && e.message) || e))); await vSay("Non sono riuscito a salvare. Controlla lo schermo."); }
           } else if (ans === "no") { ta.value = ""; out.replaceChildren(h("div", { class: "muted" }, "Annullato.")); await vSay("Annullato."); }
           else await vSay("Non ho sentito la risposta. Lascio i dati sullo schermo per confermare.");
