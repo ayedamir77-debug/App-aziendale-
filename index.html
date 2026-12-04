@@ -1994,7 +1994,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "comanda") go({ t: "cmd" }); else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "comanda") { S.cmdAuto = true; go({ t: "cmd" }); } else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
@@ -4805,12 +4805,13 @@ async function homeView() {
 }
 
 
-function cmdView() { return [h("h1", {}, "🎙️ Comanda"), cmdCard(true)]; }
+function cmdView() { const auto = !!S.cmdAuto; S.cmdAuto = false; return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto)]; }
 /* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
-function cmdCard(full) {
+function cmdCard(full, auto) {
   const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
   const out = h("div");
-  const mic = micButton(ta, () => {});
+  let silT = null;
+  const mic = micButton(ta, () => { if (!auto) return; clearTimeout(silT); silT = setTimeout(() => { if (ta.value.trim()) { try { mic.stop && mic.stop(); } catch { /* già fermo */ } run(); } }, 2500); });
   const send = h("button", { class: "primary", style: "flex:1;margin-top:0;height:44px" }, "➡️ Esegui");
   const nm = (arr, id, k) => { const x = arr.find((y) => y.id === id); return x ? x[k] : null; };
   const box = (title, ...kids) => h("div", { class: "card", style: "margin:8px 0 0;border:1px solid #C9D3F0" }, h("strong", { style: "display:block;margin-bottom:6px" }, title), ...kids);
@@ -4876,6 +4877,7 @@ function cmdCard(full) {
     send.disabled = false;
   };
   send.onclick = run;
+  if (auto && mic.btn) setTimeout(() => { try { mic.btn.click(); } catch { /* il telefono può chiedere un tocco */ } }, 500);
   return h("div", { class: "card" }, h("div", { class: "muted", style: "font-size:13px" }, "Detta o scrivi: rapportino, nuovo cliente, nuovo lavoro. Prima di salvare controlli tu."),
     ta, h("div", { class: "btns", style: "margin:0" }, mic.btn, send), mic.st, out);
 }
