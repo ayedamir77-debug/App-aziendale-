@@ -2,7 +2,7 @@
 // Pagina e file dell'app: prima la rete (così gli aggiornamenti arrivano subito), se manca la rete usa la copia salvata.
 // Librerie esterne (Supabase, OCR, PDF): copia salvata, aggiornata in sottofondo.
 // Le chiamate ai dati (Supabase) non vengono mai salvate.
-const CACHE = 'app-azienda-v215';
+const CACHE = 'app-azienda-v216';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k !== CACHE) await caches.delete(k);
@@ -38,11 +38,8 @@ const tipoDa = (u) => { try { return new URL(u, self.location.href).searchParams
 self.addEventListener('push', (e) => {
   let d = {}; try { d = e.data ? e.data.json() : {}; } catch { try { d = { body: e.data.text() }; } catch { d = {}; } }
   const t = tipoDa(d.url || ''), st = STILI[t] || {}, title = String(d.title || 'Light Project'), body = String(d.body || 'Hai una nuova notifica: apri l\'app per vederla.');
-  const full = { body, icon: 'icon-192.png', badge: 'badge-96.png', vibrate: st.vibrate, tag: st.tag, renotify: !!st.tag, actions: t ? [{ action: 'open', title: 'Apri' }] : [], data: { url: d.url || './', n: t } };
-  e.waitUntil((async () => {
-    try { await self.registration.showNotification(title, full); }
-    catch { await self.registration.showNotification(title, { body, icon: 'icon-192.png', data: { url: d.url || './', n: t } }); }
-  })());
+  const full = { body, icon: 'icon-192.png', badge: 'badge-96.png', vibrate: st.vibrate, data: { url: d.url || './', n: t } };
+  e.waitUntil(self.registration.showNotification(title, full).catch(() => self.registration.showNotification(title, { body, data: { url: d.url || './', n: t } })));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
