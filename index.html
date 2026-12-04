@@ -2597,12 +2597,11 @@ async function vehicleView(sub) {
     return h("div", { class: "card tap", role: "button", tabindex: "0", style: late ? "border-color:#E08A00" : "", onclick: () => go({ t: "vdlForm", vid: v.id, id: d.id }) },
       h("div", { class: "row" }, h("strong", {}, d.kind), h("span", { class: late ? "when" : "muted", style: late ? "color:#A32121" : "" }, late ? "Scaduto " + fdate(d.due_date) : fdate(d.due_date))), d.notes ? h("div", { class: "muted" }, d.notes) : null); };
   return [h("h1", {}, v.name), h("p", { class: "muted" }, [v.plate, v.kind].filter(Boolean).join(" · ")), v.notes ? h("div", { class: "card", style: "white-space:pre-wrap" }, v.notes) : null,
-    h("h2", {}, "Scadenze"), open.length ? open.map(dcard) : h("p", {}, "Nessuna scadenza da fare."),
-    h("button", { class: "secondary", style: "width:100%", onclick: () => go({ t: "vdlForm", vid: v.id }) }, "+ Scadenza"),
+    h("button", { class: "ok", style: "width:100%;margin:10px 0", onclick: () => go({ t: "fuelForm", vid: v.id }) }, "➕ Nuova spesa (carburante, assicurazione, tagliando…)"),
+    h("h2", {}, "Scadenze"), open.length ? open.map(dcard) : h("p", { class: "muted" }, "Nessuna scadenza: si crea da sola quando registri assicurazione, bollo, tagliando o revisione."),
     done.length ? [h("h2", {}, "Fatte"), done.slice(-5).reverse().map(dcard)] : null,
     h("h2", {}, "Scontrini e documenti"),
     h("div", { class: "note", style: "margin-top:0;white-space:pre-line" }, "Spesa questo mese: " + money(sum(docs.filter((d) => (d.doc_date || "") >= ms))) + " · quest'anno: " + money(sum(docs.filter((d) => (d.doc_date || "") >= ys))) + (() => { const L = (a) => r2(a.reduce((t, d) => t + (Array.isArray(d.items) ? d.items.filter((x) => x && x.unit === "L").reduce((u, x) => u + (Number(x.qty) || 0), 0) : 0), 0)); const lm = L(docs.filter((d) => (d.doc_date || "") >= ms)), ly = L(docs.filter((d) => (d.doc_date || "") >= ys)); return ly ? "\nCarburante: " + lm + " L questo mese · " + ly + " L quest'anno" : ""; })()),
-    h("button", { class: "ok", style: "width:100%;margin:10px 0", onclick: () => go({ t: "fuelForm", vid: v.id }) }, "⛽ Nuova spesa (carburante, assicurazione, tagliando…)"),
     docs.length ? docs.map((d) => docItem(d, false)) : h("p", {}, "Nessuno scontrino ancora."),
     OWNER() ? [h("button", { class: "secondary", style: "width:100%;margin-top:18px", onclick: () => go({ t: "vehForm", id: v.id }) }, "Modifica mezzo"),
       delBtn("Eliminare questo mezzo e le sue scadenze? Gli scontrini restano nell'archivio.", async () => { chk(await sb.from("vehicles").delete().eq("id", v.id)); })] : null];
@@ -2657,18 +2656,22 @@ async function fuelForm(sub) {
   };
   return [h("h1", {}, "Spesa del mezzo"),
     h("label", { for: "f_v" }, "Mezzo"), h("select", { id: "f_v" }, h("option", { value: "" }, "— scegli —"), vs.map((v) => h("option", { value: v.id, selected: sub.vid === v.id }, v.name + (v.plate ? " · " + v.plate : "")))),
-    h("label", { for: "f_t" }, "Che spesa è"), h("select", { id: "f_t", onchange: () => { $("f_lw").style.display = $("f_t").value === "Carburante" ? "" : "none"; } }, ["Carburante", "Assicurazione", "Bollo", "Tagliando", "Revisione", "Gomme", "Riparazione", "Altro"].map((x) => h("option", { value: x }, x))),
+    h("label", { for: "f_t" }, "Che spesa è"), h("select", { id: "f_t", onchange: () => { $("f_lw").style.display = $("f_t").value === "Carburante" ? "" : "none"; $("f_sw").style.display = ["Assicurazione", "Bollo", "Tagliando", "Revisione", "Gomme"].includes($("f_t").value) ? "" : "none"; } }, ["Carburante", "Assicurazione", "Bollo", "Tagliando", "Revisione", "Gomme", "Riparazione", "Altro"].map((x) => h("option", { value: x }, x))),
     h("label", { for: "f_f" }, "Foto dello scontrino o della ricevuta"), file,
     h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo, data, numero e litri dalla foto"), say,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "f_a" }, "Importo €"), h("input", { id: "f_a", type: "number", inputmode: "decimal", step: "0.01" })), h("div", {}, h("label", { for: "f_d" }, "Data"), h("input", { id: "f_d", type: "date", value: isoDay(new Date()) }))),
     h("label", { for: "f_n" }, "Numero dello scontrino"), h("input", { id: "f_n", placeholder: "es. 0123-0456", autocomplete: "off" }),
     h("div", { id: "f_lw" }, h("label", { for: "f_l" }, "Litri"), h("input", { id: "f_l", type: "number", inputmode: "decimal", step: "0.01", placeholder: "es. 32,41" })),
+    h("div", { id: "f_sw", style: "display:none" }, h("label", { for: "f_s" }, "Prossima scadenza (facoltativa)"), h("input", { id: "f_s", type: "date" }), h("p", { class: "muted", style: "margin:4px 0 0" }, "Se la metti, nei Mezzi compare il promemoria.")),
     h("p", { class: "muted" }, "La foto viene archiviata nei Documenti con un nome standard e collegata al mezzo."),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
       const f = file.files[0]; if (!f) throw new Error("Serve la foto dello scontrino"); const vid = $("f_v").value; if (!vid) throw new Error("Scegli il mezzo");
       const amt = numOrNull($("f_a").value); if (amt == null) throw new Error("Scrivi l'importo");
       const v = vs.find((x) => x.id === vid);
-      await uploadDoc(f, "scontrino", null, null, { party: $("f_t").value + " " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined, items: $("f_t").value === "Carburante" && numOrNull($("f_l").value) != null ? [{ desc: S.fuelProd || "Carburante", qty: numOrNull($("f_l").value), unit: "L" }] : undefined }); });
+      const tipo = $("f_t").value, scad = $("f_s") ? $("f_s").value : "";
+      await uploadDoc(f, "scontrino", null, null, { party: $("f_t").value + " " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined, items: $("f_t").value === "Carburante" && numOrNull($("f_l").value) != null ? [{ desc: S.fuelProd || "Carburante", qty: numOrNull($("f_l").value), unit: "L" }] : undefined });
+      if (scad && ["Assicurazione", "Bollo", "Tagliando", "Revisione", "Gomme"].includes(tipo)) { try { await sb.from("vehicle_deadlines").update({ done: true }).eq("vehicle_id", vid).eq("kind", tipo).eq("done", false); chk(await sb.from("vehicle_deadlines").insert({ company_id: S.p.company_id, vehicle_id: vid, kind: tipo, due_date: scad, done: false })); } catch { /* la spesa è salvata comunque */ } }
+    });
       if (ok) back(); else e.target.disabled = false; } }, "Salva")];
 }
 
@@ -3427,7 +3430,7 @@ const docSplit = (d) => Array.isArray(d.items) && d.items.filter((x) => x && x.d
 const docYear = (d) => String(d.doc_date || d.created_at || "").slice(0, 4);
 async function docsView() {
   const term = String(S.dq || "").replace(/[,()"\\*%]/g, " ").replace(/\s+/g, " ").trim();
-  let q = sb.from("documents").select("id,kind,title,file_name,file_path,mime,size,amount,doc_date,paid,counterparty,doc_number,created_at,uploaded_by,job_id,items,jobs(title,client_id,clients(name)),profiles(full_name)")
+  let q = sb.from("documents").select("id,kind,title,file_name,file_path,mime,size,amount,doc_date,paid,counterparty,doc_number,created_at,uploaded_by,job_id,vehicle_id,items,jobs(title,client_id,clients(name)),profiles(full_name)")
     .order("doc_date", { ascending: false, nullsFirst: false }).order("created_at", { ascending: false }).limit(1000);
   if (term) q = q.or(["file_name", "title", "counterparty", "doc_number", "ocr_text"].map((c) => c + '.ilike."*' + term + '*"').join(","));
   const all = chk(await q);
