@@ -4790,7 +4790,7 @@ async function homeView() {
   const tile = (lab, val) => h("div", { style: "flex:1;background:#E8ECF8;border-radius:10px;padding:8px 10px" }, h("div", { class: "muted", style: "font-size:12px" }, lab), h("div", { style: "font-size:20px;font-weight:700;color:#02175A" }, val));
   const giorn = h("div", { class: "card" },
     h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", { style: "font-size:17px" }, isOwner ? "La giornata della ditta" : "La tua giornata"), chip(nrep + " su " + ntot + (ntot === 1 ? " rapportino" : " rapportini"), nrep === ntot && ntot > 0)),
-    h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
+    isOwner ? null : h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
     ...people.map(person));
   const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
   const lm = lastMsg[0];
