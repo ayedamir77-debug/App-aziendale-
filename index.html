@@ -2549,6 +2549,12 @@ async function aiContext() {
     ctx.push("Fatture recenti:\n" + inv.map((i) => "- " + i.direction + " " + (i.number || "") + " " + i.counterparty + " " + i.total + "€ " + (i.paid ? "pagata" : "da saldare" + (i.due_date ? " scad. " + i.due_date : ""))).join("\n")); } catch { /* ufficio non attivo */ } }
   return ctx.join("\n\n");
 }
+/* legge uno scontrino con l'IA (totale, data, numero, esercente, litri); solo foto */
+async function aiReadReceipt(blob) {
+  const jb = await prepFile(blob.name ? blob : new File([blob], "s.jpg", { type: blob.type || "image/jpeg" }));
+  const mime = /png/.test(jb.type) ? "image/png" : "image/jpeg";
+  return aiCall({ task: "scontrino", mime, b64: await toB64(jb), __fn: "ai-scontrino" });
+}
 async function aiReadFile(blob, mime) { return aiCall({ task: "doc", mime, b64: await toB64(blob) }); }
 
 /* ---------- posizione alla timbratura ---------- */
@@ -2633,23 +2639,34 @@ async function fuelForm(sub) {
   const say = h("p", { class: "muted" }), file = h("input", { id: "f_f", type: "file", accept: "image/*,application/pdf", capture: "environment", style: "height:auto;padding:12px" });
   const readIt = async () => {
     const f = file.files[0]; if (!f) { alert("Prima scatta o scegli la foto dello scontrino."); return; }
-    try { const txt = await readDocument({ file: f }, (t) => { say.textContent = t; });
+    try {
+      if (f.type.startsWith("image/")) {   // prima provo con l'IA (legge molto meglio); se non è accesa uso la lettura semplice
+        try {
+          say.textContent = "Leggo lo scontrino con l'IA…"; const a = await aiReadReceipt(f);
+          if (a && (a.amount != null || a.number)) {
+            if (a.amount != null) $("f_a").value = a.amount; if (a.date) $("f_d").value = a.date; if (a.number) $("f_n").value = a.number; if (a.party) S.fuelParty = a.party;
+            say.textContent = "Letto: " + (a.amount != null ? money(a.amount) : "importo?") + (a.date ? " del " + fdate(a.date) : "") + (a.number ? " · n. " + a.number : " · numero non trovato") + (a.liters ? " · " + a.liters + " L" : "") + ". Controlla prima di salvare."; return;
+          }
+        } catch { /* IA spenta o errore: provo la lettura semplice */ }
+      }
+      const txt = await readDocument({ file: f }, (t) => { say.textContent = t; });
       const r = parseDoc(txt, { own: { name: co().name, vat: co().vat_number }, clients: [], today: new Date() });
-      if (r.amount != null) $("f_a").value = r.amount; if (r.date) $("f_d").value = r.date;
-      say.textContent = r.amount != null ? "Letto: " + money(r.amount) + (r.date ? " del " + fdate(r.date) : "") + ". Controlla prima di salvare." : "Non sono riuscito a leggere l'importo: scrivilo tu.";
+      if (r.amount != null) $("f_a").value = r.amount; if (r.date) $("f_d").value = r.date; if (r.number) $("f_n").value = r.number;
+      say.textContent = r.amount != null ? "Letto: " + money(r.amount) + (r.date ? " del " + fdate(r.date) : "") + ". Controlla prima di salvare (lettura semplice: accendi l'IA per più precisione)." : "Non sono riuscito a leggere l'importo: scrivilo tu.";
     } catch (e) { say.textContent = "Lettura non riuscita: scrivi l'importo a mano."; }
   };
   return [h("h1", {}, "Scontrino carburante"),
     h("label", { for: "f_v" }, "Mezzo"), h("select", { id: "f_v" }, h("option", { value: "" }, "— scegli —"), vs.map((v) => h("option", { value: v.id, selected: sub.vid === v.id }, v.name + (v.plate ? " · " + v.plate : "")))),
     h("label", { for: "f_f" }, "Foto dello scontrino"), file,
-    h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo e data dalla foto"), say,
+    h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo, data e numero dalla foto"), say,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "f_a" }, "Importo €"), h("input", { id: "f_a", type: "number", inputmode: "decimal", step: "0.01" })), h("div", {}, h("label", { for: "f_d" }, "Data"), h("input", { id: "f_d", type: "date", value: isoDay(new Date()) }))),
+    h("label", { for: "f_n" }, "Numero dello scontrino"), h("input", { id: "f_n", placeholder: "es. 0123-0456", autocomplete: "off" }),
     h("p", { class: "muted" }, "La foto viene archiviata nei Documenti con un nome standard e collegata al mezzo."),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
       const f = file.files[0]; if (!f) throw new Error("Serve la foto dello scontrino"); const vid = $("f_v").value; if (!vid) throw new Error("Scegli il mezzo");
       const amt = numOrNull($("f_a").value); if (amt == null) throw new Error("Scrivi l'importo");
       const v = vs.find((x) => x.id === vid);
-      await uploadDoc(f, "scontrino", null, null, { party: "Carburante " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid }); });
+      await uploadDoc(f, "scontrino", null, null, { party: "Carburante " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined }); });
       if (ok) back(); else e.target.disabled = false; } }, "Salva scontrino")];
 }
 
@@ -3517,6 +3534,18 @@ async function docEditForm(id) {
   const nodes = [
     h("h1", {}, "Modifica documento"),
     h("p", { class: "muted", style: "word-break:break-all" }, d.file_name || ""),
+    /^image\//.test(d.mime || "") ? h("div", {}, h("button", { class: "secondary", style: "width:100%", onclick: async (e) => {
+      const b = e.target, sx = $("erd"); b.disabled = true; sx.textContent = "Leggo la foto con l'IA…";
+      try {
+        const dl = await sb.storage.from("docs").download(d.file_path); if (dl.error) throw dl.error;
+        const blob = dl.data; let a;
+        if ($("ek").value === "scontrino") a = await aiReadReceipt(blob);
+        else { const r = await aiReadFile(blob, blob.type || d.mime); a = { party: r.party, number: r.number, date: r.date, amount: r.amount }; }
+        if (a.party && $("ek").value !== "scontrino") $("ep").value = a.party; if (a.number) $("en").value = a.number; if (a.date) $("ed").value = a.date; if (a.amount != null) $("ea").value = a.amount;
+        if (a.party && $("ek").value === "scontrino" && !/^carburante/i.test($("ep").value || "")) $("ep").value = a.party;
+        upd(); sx.textContent = "Letto: controlla i campi qui sotto e premi «Salva modifiche».";
+      } catch (er) { sx.textContent = "Non riesco a leggerla: " + (er.message || er); }
+      b.disabled = false; } }, "🔍 Rileggi la foto con l'IA"), h("p", { class: "muted", id: "erd", style: "margin:4px 0 0" }, "")) : null,
     h("label", { for: "ek" }, "Tipo"), h("select", { id: "ek", onchange: upd }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === d.kind }, l))),
     h("label", { for: "ep" }, "Cliente / fornitore"), h("input", { id: "ep", value: d.counterparty || "", list: "dl_ec", oninput: upd }), h("datalist", { id: "dl_ec" }, clients.map((c) => h("option", { value: c.name }))),
     h("label", { for: "en" }, "Numero documento"), h("input", { id: "en", value: d.doc_number || "", oninput: upd }),
