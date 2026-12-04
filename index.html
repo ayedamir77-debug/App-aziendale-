@@ -2646,7 +2646,7 @@ async function fuelForm(sub) {
         try {
           say.textContent = "Leggo lo scontrino con l'IA…"; const a = await aiReadReceipt(f);
           if (a && (a.amount != null || a.number)) {
-            if (a.amount != null) $("f_a").value = a.amount; if (a.date) $("f_d").value = a.date; if (a.number) $("f_n").value = a.number; if (a.party) S.fuelParty = a.party; if (a.liters != null) $("f_l").value = a.liters; S.fuelProd = a.product || "";
+            if (a.amount != null) $("f_a").value = a.amount; if (a.date) $("f_d").value = a.date; if (a.number) $("f_n").value = a.number; if (a.party && $("f_p")) $("f_p").value = a.party; if (a.liters != null) $("f_l").value = a.liters; S.fuelProd = a.product || "";
             say.textContent = "Letto: " + (a.amount != null ? money(a.amount) : "importo?") + (a.date ? " del " + fdate(a.date) : "") + (a.number ? " · n. " + a.number : " · numero non trovato") + (a.liters ? " · " + a.liters + " L" : "") + ". Controlla prima di salvare."; return;
           }
         } catch { /* IA spenta o errore: provo la lettura semplice */ }
@@ -2663,6 +2663,7 @@ async function fuelForm(sub) {
     h("label", { for: "f_f" }, "Foto dello scontrino o della ricevuta"), file,
     h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo, data, numero e litri dalla foto"), say,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "f_a" }, "Importo €"), h("input", { id: "f_a", type: "number", inputmode: "decimal", step: "0.01" })), h("div", {}, h("label", { for: "f_d" }, "Data"), h("input", { id: "f_d", type: "date", value: isoDay(new Date()) }))),
+    h("label", { for: "f_p" }, "Distributore / compagnia"), h("input", { id: "f_p", placeholder: "es. Enilive, IP, Q8, UnipolSai", list: "dl_fp", autocomplete: "off" }), h("datalist", { id: "dl_fp" }, ["Enilive", "Eni", "IP", "Q8", "Tamoil", "Esso", "Shell", "Unipol", "Generali", "Allianz"].map((x) => h("option", { value: x }))),
     h("label", { for: "f_n" }, "Numero dello scontrino"), h("input", { id: "f_n", placeholder: "es. 0123-0456", autocomplete: "off" }),
     h("div", { id: "f_lw" }, h("label", { for: "f_l" }, "Litri"), h("input", { id: "f_l", type: "number", inputmode: "decimal", step: "0.01", placeholder: "es. 32,41" })),
     h("div", { id: "f_sw", style: "display:none" }, h("label", { for: "f_s" }, "Prossima scadenza (facoltativa)"), h("input", { id: "f_s", type: "date" }), h("p", { class: "muted", style: "margin:4px 0 0" }, "Se la metti, nei Mezzi compare il promemoria.")),
@@ -2672,7 +2673,7 @@ async function fuelForm(sub) {
       const amt = numOrNull($("f_a").value); if (amt == null) throw new Error("Scrivi l'importo");
       const v = vs.find((x) => x.id === vid);
       const tipo = $("f_t").value, scad = $("f_s") ? $("f_s").value : "";
-      await uploadDoc(f, "scontrino", null, null, { party: $("f_t").value + " " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined, items: $("f_t").value === "Carburante" && numOrNull($("f_l").value) != null ? [{ desc: S.fuelProd || "Carburante", qty: numOrNull($("f_l").value), unit: "L" }] : undefined });
+      await uploadDoc(f, "scontrino", null, null, { party: $("f_p").value.trim() || $("f_t").value + " " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined, items: $("f_t").value === "Carburante" && numOrNull($("f_l").value) != null ? [{ desc: S.fuelProd || "Carburante", qty: numOrNull($("f_l").value), unit: "L" }] : undefined });
       if (scad && ["Assicurazione", "Bollo", "Tagliando", "Revisione", "Gomme"].includes(tipo)) { try { await sb.from("vehicle_deadlines").update({ done: true }).eq("vehicle_id", vid).eq("kind", tipo).eq("done", false); chk(await sb.from("vehicle_deadlines").insert({ company_id: S.p.company_id, vehicle_id: vid, kind: tipo, due_date: scad, done: false })); } catch { /* la spesa è salvata comunque */ } }
     });
       if (ok) back(); else e.target.disabled = false; } }, "Salva")];
