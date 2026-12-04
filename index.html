@@ -840,7 +840,6 @@ async function reportsView() {
     if (foc) setTimeout(() => { const e = document.getElementById("rp_" + r.id); if (e) e.scrollIntoView({ block: "center" }); S.repFocus = null; }, 500);
     return h("div", { class: "card", id: "rp_" + r.id, style: foc ? "outline:3px solid #FFB800" : "" },
       h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? dur(r.minutes * 60000) : "")),
-      r.needs_check ? h("div", { style: "background:#FFF1D6;color:#7A4B00;font-weight:600;font-size:13px;border-radius:8px;padding:4px 8px;margin:4px 0" }, "⚠️ Da controllare: salvato a voce") : null,
       r.jobs && r.jobs.title ? h("a", { class: "when", href: "#", onclick: (e) => { e.preventDefault(); go({ t: "job", id: r.job_id }); } }, (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " · " : "") + r.jobs.title) : null,
       r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ") + (r.minutes != null ? " · stesse ore per tutti" : "")) : null,
       r.summary ? h("div", { style: "white-space:pre-wrap;margin:8px 0" }, r.summary) : null,
@@ -932,7 +931,7 @@ async function reportForm(sub) {
   };
   const stash = () => { if (rep) return; sk("rep_draft", JSON.stringify({ day: $("r_day") && $("r_day").value, job_id: $("r_job") && $("r_job").value, lock: !!pre.lock, summary: $("r_sum") && $("r_sum").value, with_ids: [...withSet], materials: mats })); };
   const hoursBox = h("div", { class: "muted" }, "");
-  let minutes = rep ? rep.minutes : (pre.cmdMin != null ? Number(pre.cmdMin) : null), manual = !rep && pre.cmdMin != null;
+  let minutes = rep ? rep.minutes : null, manual = false;
   const calcHours = async () => {
     const d = $("r_day").value; if (!d) return;
     const a = new Date(d + "T00:00:00"), b = new Date(a.getTime() + 864e5);
@@ -941,7 +940,7 @@ async function reportForm(sub) {
     if (!manual) minutes = rows.length ? Math.round(ms / 60000) : (rep ? rep.minutes : null);
     hoursBox.textContent = rows.length ? "Ore timbrate quel giorno: " + dur(ms) : "Nessuna timbratura quel giorno.";
   };
-  const manBox = h("div", { style: "font-weight:700;margin:6px 0" }, rep && rep.minutes != null ? "Totale ore: " + dur(rep.minutes * 60000) : (!rep && pre.cmdMin != null ? "Totale ore: " + dur(Number(pre.cmdMin) * 60000) : ""));
+  const manBox = h("div", { style: "font-weight:700;margin:6px 0" }, rep && rep.minutes != null ? "Totale ore: " + dur(rep.minutes * 60000) : "");
   const calcMan = () => {
     const f = $("r_from").value, t = $("r_to").value; if (!f || !t) return;
     const [fh, fm] = f.split(":").map(Number), [th, tm] = t.split(":").map(Number);
@@ -1092,7 +1091,7 @@ async function reportForm(sub) {
           m.stocked = true;
         }
         for (const c of cm) { const o = mats.find((m) => (m.desc || "").trim() === c.desc && m.src === c.src); if (o && o.stocked) c.stocked = true; }
-        const row = { day, job_id: jobId, summary: summary || null, with_ids: [...withSet], materials: cm, minutes, needs_check: false };
+        const row = { day, job_id: jobId, summary: summary || null, with_ids: [...withSet], materials: cm, minutes };
         if (rep) chk(await sb.from("reports").update(row).eq("id", rep.id)); else { chk(await sb.from("reports").insert({ ...row, company_id: S.p.company_id, user_id: S.p.id })); pushNotify("tutti", "📝 Nuovo rapportino", chiSono() + (row.summary ? ": " + String(row.summary).replace(/\s+/g, " ").slice(0, 140) : ""), "rapportino"); }
         sk("rep_draft", "");
         /* aggiorna "Da tornare" nel lavoro */
@@ -4793,58 +4792,17 @@ async function homeView() {
     isOwner ? null : h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
     ...people.map(person));
   const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
-  let chkRows = [];
-  try {
-    const [rr, cc, jj] = await Promise.all([
-      sb.from("reports").select("id,user_id,day,summary,jobs(title,clients(name))").eq("needs_check", true).order("created_at", { ascending: false }).limit(30).then(chk).catch(() => []),
-      sb.from("clients").select("id,name").eq("needs_check", true).limit(30).then(chk).catch(() => []),
-      sb.from("jobs").select("id,title,created_by,clients(name)").eq("needs_check", true).limit(30).then(chk).catch(() => [])]);
-    chkRows = [
-      ...rr.filter((r) => isOwner || r.user_id === S.p.id).map((r) => ({ tb: "reports", id: r.id, ic: "📝", t: "Rapportino" + (r.jobs && r.jobs.title ? " · " + (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " — " : "") + r.jobs.title : " senza lavoro"), sub: (isOwner && r.user_id !== S.p.id ? nameOf(r.user_id) + " · " : "") + fDate(r.day) + (r.summary ? " · " + String(r.summary).replace(/\s+/g, " ").slice(0, 70) : ""), open: () => go({ t: "reportForm", id: r.id }) })),
-      ...cc.map((c) => ({ tb: "clients", id: c.id, ic: "👤", t: "Cliente · " + c.name, sub: "salvato a voce", open: () => go({ t: "client", id: c.id }) })),
-      ...jj.filter((j) => isOwner || j.created_by === S.p.id).map((j) => ({ tb: "jobs", id: j.id, ic: "🔧", t: "Lavoro · " + j.title, sub: (j.clients && j.clients.name ? j.clients.name + " · " : "") + "salvato a voce", open: () => go({ t: "job", id: j.id }) }))];
-  } catch { /* colonne non ancora disponibili */ }
-  const daCtl = chkRows.length ? h("div", { class: "card", style: "border:2px solid #FFB800;background:#FFFBEF" },
-    h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "⚠️ Da controllare (" + chkRows.length + ")"),
-    h("div", { class: "muted", style: "font-size:13px;margin-bottom:4px" }, "Salvato a voce: controlla e approva."),
-    chkRows.map((x) => h("div", { style: "border-top:1px solid #E6D9B0;padding:8px 0" },
-      h("div", { class: "tap", role: "button", tabindex: "0", style: "font-weight:600", onclick: x.open }, x.ic + " " + x.t + " ›"),
-      h("div", { class: "muted", style: "font-size:13px;margin:2px 0 6px" }, x.sub),
-      h("button", { class: "ok", style: "height:40px;width:100%", onclick: async () => { if (await attempt(async () => { chk(await sb.from(x.tb).update({ needs_check: false }).eq("id", x.id)); })) render(); } }, "✅ Approva")))) : null;
   const lm = lastMsg[0];
   const chat = h("div", { class: "card", style: "padding:10px 14px" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
-    daCtl,
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
     giorn, lavori, chat];
   return nodes;
 }
 
-
-/* ---------- voce: parla e ascolta un sì/no (per la Comanda a mani libere) ---------- */
-const vVoice = () => {
-  try {
-    const vs = (speechSynthesis.getVoices() || []).filter((v) => /^it/i.test(v.lang));
-    const score = (v) => (/google/i.test(v.name) ? 4 : 0) + (v.localService === false ? 3 : 0) + (/natural|neural|enhanced|premium/i.test(v.name) ? 3 : 0) + (/^it[-_]IT/i.test(v.lang) ? 1 : 0);
-    return vs.sort((a, b) => score(b) - score(a))[0] || null;
-  } catch { return null; }
-};
-try { speechSynthesis.addEventListener("voiceschanged", () => { speechSynthesis.getVoices(); }); } catch { /* voce non disponibile */ }
-const vSay = (t) => new Promise((res) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; const v = vVoice(); if (v) u.voice = v; u.rate = 1.2; u.pitch = 1; u.onend = () => res(); u.onerror = () => res(); speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, 15000); } catch { res(); } });
-const vListen = (ms) => new Promise((res) => {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return res(null);
-  const r = new SR(); r.lang = "it-IT"; r.interimResults = false; r.continuous = false; let done = false;
-  const fin = (v) => { if (done) return; done = true; try { r.stop(); } catch { /* già fermo */ } res(v); };
-  r.onresult = (e) => fin(String((e.results[0] && e.results[0][0] && e.results[0][0].transcript) || "").toLowerCase());
-  r.onerror = () => fin(null); r.onend = () => fin(null); setTimeout(() => fin(null), ms || 9000);
-  try { r.start(); } catch { fin(null); }
-});
-const vListenYN = async () => { const t = await vListen(9000); if (!t) return null; return /\b(si|ok|okay|salva|conferma|certo)\b|sì|va bene/.test(t) ? "si" : /\b(no|annulla|stop|cancella)\b/.test(t) ? "no" : null; };
-const catFrom = (t) => { t = String(t || ""); return /privat/.test(t) ? "privato" : /condomin/.test(t) ? "condominio" : /comun|\bent[ei]\b/.test(t) ? "comune" : /aziend|ditta|societ/.test(t) ? "azienda" : /altro/.test(t) ? "altro" : null; };
-const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? " ora" : " ore") + (m % 60 ? " e " + (m % 60) + " minuti" : ""));
 
 /* ---------- meteo (Open-Meteo, gratuito, senza chiave) ---------- */
 const WX_CODES = { 0: ["☀️", "Sereno"], 1: ["🌤️", "Quasi sereno"], 2: ["⛅", "Poco nuvoloso"], 3: ["☁️", "Coperto"], 45: ["🌫️", "Nebbia"], 48: ["🌫️", "Nebbia"], 51: ["🌦️", "Pioviggine"], 53: ["🌦️", "Pioviggine"], 55: ["🌦️", "Pioviggine"], 61: ["🌧️", "Pioggia"], 63: ["🌧️", "Pioggia"], 65: ["🌧️", "Pioggia forte"], 66: ["🌧️", "Pioggia gelata"], 67: ["🌧️", "Pioggia gelata"], 71: ["🌨️", "Neve"], 73: ["🌨️", "Neve"], 75: ["🌨️", "Neve forte"], 77: ["🌨️", "Neve"], 80: ["🌦️", "Rovesci"], 81: ["🌧️", "Rovesci"], 82: ["⛈️", "Rovesci forti"], 85: ["🌨️", "Rovesci di neve"], 86: ["🌨️", "Rovesci di neve"], 95: ["⛈️", "Temporale"], 96: ["⛈️", "Temporale con grandine"], 99: ["⛈️", "Temporale con grandine"] };
