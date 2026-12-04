@@ -3529,6 +3529,7 @@ async function docEditForm(id) {
   const d = chk(await sb.from("documents").select("*").eq("id", id).single());
   const jobs = chk(await sb.from("jobs").select("id,title,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300));
   const clients = chk(await sb.from("clients").select("name").order("name"));
+  const vehs = await sb.from("vehicles").select("id,name,plate").order("name").then(chk).catch(() => []);
   const ext = ((d.file_name || "").split(".").pop() || "pdf").toLowerCase();
   const val = () => ({ kind: $("ek").value, date: $("ed").value || isoDay(new Date()), party: $("ep").value.trim(), number: $("en").value.trim(), amount: $("ea").value === "" ? null : num($("ea").value) });
   const prev = h("div", { class: "note", id: "enm", style: "word-break:break-all" }, "");
@@ -3553,7 +3554,8 @@ async function docEditForm(id) {
     h("label", { for: "en" }, "Numero documento"), h("input", { id: "en", value: d.doc_number || "", oninput: upd }),
     h("label", { for: "ed" }, "Data del documento"), h("input", { id: "ed", type: "date", value: d.doc_date || "", onchange: upd }),
     h("label", { for: "ea" }, "Importo totale €"), h("input", { id: "ea", type: "number", inputmode: "decimal", step: "0.01", value: d.amount != null ? d.amount : "", oninput: upd }),
-    h("label", { for: "ej", style: d.vehicle_id ? "display:none" : "" }, "Lavoro collegato"), d.vehicle_id ? h("p", { class: "muted", style: "margin:8px 0 0" }, "🚐 Collegato a un mezzo: non serve il lavoro.") : null, h("select", { "data-pk": "job", id: "ej", style: d.vehicle_id ? "display:none" : "" }, h("option", { value: "" }, "— nessuno —"), jobOpts(jobs, d.job_id)),
+    ...(d.vehicle_id || d.kind === "scontrino" ? [h("label", { for: "evh" }, "Mezzo"), h("select", { id: "evh" }, h("option", { value: "" }, "— nessun mezzo —"), vehs.map((x) => h("option", { value: x.id, selected: x.id === d.vehicle_id }, x.name + (x.plate ? " · " + x.plate : ""))))] : []),
+    ...(d.vehicle_id ? [] : [h("label", { for: "ej" }, "Lavoro collegato"), h("select", { "data-pk": "job", id: "ej" }, h("option", { value: "" }, "— nessuno —"), jobOpts(jobs, d.job_id))]),
     prev,
     ...(!d.vehicle_id && Array.isArray(d.items) && d.items.length ? [h("h2", {}, "✂️ Dividi il materiale tra più lavori"), h("div", { class: "card" },
       h("p", { class: "muted", style: "margin:0 0 8px" }, "Scegli il lavoro di ogni riga e premi il pulsante: le righe vanno nella lista materiali di quel lavoro."),
@@ -3571,7 +3573,7 @@ async function docEditForm(id) {
     h("button", { class: "primary", onclick: async (e) => {
       e.target.disabled = true;
       const ok = await attempt(async () => {
-        const v = val(), p = { kind: v.kind, counterparty: v.party || null, doc_number: v.number || null, doc_date: $("ed").value || null, amount: v.amount, job_id: $("ej").value || null };
+        const v = val(), p = { kind: v.kind, counterparty: v.party || null, doc_number: v.number || null, doc_date: $("ed").value || null, amount: v.amount, ...($("ej") ? { job_id: $("ej").value || null } : {}), ...($("evh") ? { vehicle_id: $("evh").value || null } : {}) };
         if ($("ern").checked) { p.file_name = await uniqueName(stdName(v, ext), id); p.title = p.file_name; }
         chk(await sb.from("documents").update(p).eq("id", id));
       });
