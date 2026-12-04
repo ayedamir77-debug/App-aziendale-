@@ -4743,13 +4743,14 @@ async function homeView() {
   const mineR = (r, id) => r.user_id === id || (r.with_ids || []).includes(id);
   const chip = (txt, ok) => h("span", { style: "font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;white-space:nowrap;background:" + (ok ? "#DDF3E4" : "#FFF1D6") + ";color:" + (ok ? "#14602B" : "#7A4B00") }, txt);
   const newRep = (job) => { if (job) sk("rep_draft", JSON.stringify({ day: dayS, job_id: job, lock: true, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); };
-  const openJob = (j) => { const mine = repsAll.find((r) => mineR(r, S.p.id) && r.job_id === j.id); if (mine) go({ t: "reportForm", id: mine.id }); else if (j.status !== "done") newRep(j.id); else go({ t: "job", id: j.id }); };
+  const seeReps = () => { S.repDay = dayS; S.repQ = ""; S.repCli = ""; S.repWho = ""; go({ t: "reports" }); };
+  const openJob = (j) => { const mine = repsAll.find((r) => mineR(r, S.p.id) && r.job_id === j.id); if (mine) seeReps(); else if (j.status !== "done") newRep(j.id); else go({ t: "job", id: j.id }); };
   const person = (m) => { const mr = repsAll.filter((r) => mineR(r, m.id)), mm = mr.reduce((t, r) => t + (Number(r.minutes) || 0), 0), mt = tesAll.filter((e) => e.user_id === m.id), mo = mt.find((e) => !e.ended_at);
     const ms = mm ? mm * 60000 : mt.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0);
     const jt = mr.map((r) => (today.find((j) => j.id === r.job_id) || {}).title).filter(Boolean)[0];
     const sub = jt || (mo ? "▶ timbrato dalle " + hhmm(mo.started_at) : mt.length ? "timbratura chiusa" : "nessuna ora ancora");
     const me = m.id === S.p.id;
-    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px", onclick: () => { if (me) { if (mr[0]) go({ t: "reportForm", id: mr[0].id }); else newRep(); } else go({ t: "reports" }); } },
+    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px", onclick: () => { if (me && !mr[0]) newRep(); else seeReps(); } },
       h("div", { style: "width:34px;height:34px;border-radius:50%;background:#02175A;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;font-weight:700;flex:none" }, ini(m.full_name)),
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, me && !isOwner ? "Tu" : me ? "Tu" : (m.full_name || "—")), h("div", { class: "muted", style: "font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, sub)),
       h("div", { style: "text-align:right" }, h("div", { style: "font-weight:600" }, mm || mt.length ? dur(ms) : "—"), chip(mr.length ? "Fatto ›" : "Da fare ›", !!mr.length))); };
