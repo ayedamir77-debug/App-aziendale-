@@ -2644,7 +2644,7 @@ async function fuelForm(sub) {
         try {
           say.textContent = "Leggo lo scontrino con l'IA…"; const a = await aiReadReceipt(f);
           if (a && (a.amount != null || a.number)) {
-            if (a.amount != null) $("f_a").value = a.amount; if (a.date) $("f_d").value = a.date; if (a.number) $("f_n").value = a.number; if (a.party) S.fuelParty = a.party;
+            if (a.amount != null) $("f_a").value = a.amount; if (a.date) $("f_d").value = a.date; if (a.number) $("f_n").value = a.number; if (a.party) S.fuelParty = a.party; if (a.liters != null) $("f_l").value = a.liters; S.fuelProd = a.product || "";
             say.textContent = "Letto: " + (a.amount != null ? money(a.amount) : "importo?") + (a.date ? " del " + fdate(a.date) : "") + (a.number ? " · n. " + a.number : " · numero non trovato") + (a.liters ? " · " + a.liters + " L" : "") + ". Controlla prima di salvare."; return;
           }
         } catch { /* IA spenta o errore: provo la lettura semplice */ }
@@ -2658,15 +2658,16 @@ async function fuelForm(sub) {
   return [h("h1", {}, "Scontrino carburante"),
     h("label", { for: "f_v" }, "Mezzo"), h("select", { id: "f_v" }, h("option", { value: "" }, "— scegli —"), vs.map((v) => h("option", { value: v.id, selected: sub.vid === v.id }, v.name + (v.plate ? " · " + v.plate : "")))),
     h("label", { for: "f_f" }, "Foto dello scontrino"), file,
-    h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo, data e numero dalla foto"), say,
+    h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: readIt }, "🔍 Leggi importo, data, numero e litri dalla foto"), say,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "f_a" }, "Importo €"), h("input", { id: "f_a", type: "number", inputmode: "decimal", step: "0.01" })), h("div", {}, h("label", { for: "f_d" }, "Data"), h("input", { id: "f_d", type: "date", value: isoDay(new Date()) }))),
     h("label", { for: "f_n" }, "Numero dello scontrino"), h("input", { id: "f_n", placeholder: "es. 0123-0456", autocomplete: "off" }),
+    h("label", { for: "f_l" }, "Litri"), h("input", { id: "f_l", type: "number", inputmode: "decimal", step: "0.01", placeholder: "es. 32,41" }),
     h("p", { class: "muted" }, "La foto viene archiviata nei Documenti con un nome standard e collegata al mezzo."),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
       const f = file.files[0]; if (!f) throw new Error("Serve la foto dello scontrino"); const vid = $("f_v").value; if (!vid) throw new Error("Scegli il mezzo");
       const amt = numOrNull($("f_a").value); if (amt == null) throw new Error("Scrivi l'importo");
       const v = vs.find((x) => x.id === vid);
-      await uploadDoc(f, "scontrino", null, null, { party: "Carburante " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined }); });
+      await uploadDoc(f, "scontrino", null, null, { party: "Carburante " + (v.plate || v.name), amount: amt, date: $("f_d").value || undefined, vehicle: vid, number: $("f_n").value.trim() || undefined, items: numOrNull($("f_l").value) != null ? [{ desc: S.fuelProd || "Carburante", qty: numOrNull($("f_l").value), unit: "L" }] : undefined }); });
       if (ok) back(); else e.target.disabled = false; } }, "Salva scontrino")];
 }
 
@@ -4157,7 +4158,7 @@ async function uploadDoc(f0, kind, title, jobId, m) {
   const up = await sb.storage.from("docs").upload(path, f, { contentType: f.type || "application/octet-stream" });
   if (up.error) throw up.error;
   const ins = await sb.from("documents").insert({ company_id: S.p.company_id, job_id: jobId || null, kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount != null ? m.amount : null,
-    doc_date: date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id, ...(m.phase ? { phase: m.phase } : {}), ...(m.vehicle ? { vehicle_id: m.vehicle } : {}) }).select("id").single();
+    doc_date: date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id, ...(m.phase ? { phase: m.phase } : {}), ...(m.items ? { items: m.items } : {}), ...(m.vehicle ? { vehicle_id: m.vehicle } : {}) }).select("id").single();
   if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
   if (kind === "fattura") pushOwner("📄 Nuova fattura", chiSono() + " ha caricato: " + name, "documento");   /* la parte fiscale la vede solo il titolare */
   else pushNotify("tutti", "📄 Nuovo documento", chiSono() + " ha caricato: " + name, "documento");
