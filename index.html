@@ -4811,7 +4811,7 @@ function cmdCard(full) {
   const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
   const out = h("div");
   const mic = micButton(ta, () => {});
-  const send = h("button", { class: "primary", style: "flex:1" }, "➡️ Esegui");
+  const send = h("button", { class: "primary", style: "flex:1;margin-top:0;height:44px" }, "➡️ Esegui");
   const nm = (arr, id, k) => { const x = arr.find((y) => y.id === id); return x ? x[k] : null; };
   const box = (title, ...kids) => h("div", { class: "card", style: "margin:8px 0 0;border:1px solid #C9D3F0" }, h("strong", { style: "display:block;margin-bottom:6px" }, title), ...kids);
   const done = (el, msg) => { el.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ " + msg)); };
