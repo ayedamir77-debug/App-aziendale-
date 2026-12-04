@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#02175A">
+<title>Comanda</title>
+<link rel="manifest" href="manifest-comanda.json">
+<link rel="icon" href="icon-192.png?v=3">
+<style>
+body{font-family:system-ui,sans-serif;margin:0;padding:28px 20px;background:#F3F6FC;color:#14202B;line-height:1.45}
+h1{color:#02175A;margin:0 0 8px}
+.c{background:#fff;border-radius:14px;padding:16px;margin-top:14px;border:1px solid #DDE2E6}
+a.b{display:block;text-align:center;background:#02175A;color:#fff;padding:14px;border-radius:10px;text-decoration:none;font-weight:700;margin-top:18px}
+</style>
+</head>
+<body>
+<h1>🎙️ Comanda</h1>
+<p id="msg">Apro la Comanda…</p>
+<div class="c" id="how" style="display:none">
+  <strong>Per avere l'icona «Comanda» sul telefono:</strong>
+  <ol>
+    <li>Tocca i tre puntini ⋮ di Chrome in alto a destra.</li>
+    <li>Tocca <b>Aggiungi a schermata Home</b> (o <b>Installa app</b>).</li>
+    <li>Conferma. Poi apri l'icona «Comanda» da lì.</li>
+  </ol>
+  <p style="margin:0">Dopo, puoi dire: «Ehi Google, apri Comanda».</p>
+</div>
+<a class="b" id="go" href="./?n=comanda" style="display:none">Apri la Comanda adesso</a>
+<script>
+  if (matchMedia("(display-mode: standalone)").matches || navigator.standalone) {
+    location.replace("./?n=comanda");
+  } else {
+    document.getElementById("msg").textContent = "Questa pagina serve a creare l'icona Comanda.";
+    document.getElementById("how").style.display = "block";
+    document.getElementById("go").style.display = "block";
+  }
+</script>
+</body>
+</html>
