@@ -1994,7 +1994,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "comanda") go({ t: "cmd" }); else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
