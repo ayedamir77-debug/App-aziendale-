@@ -2422,8 +2422,11 @@ async function radioView() {
       if (R.q) p.set("name", R.q); if (R.tag) p.set("tag", R.tag); if (R.cc) p.set("countrycode", R.cc);
       let r = (await radioFetch("/json/stations/search?" + p.toString())).map(toSt);
       if (!r.length && R.q && R.cc) { p.delete("countrycode"); r = (await radioFetch("/json/stations/search?" + p.toString())).map(toSt); }
+      if (R.q && /\s/.test(R.q)) {   // «disco radio» deve trovare anche «Discoradio» (scritto attaccato)
+        try { const pj = new URLSearchParams(p); pj.set("name", R.q.replace(/\s+/g, "")); const more = (await radioFetch("/json/stations/search?" + pj.toString())).map(toSt); const have2 = new Set(r.map((x) => x.url)); r = more.filter((x) => !have2.has(x.url)).concat(r); } catch { /* ok */ }
+      }
       if (R.q && (!R.cc || R.cc === "IT")) {   // aggiungo anche le stazioni del Piemonte con quel nome: così la versione locale è tra le prime
-        try { const pl = new URLSearchParams({ hidebroken: "true", limit: "30", order: "clickcount", reverse: "true", name: R.q, state: RADIO_ZONA.stato, countrycode: "IT" }); const loc = (await radioFetch("/json/stations/search?" + pl.toString())).map(toSt); const have = new Set(r.map((x) => x.url)); r = loc.filter((x) => !have.has(x.url)).concat(r); } catch { /* ok */ }
+        try { const pl = new URLSearchParams({ hidebroken: "true", limit: "30", order: "clickcount", reverse: "true", name: R.q, state: RADIO_ZONA.stato, countrycode: "IT" }); let loc = (await radioFetch("/json/stations/search?" + pl.toString())).map(toSt); if (/\s/.test(R.q)) { pl.set("name", R.q.replace(/\s+/g, "")); loc = loc.concat((await radioFetch("/json/stations/search?" + pl.toString())).map(toSt)); } const have = new Set(r.map((x) => x.url)); r = loc.filter((x) => !have.has(x.url)).concat(r); } catch { /* ok */ }
       }
       say.textContent = ""; show(zonaOrdina(r));
     } catch (e) { say.textContent = e.message || "Errore"; list.replaceChildren(); }
