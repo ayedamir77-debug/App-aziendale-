@@ -493,7 +493,7 @@ function menuGroups() {
     ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
-    ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat")])],
+    ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
     ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
@@ -2568,7 +2568,7 @@ async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clo
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  chat: chatView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
@@ -2716,6 +2716,26 @@ function chatBox(limit, tall) {
   return box;
 }
 function chatCard() { return h("div", { class: "card" }, h("div", { class: "row", style: "margin-bottom:8px" }, h("strong", {}, "💬 Chat dell'azienda"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(15, false)); }
+async function ideasView() {
+  const rows = chk(await sb.from("app_ideas").select("*").order("created_at", { ascending: false }).limit(300));
+  await loadTeam().catch(() => {});
+  const ta = h("textarea", { id: "idea_t", rows: "4", maxlength: "2000", placeholder: "Scrivi cosa cambieresti o cosa manca nell'app…" });
+  const nNew = rows.filter((r) => r.status === "new").length;
+  const card = (r) => h("div", { class: "card", style: r.status === "done" ? "opacity:.65" : "" },
+    h("div", { class: "row", style: "margin-bottom:4px" }, h("span", { class: "muted", style: "font-size:13px" }, (r.user_id === S.p.id ? "Tu" : (nameOf(r.user_id) || "Collega")) + " · " + fDT(r.created_at)), h("span", { class: "badge " + (r.status === "done" ? "b-done" : "b-doing") }, r.status === "done" ? "Fatta" : "Da fare")),
+    h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
+    h("div", { class: "btns", style: "margin-top:8px" },
+      h("button", { class: "secondary", style: "height:38px", onclick: async () => { if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: r.status === "done" ? "new" : "done" }).eq("id", r.id)); })) render(); } }, r.status === "done" ? "Rimetti da fare" : "✅ Segna fatta"),
+      (r.user_id === S.p.id || OWNER()) ? h("button", { class: "deny", style: "height:38px", onclick: async () => { if (confirm("Eliminare questa idea?") && await attempt(async () => { chk(await sb.from("app_ideas").delete().eq("id", r.id)); })) render(); } }, "Elimina") : null));
+  return [h("h1", {}, "Idee e modifiche"),
+    h("p", { class: "muted" }, "Hai un'idea o qualcosa che non va nell'app? Scrivila qui: la leggono tutti e Amir prova a farla."),
+    ta,
+    h("button", { class: "primary", style: "margin-top:10px", onclick: async (e) => { const body = ta.value.trim(); if (!body) { alert("Scrivi prima l'idea."); return; } e.target.disabled = true;
+      const ok = await attempt(async () => { chk(await sb.from("app_ideas").insert({ company_id: S.p.company_id, user_id: S.p.id, body })); pushNotify("tutti", "💡 Nuova idea per l'app", chiSono() + ": " + body.slice(0, 100), "chat"); });
+      if (ok) render(); else e.target.disabled = false; } }, "Invia l'idea"),
+    h("h2", {}, "Idee scritte (" + rows.length + (nNew ? ", " + nNew + " da fare" : "") + ")"),
+    rows.length ? rows.map(card) : h("p", { class: "muted" }, "Ancora nessuna idea: scrivi la prima.")];
+}
 async function chatView() { return [h("h1", {}, "Chat dell'azienda"), h("p", { class: "muted" }, "Tutto quello che scrivi lo leggono il titolare e tutti i colleghi."), chatBox(100, true)]; }
 
 /* ---------- avvio ---------- */
