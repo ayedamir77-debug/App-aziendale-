@@ -2000,6 +2000,12 @@ function deepLink(n) {
 try {
   const q0 = new URLSearchParams(location.search).get("n");
   if (q0) { history.replaceState(null, "", location.pathname); setTimeout(() => deepLink(q0), 900); }
+  let hiddenAt = 0;
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") { hiddenAt = Date.now(); return; }
+    if (S.p && lk("van_mode") === "1" && hiddenAt && Date.now() - hiddenAt > 15000 && !(S.sub && S.sub.t === "cmd")) { S.cmdAuto = true; go({ t: "cmd" }); }
+  });
+  if (!q0) setTimeout(() => { if (S.p && lk("van_mode") === "1" && !(S.sub && S.sub.t === "cmd")) { S.cmdAuto = true; go({ t: "cmd" }); } }, 1500);
   const clearNotifs = async () => { try { const reg = await navigator.serviceWorker.ready; (await reg.getNotifications()).forEach((n) => n.close()); } catch { /* ignora */ } };
   if ("serviceWorker" in navigator) { clearNotifs(); document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") clearNotifs(); }); }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", (e) => { if (e.data && e.data.go) deepLink(e.data.go); });
@@ -4818,7 +4824,12 @@ const vListenYN = () => new Promise((res) => {
 });
 const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? " ora" : " ore") + (m % 60 ? " e " + (m % 60) + " minuti" : ""));
 
-function cmdView() { const auto = !!S.cmdAuto; S.cmdAuto = false; return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto)]; }
+function cmdView() {
+  const auto = !!S.cmdAuto; S.cmdAuto = false;
+  const van = h("input", { type: "checkbox", checked: lk("van_mode") === "1", style: "width:24px;height:24px;flex:none", onchange: (e) => { sk("van_mode", e.target.checked ? "1" : ""); } });
+  return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto),
+    h("label", { class: "card", style: "display:flex;gap:12px;align-items:center" }, van, h("span", {}, h("strong", {}, "🚐 Modo furgone"), h("div", { class: "muted", style: "font-size:13px" }, "Quando apri l'app (anche dicendo «Ehi Google, apri Light Project») va subito qui e ascolta. Spegnilo quando non guidi.")))];
+}
 /* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
 function cmdCard(full, auto) {
   const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
