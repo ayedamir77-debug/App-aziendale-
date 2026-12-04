@@ -4832,7 +4832,15 @@ async function homeView() {
 
 
 /* ---------- voce: parla e ascolta un sì/no (per la Comanda a mani libere) ---------- */
-const vSay = (t) => new Promise((res) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; u.onend = () => res(); u.onerror = () => res(); speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, 15000); } catch { res(); } });
+const vVoice = () => {
+  try {
+    const vs = (speechSynthesis.getVoices() || []).filter((v) => /^it/i.test(v.lang));
+    const score = (v) => (/google/i.test(v.name) ? 4 : 0) + (v.localService === false ? 3 : 0) + (/natural|neural|enhanced|premium/i.test(v.name) ? 3 : 0) + (/^it[-_]IT/i.test(v.lang) ? 1 : 0);
+    return vs.sort((a, b) => score(b) - score(a))[0] || null;
+  } catch { return null; }
+};
+try { speechSynthesis.addEventListener("voiceschanged", () => { speechSynthesis.getVoices(); }); } catch { /* voce non disponibile */ }
+const vSay = (t) => new Promise((res) => { try { const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; const v = vVoice(); if (v) u.voice = v; u.rate = 1.2; u.pitch = 1; u.onend = () => res(); u.onerror = () => res(); speechSynthesis.cancel(); speechSynthesis.speak(u); setTimeout(res, 15000); } catch { res(); } });
 const vListen = (ms) => new Promise((res) => {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition; if (!SR) return res(null);
   const r = new SR(); r.lang = "it-IT"; r.interimResults = false; r.continuous = false; let done = false;
@@ -4943,11 +4951,11 @@ function cmdCard(full, auto) {
           await vSay(sentence);
           const ans = await vListenYN();
           if (ans === "si") {
-            try { for (const x of vs) await x.save(x.cat); ta.value = ""; out.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ Salvato. Da controllare a fine giornata.")); await vSay("Fatto, salvato. Lo trovi da controllare."); }
-            catch (e) { out.append(h("div", { style: "color:#B00020;margin-top:8px" }, String((e && e.message) || e))); await vSay("Non sono riuscito a salvare. Controlla lo schermo."); }
+            try { for (const x of vs) await x.save(x.cat); ta.value = ""; out.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ Salvato. Da controllare a fine giornata.")); await vSay("Fatto."); }
+            catch (e) { out.append(h("div", { style: "color:#B00020;margin-top:8px" }, String((e && e.message) || e))); await vSay("Non sono riuscito a salvare."); }
           } else if (ans === "no") { ta.value = ""; out.replaceChildren(h("div", { class: "muted" }, "Annullato.")); await vSay("Annullato."); }
-          else await vSay("Non ho sentito la risposta. Lascio i dati sullo schermo per confermare.");
-        } else await vSay("Ho bisogno che controlli lo schermo.");
+          else await vSay("Non ho sentito. Lascio tutto sullo schermo.");
+        } else await vSay("Controlla lo schermo.");
       }
     } catch (e) { out.replaceChildren(h("div", { style: "color:#B00020" }, String((e && e.message) || e))); }
     send.disabled = false;
