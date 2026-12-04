@@ -4724,12 +4724,29 @@ async function homeView() {
         h("h1", { style: "margin-top:4px" }, greet + ", " + first + "!"))),
     today.length ? h("p", {}, open.length ? "Oggi hai " + open.length + (open.length === 1 ? " lavoro" : " lavori") + " in programma." : "Tutti i lavori di oggi sono completati. Ottimo!") : null
   ];
-  const rLast = (() => { try { return JSON.parse(lk("radio_last") || "null") || radioFavs()[0] || null; } catch { return null; } })();
-  nodes.push(weatherCard(), h("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" },
-    h("button", { class: "secondary", style: "width:auto;margin:0;padding:0 16px;height:40px;border-radius:999px", onclick: () => { if (RP.cur) { if (RP.a.paused) RP.a.play().catch(() => {}); else RP.a.pause(); } else if (rLast) radioPlay(rLast); else go({ t: "radio" }); } }, "📻 " + (RP.cur ? (RP.a.paused ? "Riprendi" : "Pausa") : rLast ? "Radio ▶" : "Radio")),
-    ...radioFavs().slice(0, 4).map((f) => h("button", { class: "secondary", style: "width:auto;max-width:46%;margin:0;padding:0 14px;height:40px;border-radius:999px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap", onclick: () => radioPlay(f) }, "★ " + f.name)),
-    h("button", { class: "ghost", style: "width:auto;margin:0;padding:0 12px;height:40px", onclick: () => go({ t: "radio" }) }, radioFavs().length ? "Altre ›" : "★ Scegli le preferite ›")),
-  h("div", { style: "margin-top:12px" }, chatCard()));
+  const dayS = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0") + "-" + String(now.getDate()).padStart(2, "0");
+  const [tes, reps] = await Promise.all([
+    sb.from("time_entries").select("started_at,ended_at").eq("user_id", S.p.id).gte("started_at", t0.toISOString()).lt("started_at", t1.toISOString()).then(chk).catch(() => []),
+    sb.from("reports").select("id").eq("user_id", S.p.id).eq("day", dayS).limit(1).then(chk).catch(() => [])
+  ]);
+  const ms = tes.reduce((t, e) => t + ((e.ended_at ? new Date(e.ended_at) : now) - new Date(e.started_at)), 0);
+  const openTe = tes.find((e) => !e.ended_at);
+  const tile = (lab, val, sub, col) => h("div", { style: "background:#F3F5F7;border-radius:10px;padding:10px;min-width:0" }, h("div", { class: "muted", style: "font-size:12px" }, lab), h("div", { style: "font-size:20px;font-weight:600" }, val), h("div", { style: "font-size:12px;color:" + col }, sub));
+  const hhmm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  const giorn = h("div", { class: "card" },
+    h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", {}, "La tua giornata"), h("span", { class: "muted" }, "oggi")),
+    h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px" },
+      tile("Ore lavorate", tes.length ? dur(ms) : "0h 00m", openTe ? "▶ in corso da " + hhmm(openTe.started_at) : tes.length ? "timbratura chiusa" : "non hai timbrato", openTe ? "#14602B" : "#6B7580"),
+      tile("Rapportino", reps.length ? "Fatto" : "Da fare", reps.length ? "✓ inserito oggi" : "manca ancora", reps.length ? "#14602B" : "#7A4B00")),
+    h("div", { class: "muted", style: "font-size:13px;margin-bottom:2px" }, "Lavori di oggi (" + today.length + ")"),
+    today.length ? today.map((j) => h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => go({ t: "job", id: j.id }) },
+      h("span", { class: "muted", style: "min-width:42px;font-size:13px" }, hhmm(j.start_at)),
+      h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, j.title || "Lavoro"), h("div", { class: "muted", style: "font-size:13px" }, (j.clients && j.clients.name) || "")),
+      badge(j.status))) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
+  nodes.push(weatherCard(), giorn);
+  const chatMini = h("div", { class: "card" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
+  const lst = chatMini.lastChild && chatMini.lastChild.firstChild; if (lst && lst.style) lst.style.maxHeight = "140px";
+  nodes.push(h("div", { style: "margin-top:12px" }, chatMini));
   return nodes;
 }
 
