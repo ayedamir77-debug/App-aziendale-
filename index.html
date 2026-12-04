@@ -2364,11 +2364,28 @@ function rbarDraw() {
 }
 RP.a.addEventListener("play", rbarDraw); RP.a.addEventListener("pause", rbarDraw);
 RP.a.addEventListener("playing", () => { RP.ok = true; RP.bad = false; rbarDraw(); });   /* l'audio sta davvero arrivando */
-RP.a.addEventListener("stalled", () => { if (!RP.ok) { RP.bad = true; rbarDraw(); } });
-RP.a.addEventListener("error", () => { if (!RP.cur) return; if (!RP.tried && /^http:/.test(RP.cur.url || "")) { RP.tried = true; RP.a.src = RP.cur.url; RP.a.play().catch(() => {}); return; } alert("Questa stazione non risponde. Provane un'altra."); });
+RP.a.addEventListener("stalled", () => { if (!RP.ok && RP.cur) radioFallback(RP.cur); });
+/* se la stazione non manda audio, cerco altri indirizzi della stessa radio (solo https) e li provo uno dopo l'altro */
+async function radioFallback(st) {
+  if (RP.cur !== st || RP.ok) return;
+  try {
+    if (!RP.alt) {
+      const nm = String(st.name || "").replace(/[^\p{L}\p{N} ]/gu, " ").trim();
+      const all = (await radioFetch("/json/stations/byname/" + encodeURIComponent(nm) + "?hidebroken=true&limit=15&order=clickcount&reverse=true")).map(toSt);
+      const seen = new Set([String(st.url).replace(/^http:/, "https:")]);
+      RP.alt = all.map((x) => String(x.url).replace(/^http:/, "https:")).filter((u) => /^https:/.test(u) && !seen.has(u) && seen.add(u));
+    }
+  } catch { RP.alt = RP.alt || []; }
+  const next = RP.alt.shift();
+  if (!next) { RP.bad = true; rbarDraw(); return; }
+  RP.bad = false; RP.tried = true; rbarDraw();
+  clearTimeout(RP.chk); RP.chk = setTimeout(() => { if (RP.cur === st && !RP.ok) radioFallback(st); }, 8000);
+  RP.a.src = next; RP.a.play().catch(() => {});
+}
+RP.a.addEventListener("error", () => { if (!RP.cur) return; if (!RP.tried && /^http:/.test(RP.cur.url || "")) { RP.tried = true; RP.a.src = RP.cur.url; RP.a.play().catch(() => {}); return; } radioFallback(RP.cur); });
 function radioPlay(st) {
   try { localStorage.setItem("radio_last", JSON.stringify(st)); } catch { /* ok */ }
-  RP.cur = st; RP.tried = false; RP.ok = false; RP.bad = false; clearTimeout(RP.chk); RP.chk = setTimeout(() => { if (RP.cur === st && !RP.ok) { RP.bad = true; rbarDraw(); } }, 10000); RP.a.src = String(st.url).replace(/^http:/, "https:"); RP.a.play().catch(() => {}); rbarDraw();
+  RP.cur = st; RP.tried = false; RP.ok = false; RP.bad = false; clearTimeout(RP.chk); RP.chk = setTimeout(() => { if (RP.cur === st && !RP.ok) radioFallback(st); }, 8000); RP.alt = null; RP.a.src = String(st.url).replace(/^http:/, "https:"); RP.a.play().catch(() => {}); rbarDraw();
   try {
     if ("mediaSession" in navigator) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: st.name, artist: "Radio" });
