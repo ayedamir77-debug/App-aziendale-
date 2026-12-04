@@ -1995,7 +1995,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "comanda") { S.cmdAuto = true; go({ t: "cmd" }); } else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
@@ -2569,7 +2569,7 @@ async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clo
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  chat: chatView, cmd: cmdView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
@@ -2854,16 +2854,15 @@ function quickSheet() {
   document.body.append(ov);
 }
 function navbar() {
-  const items = [["search", "🔎", "Cerca"], ["cmd", "🎙️", "Comanda"], ["home", "🏠", "Home"], ["more", "☰", "Menu"]];
-  const cur = S.sub && S.sub.t === "search" ? "search" : S.sub && S.sub.t === "cmd" ? "cmd" : S.tab === "home" && !S.sub ? "home" : "more";
+  const items = [["search", "🔎", "Cerca"], ["home", "🏠", "Home"], ["more", "☰", "Menu"]];
+  const cur = S.sub && S.sub.t === "search" ? "search" : S.tab === "home" && !S.sub ? "home" : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
-    const cb = h("button", { class: S.sub && S.sub.t === "cmd" ? "on" : "", onclick: () => go({ t: "cmd" }) }, h("span", {}, "🎙️"), "Comanda");
-    return h("div", { class: "nav side" }, top, cb, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
+    return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else if (k === "cmd") { if (!(S.sub && S.sub.t === "cmd")) go({ t: "cmd" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
@@ -4846,123 +4845,6 @@ const vListen = (ms) => new Promise((res) => {
 const vListenYN = async () => { const t = await vListen(9000); if (!t) return null; return /\b(si|ok|okay|salva|conferma|certo)\b|sì|va bene/.test(t) ? "si" : /\b(no|annulla|stop|cancella)\b/.test(t) ? "no" : null; };
 const catFrom = (t) => { t = String(t || ""); return /privat/.test(t) ? "privato" : /condomin/.test(t) ? "condominio" : /comun|\bent[ei]\b/.test(t) ? "comune" : /aziend|ditta|societ/.test(t) ? "azienda" : /altro/.test(t) ? "altro" : null; };
 const vOre = (m) => (m == null ? "senza ore" : Math.floor(m / 60) + (Math.floor(m / 60) === 1 ? " ora" : " ore") + (m % 60 ? " e " + (m % 60) + " minuti" : ""));
-
-function cmdView() { const auto = !!S.cmdAuto; S.cmdAuto = false; return [h("h1", {}, "🎙️ Comanda"), cmdCard(true, auto)]; }
-/* ---------- barra comandi: detti o scrivi, l'app capisce e ti fa confermare ---------- */
-function cmdCard(full, auto) {
-  const ta = h("textarea", { rows: full ? "5" : "2", placeholder: "Es. rapportino da Rossi, 8 ore con Daniele, posato 20 metri di cavo", style: "margin:6px 0" });
-  const out = h("div");
-  let silT = null, spoken = false;
-  const mic = micButton(ta, () => { spoken = true; clearTimeout(silT); silT = setTimeout(() => { if (ta.value.trim()) { try { mic.stop && mic.stop(); } catch { /* già fermo */ } run(); } }, 2500); });
-  const send = h("button", { class: "primary", style: "flex:1;margin-top:0;height:44px" }, "➡️ Esegui");
-  const nm = (arr, id, k) => { const x = arr.find((y) => y.id === id); return x ? x[k] : null; };
-  const box = (title, ...kids) => h("div", { class: "card", style: "margin:8px 0 0;border:1px solid #C9D3F0" }, h("strong", { style: "display:block;margin-bottom:6px" }, title), ...kids);
-  const done = (el, msg) => { el.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ " + msg)); };
-  const run = async () => {
-    const text = ta.value.trim(); if (!text) return;
-    send.disabled = true; out.replaceChildren(h("div", { class: "muted" }, "Sto capendo il comando…"));
-    try {
-      const [cl, jb, tm0] = await Promise.all([
-        sb.from("clients").select("id,name").order("name").then(chk),
-        sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(150).then(chk),
-        team0().catch(() => [S.p])]);
-      const clients = cl.filter((c) => !/^\s*magazzino\s*$/i.test(c.name || "")), jobs = jb.filter((j) => !/^\s*📦\s*Magazzino/i.test(j.title || ""));
-      const tm = tm0.map((t) => ({ id: t.id, name: t.full_name }));
-      const r = await aiCall({ __fn: "ai-comando", text, today: isoDay(new Date()), me: S.p.full_name || "", clients: clients.map((c) => ({ id: c.id, name: c.name })), jobs: jobs.map((j) => ({ id: j.id, title: j.title, client: j.clients && j.clients.name })), team: tm });
-      const acts = Array.isArray(r.actions) ? r.actions : [];
-      const vs = []; let manual = 0;
-      const els = acts.map((a) => {
-        if (a.type === "report") {
-          const jid = jobs.some((j) => j.id === a.job_id) ? a.job_id : null, cid = clients.some((c) => c.id === a.client_id) ? a.client_id : null;
-          const wit = (a.with_ids || []).filter((id) => tm.some((t) => t.id === id) && id !== S.p.id);
-          const mats = (Array.isArray(a.materials) ? a.materials : []).filter((m) => m && m.desc).map((m) => ({ desc: String(m.desc), qty: numOrNull(m.qty), unit: m.unit || "", src: m.src === "comprato" ? "comprato" : "nostro" }));
-          const min = a.minutes != null && !isNaN(Number(a.minutes)) ? Math.round(Number(a.minutes)) : null;
-          if (a.summary || mats.length) vs.push({ say: "Rapportino " + (jid ? "sul lavoro " + nm(jobs, jid, "title") : cid ? "da " + nm(clients, cid, "name") : a.new_client_name ? "per " + a.new_client_name + ", cliente non in elenco, senza lavoro" : "senza lavoro") + ", " + vOre(min) + (wit.length ? ", con " + wit.map((id) => nm(tm, id, "name")).join(" e ") : ""), save: async () => {
-            let jobId = jid || null;
-            if (!jobId && cid) {
-              const ex = chk(await sb.from("jobs").select("id,status").eq("client_id", cid).eq("title", "Interventi vari").limit(5)), use = ex.find((x) => x.status !== "void");
-              if (use) { jobId = use.id; if (use.status === "done") chk(await sb.from("jobs").update({ status: "doing" }).eq("id", use.id)); }
-              else jobId = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: cid, title: "Interventi vari", status: "doing", created_by: S.p.id }).select("id").single()).id;
-            }
-            chk(await sb.from("reports").insert({ company_id: S.p.company_id, user_id: S.p.id, day: a.day || isoDay(new Date()), job_id: jobId, summary: (!jid && !cid && a.new_client_name ? "• Cliente: " + a.new_client_name + "\n" : "") + (a.summary || "") || null, with_ids: [S.p.id, ...wit], materials: mats, minutes: min, needs_check: true }));
-            pushNotify("tutti", "📝 Nuovo rapportino", chiSono() + (a.summary ? ": " + String(a.summary).replace(/\s+/g, " ").slice(0, 140) : ""), "rapportino");
-          } }); else manual++;
-          const who = jid ? "🔧 " + nm(jobs, jid, "title") : cid ? "👤 " + nm(clients, cid, "name") + " (solo cliente)" : a.new_client_name ? "⚠️ Cliente «" + a.new_client_name + "» non c'è ancora: crealo prima o sceglilo a mano" : "⚠️ Lavoro o cliente da scegliere";
-          return box("📝 Rapportino" + (a.day && a.day !== isoDay(new Date()) ? " del " + fDate(a.day) : ""),
-            h("div", {}, who), h("div", { class: "muted" }, "⏱ " + (min != null ? dur(min * 60000) : "ore non dette") + (wit.length ? " · con " + wit.map((id) => nm(tm, id, "name")).join(", ") : "")),
-            h("div", { style: "white-space:pre-wrap;margin:6px 0" }, a.summary || ""), mats.length ? h("div", { class: "muted" }, "🧰 " + mats.map((m) => (m.qty != null ? m.qty + (m.unit ? " " + m.unit : "") + " " : "") + m.desc).join("; ")) : null,
-            h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: a.day || isoDay(new Date()), job_id: jid || (cid ? "client:" + cid : ""), lock: false, summary: a.summary || "", with_ids: [S.p.id, ...wit], materials: mats, cmdMin: min })); go({ t: "reportForm" }); } }, "Controlla e salva il rapportino ›"));
-        }
-        if (a.type === "client") {
-          if (a.name) vs.push({ say: "Nuovo cliente " + a.name, needCat: !CLCATS[a.category], cname: a.name, save: async (cat) => { chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.name).trim(), phone: a.phone || null, address: a.address || null, category: CLCATS[a.category] ? a.category : cat, needs_check: true })); } }); else manual++;
-          const n = h("input", { value: a.name || "", placeholder: "Nome" }), ph = h("input", { value: a.phone || "", placeholder: "Telefono", inputmode: "tel", style: "margin-top:6px" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
-          const ct = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— in che sezione lo metto? —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k, selected: a.category === k }, l)));
-          const el = box("👤 Nuovo cliente", n, ph, ad, ct, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
-            e.target.disabled = true;
-            const ok = await attempt(async () => { if (!n.value.trim()) throw new Error("Scrivi il nome"); if (!ct.value) throw new Error("Scegli in che sezione mettere il cliente"); chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: n.value.trim(), phone: ph.value.trim() || null, address: ad.value.trim() || null, category: ct.value })); });
-            if (ok) done(el, "Cliente «" + n.value.trim() + "» salvato"); else e.target.disabled = false;
-          } }, "Salva cliente"));
-          return el;
-        }
-        if (a.type === "job") {
-          const cid = clients.some((c) => c.id === a.client_id) ? a.client_id : "";
-          if (a.title) vs.push({ say: "Nuovo lavoro " + a.title + (cid ? " per " + nm(clients, cid, "name") : a.new_client_name ? " per il cliente nuovo " + a.new_client_name : ""), needCat: !cid && !!a.new_client_name, cname: a.new_client_name, save: async (cat) => { let ncid = cid || null; if (!ncid && a.new_client_name) ncid = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: String(a.new_client_name).trim(), category: cat, needs_check: true }).select().single()).id; chk(await sb.from("jobs").insert({ needs_check: true, company_id: S.p.company_id, client_id: ncid, title: String(a.title).trim(), address: a.address || null, status: ["todo", "doing", "done"].includes(a.status) ? a.status : "todo", created_by: S.p.id })); } }); else manual++;
-          const t = h("input", { value: a.title || "", placeholder: "Titolo del lavoro" }), ad = h("input", { value: a.address || "", placeholder: "Indirizzo", style: "margin-top:6px" });
-          const cs = h("select", { style: "margin-top:6px" }, h("option", { value: "" }, "— nessun cliente —"), a.new_client_name && !cid ? h("option", { value: "new", selected: true }, "➕ Nuovo cliente: " + a.new_client_name) : null, clients.map((c) => h("option", { value: c.id, selected: c.id === cid }, c.name)));
-          const cc = h("select", { style: "margin-top:6px;display:" + (cs.value === "new" ? "block" : "none") }, h("option", { value: "" }, "— sezione del cliente nuovo —"), Object.entries(CLCATS).map(([k, l]) => h("option", { value: k }, l)));
-          cs.onchange = () => { cc.style.display = cs.value === "new" ? "block" : "none"; };
-          const st = h("select", { style: "margin-top:6px" }, [["todo", "Da fare"], ["doing", "In corso"], ["done", "Finito"]].map(([k, l]) => h("option", { value: k, selected: (a.status || "todo") === k }, l)));
-          const el = box("🔧 Nuovo lavoro", t, cs, cc, ad, st, h("button", { class: "ok", style: "width:100%;margin-top:8px", onclick: async (e) => {
-            e.target.disabled = true;
-            const ok = await attempt(async () => {
-              if (!t.value.trim()) throw new Error("Scrivi il titolo del lavoro");
-              let client_id = cs.value && cs.value !== "new" ? cs.value : null;
-              if (cs.value === "new") { if (!cc.value) throw new Error("Scegli in che sezione mettere il cliente nuovo"); client_id = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: a.new_client_name, category: cc.value }).select().single()).id; }
-              chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id, title: t.value.trim(), address: ad.value.trim() || null, status: st.value, created_by: S.p.id }));
-            });
-            if (ok) done(el, "Lavoro «" + t.value.trim() + "» salvato"); else e.target.disabled = false;
-          } }, "Salva lavoro"));
-          return el;
-        }
-        return null;
-      }).filter(Boolean);
-      const un = (Array.isArray(r.unclear) ? r.unclear : []).filter(Boolean);
-      out.replaceChildren(...els, ...(un.length ? [h("div", { class: "muted", style: "margin-top:8px;white-space:pre-wrap" }, "❓ " + un.join("\n❓ "))] : []), ...(!els.length && !un.length ? [h("div", { class: "muted" }, "Non ho capito: riprova con altre parole.")] : []));
-      const byVoice = auto || spoken; spoken = false;
-      if (byVoice && els.length) {
-        let okAll = !manual && vs.length > 0;
-        if (okAll) for (const x of vs) if (x.needCat) {
-          await vSay("In che sezione metto il cliente " + x.cname + "? Privato, azienda, comune, condominio o altro?");
-          let c = catFrom(await vListen(8000));
-          if (!c) { await vSay("Non ho capito. Dimmi: privato, azienda, comune, condominio o altro."); c = catFrom(await vListen(8000)); }
-          if (!c) { okAll = false; break; }
-          x.cat = c;
-        }
-        if (okAll) {
-          const note = un.length ? "Nota: " + un.slice(0, 2).map((t) => String(t).slice(0, 120)).join(". ") + ". " : "";
-          const sentence = vs.map((x) => x.say).join(". ") + ". " + note + "Salvo?";
-          out.append(h("div", { class: "muted", style: "margin-top:8px" }, "🔊 " + sentence + " (di' sì o no)"));
-          await vSay(sentence);
-          const ans = await vListenYN();
-          if (ans === "si") {
-            try { for (const x of vs) await x.save(x.cat); ta.value = ""; out.replaceChildren(h("div", { style: "color:#14602B;font-weight:600" }, "✅ Salvato. Da controllare a fine giornata.")); await vSay("Fatto."); }
-            catch (e) { out.append(h("div", { style: "color:#B00020;margin-top:8px" }, String((e && e.message) || e))); await vSay("Non sono riuscito a salvare."); }
-          } else if (ans === "no") { ta.value = ""; out.replaceChildren(h("div", { class: "muted" }, "Annullato.")); await vSay("Annullato."); }
-          else await vSay("Non ho sentito. Lascio tutto sullo schermo.");
-        } else await vSay("Controlla lo schermo.");
-      }
-    } catch (e) { out.replaceChildren(h("div", { style: "color:#B00020" }, String((e && e.message) || e))); }
-    send.disabled = false;
-  };
-  send.onclick = run;
-  if (auto && mic.btn) {
-    setTimeout(() => { try { mic.btn.click(); } catch { /* il telefono può chiedere un tocco */ } }, 500);
-    setTimeout(() => { if (!ta.value.trim() && mic.stop) { try { mic.stop(); } catch { /* già fermo */ } if (mic.st) mic.st.textContent = "Ascolto fermato: nessuno parlava. Tocca «Detta a voce» per riprovare."; } }, 20000);
-  }
-  return h("div", { class: "card" }, h("div", { class: "muted", style: "font-size:13px" }, "Detta o scrivi: rapportino, nuovo cliente, nuovo lavoro. Prima di salvare controlli tu."),
-    ta, h("div", { class: "btns", style: "margin:0" }, mic.btn, send), mic.st, out);
-}
-
 
 /* ---------- meteo (Open-Meteo, gratuito, senza chiave) ---------- */
 const WX_CODES = { 0: ["☀️", "Sereno"], 1: ["🌤️", "Quasi sereno"], 2: ["⛅", "Poco nuvoloso"], 3: ["☁️", "Coperto"], 45: ["🌫️", "Nebbia"], 48: ["🌫️", "Nebbia"], 51: ["🌦️", "Pioviggine"], 53: ["🌦️", "Pioviggine"], 55: ["🌦️", "Pioviggine"], 61: ["🌧️", "Pioggia"], 63: ["🌧️", "Pioggia"], 65: ["🌧️", "Pioggia forte"], 66: ["🌧️", "Pioggia gelata"], 67: ["🌧️", "Pioggia gelata"], 71: ["🌨️", "Neve"], 73: ["🌨️", "Neve"], 75: ["🌨️", "Neve forte"], 77: ["🌨️", "Neve"], 80: ["🌦️", "Rovesci"], 81: ["🌧️", "Rovesci"], 82: ["⛈️", "Rovesci forti"], 85: ["🌨️", "Rovesci di neve"], 86: ["🌨️", "Rovesci di neve"], 95: ["⛈️", "Temporale"], 96: ["⛈️", "Temporale con grandine"], 99: ["⛈️", "Temporale con grandine"] };
