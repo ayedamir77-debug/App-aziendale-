@@ -3036,6 +3036,7 @@ async function jobForm(id) {
       h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: j.client_id === c.id }, c.name))),
     h("label", { for: "jn" }, "Oppure nuovo cliente (solo nome)"), h("input", { id: "jn", placeholder: "Crea un cliente al volo" }), catSel("jnc"),
     h("label", { for: "ja" }, "Indirizzo del lavoro"), h("input", { id: "ja", value: j.address || "", placeholder: "Via, numero, città" }),
+    !id ? [h("label", { for: "jst" }, "Stato del lavoro"), h("select", { id: "jst" }, [["todo", "Da fare"], ["doing", "In corso"], ["done", "Già completato"]].map(([k, l]) => h("option", { value: k }, l)))] : null,
     h("label", { for: "js" }, "Inizio"), h("input", { id: "js", type: "datetime-local", value: toInput(j.start_at) }),
     h("label", { for: "je" }, "Fine"), h("input", { id: "je", type: "datetime-local", value: toInput(j.end_at) }),
     h("label", { for: "jd" }, "Descrizione"), h("textarea", { id: "jd", rows: "5", placeholder: "Cosa c'è da fare… Vai a capo o usa ; per ogni punto: l'app fa da sola la lista da spuntare", oninput: () => { const p = descPoints($("jd").value); const b = $("jprev"); b.replaceChildren(...(p.length ? [h("strong", {}, "Lista da spuntare (" + p.length + ")"), ...p.map((t) => h("div", { style: "margin:4px 0" }, "☐ " + t))] : [h("span", { class: "muted" }, "Scrivi più punti (uno per riga o separati da ;) e qui vedi la lista che si crea da sola.")])); } }, j.description || ""),
@@ -3054,7 +3055,7 @@ async function jobForm(id) {
         const payload = { title, client_id, address: $("ja").value.trim() || null, description: $("jd").value.trim() || null, start_at: fromInput($("js").value), end_at: fromInput($("je").value) };
         let jobId = id;
         if (id) chk(await sb.from("jobs").update(payload).eq("id", id));
-        else { const r = chk(await sb.from("jobs").insert({ ...payload, company_id: S.p.company_id, created_by: S.p.id, status: "todo" }).select().single()); jobId = r.id; }
+        else { const r = chk(await sb.from("jobs").insert({ ...payload, company_id: S.p.company_id, created_by: S.p.id, status: ($("jst") && $("jst").value) || "todo" }).select().single()); jobId = r.id; }
         const ids = [...document.querySelectorAll(".as")].filter((c) => c.checked).map((c) => c.value);
         chk(await sb.from("job_assignments").delete().eq("job_id", jobId));
         if (ids.length) chk(await sb.from("job_assignments").insert(ids.map((u) => ({ job_id: jobId, user_id: u }))));
@@ -3851,19 +3852,19 @@ function jobPick(id, jobs, cur, onChange, clients) {
   const btn = h("button", { type: "button", class: "secondary", style: "width:100%;text-align:left;justify-content:flex-start" });
   const show = () => { const v = hid.value, j = jobs.find((x) => x.id === v), c = v.startsWith("client:") && clients ? clients.find((x) => "client:" + x.id === v) : null; btn.textContent = j ? "🔧 " + lab(j) : c ? "👤 " + c.name + " — solo cliente (senza lavoro)" : "— nessuno — (tocca per scegliere)"; };
   const pick = (v) => { hid.value = v || ""; show(); if (onChange) onChange(); };
-  const newJob = async (c, title) => { const j = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: c.id, title, status: "doing", created_by: S.p.id }).select("id,title").single()); j.clients = { name: c.name }; jobs.push(j); pick(j.id); };
+  const newJob = async (c, title, st) => { const j = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: c.id, title, status: st || "doing", created_by: S.p.id }).select("id,title").single()); j.clients = { name: c.name }; jobs.push(j); pick(j.id); };
   btn.onclick = async () => {
     let cls = []; try { cls = chk(await sb.from("clients").select("id,name,category").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || "")); } catch { cls = (clients || []).slice(); }
     const jb = jobs.filter((j) => !/^\s*📦\s*Magazzino/i.test(j.title || ""));
-    const nw = (close) => { const box = h("div", { class: "card", style: "margin:0 0 10px" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), ncat = catSel("pk_cat"), say = h("div", { class: "muted" }), nj = h("input", { placeholder: "Titolo del lavoro (se vuoi crearlo subito)", style: "margin:8px 0" });
-      box.append(nn, ncat, nj, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
+    const nw = (close) => { const box = h("div", { class: "card", style: "margin:0 0 10px" }), nn = h("input", { placeholder: "Nome del cliente nuovo", style: "margin-bottom:8px" }), ncat = catSel("pk_cat"), say = h("div", { class: "muted" }), nj = h("input", { placeholder: "Titolo del lavoro (se vuoi crearlo subito)", style: "margin:8px 0" }), nst = h("select", { style: "margin:0 0 8px" }, [["doing", "Lavoro in corso"], ["todo", "Lavoro da fare"], ["done", "Lavoro già completato"]].map(([k, l]) => h("option", { value: k }, l)));
+      box.append(nn, ncat, nj, nst, h("button", { type: "button", class: "primary", style: "width:100%", onclick: async (e) => {
         const name = titleCase(nn.value.trim()); if (!name) { say.textContent = "Scrivi il nome del cliente."; return; }
         if (!ncat.value && !(clients || []).find((x) => normT(x.name) === normT(name))) { say.textContent = "Scegli in che sezione metterlo."; return; }
         e.target.disabled = true;
         try {
           let c = (clients || []).find((x) => normT(x.name) === normT(name));
           if (!c) { c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name, category: ncat.value || null }).select("id,name").single()); if (clients) { clients.push(c); clients.sort((a, b) => a.name.localeCompare(b.name)); } }
-          if (nj.value.trim()) await newJob(c, nj.value.trim()); else pick("client:" + c.id); close();
+          if (nj.value.trim()) await newJob(c, nj.value.trim(), nst.value); else pick("client:" + c.id); close();
         } catch (er) { say.textContent = "Non riesco: " + (er.message || er); e.target.disabled = false; }
       } }, "Crea cliente e usalo"), say); return box; };
     catPickOv({ kind: "job", cls, jobs: jb, cur: hid.value, onPick: pick, specials: [{ v: "", l: "— nessun lavoro —" }],
