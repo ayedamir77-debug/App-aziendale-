@@ -115,6 +115,11 @@ class MainActivity : Activity() {
             ins
         }
         setContentView(sv)
+        try {
+            val ic = androidx.core.view.WindowInsetsControllerCompat(window, sv)
+            ic.isAppearanceLightStatusBars = true
+            ic.isAppearanceLightNavigationBars = true
+        } catch (e: Throwable) { }
         aggiorna(null)
         voice = Rec(this) { esito.text = it }
         avviaVoce()
