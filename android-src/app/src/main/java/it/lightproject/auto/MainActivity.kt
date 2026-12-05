@@ -30,7 +30,7 @@ class MainActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
 
-        root.addView(tv("🎙️ Voce in auto (aggiornata)", 24f))
+        root.addView(tv("🎙️ Voce in auto (prova 1.107)", 24f))
         root.addView(tv("Versione " + Updater.installedName(this) + " (codice " + Updater.installedCode(this) + ")", 13f))
         val bAgg = Button(this).apply { text = "Cerca aggiornamenti" }
         bAgg.setOnClickListener {
