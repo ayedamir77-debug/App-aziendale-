@@ -907,9 +907,9 @@ async function reportForm(sub) {
   const mats = (Array.isArray(pre.materials) && pre.materials.length ? pre.materials : []).map((m) => ({ ...m }));
   const withSet = new Set(pre.with_ids || (rep ? [] : [S.p.id]));
   const markOf = (jid) => { const jj = jobs.find((x) => x.id === jid); const m = jj && (jj.description || "").match(/↩️ DA TORNARE:?[ \t]*(.*)/); return m ? (m[1] || "").trim() : ""; };
-  const backInit = markOf(pre.job_id || (rep && rep.job_id) || "");
+  const backInit = "";
   const missOf = (jid) => { const jj = jobs.find((x) => x.id === jid); const m = jj && (jj.description || "").match(/🛒 MANCA:?[ \t]*(.*)/); return m ? (m[1] || "").trim() : ""; };
-  const missInit = missOf(pre.job_id || (rep && rep.job_id) || "");
+  const missInit = "";
   let backTouched = false, missTouched = false;
   const matBox = h("div"); let bolle = [];
   const loadBolle = async () => { const jid = $("r_job") && $("r_job").value; bolle = jid && !jid.startsWith("client:") ? chk(await sb.from("documents").select("id,title,doc_date,file_path").eq("job_id", jid).eq("kind", "bolla").order("created_at", { ascending: false })) : []; drawMats(); };
@@ -1096,7 +1096,7 @@ async function reportForm(sub) {
         sk("rep_draft", "");
         /* aggiorna "Da tornare" nel lavoro */
         if (jobId) {
-          const nb = ($("r_back") ? $("r_back").value : "").trim().replace(/\s*\n\s*/g, " "), nm = ($("r_miss") ? $("r_miss").value : "").trim().replace(/\s*\n\s*/g, "; ");
+          const nb = backTouched ? ($("r_back") ? $("r_back").value : "").trim().replace(/\s*\n\s*/g, " ") : markOf(jobId), nm = missTouched ? ($("r_miss") ? $("r_miss").value : "").trim().replace(/\s*\n\s*/g, "; ") : missOf(jobId);
           if (nb !== markOf(jobId) || nm !== missOf(jobId)) {
             try {
               const cur = chk(await sb.from("jobs").select("description").eq("id", jobId).single());
