@@ -2477,6 +2477,14 @@ async function searchView() {
 }
 
 /* ---------- novità (avvisi dentro l'app) ---------- */
+function lpUpd() { try { return window.LPNative && window.LPNative.update ? JSON.parse(window.LPNative.update()) : null; } catch { return null; } }
+function updBanner() {
+  const u = lpUpd(); if (!u || !u.available) return null;
+  return h("div", { class: "card", style: "border:1px solid var(--accent,#2563eb);margin:0 0 12px" }, h("strong", {}, "Aggiornamento pronto"),
+    h("div", { class: "muted", style: "margin:2px 0 8px" }, "Versione " + (u.name || "nuova") + " da installare" + (u.note ? ": " + u.note : "")),
+    h("button", { class: "ok", onclick: () => { try { window.LPNative.install(); } catch { /* non nell'app */ } } }, "Installa"));
+}
+window.lpUpdateChanged = () => { bell.at = 0; if (S.p && S.tab === "home" && !S.sub) render(); else refreshBell(); };
 const bell = { n: 0, at: 0 };
 async function newsItems() {
   const since = Number(lk("seen_" + S.p.id)) || Date.now() - 7 * 864e5, iso = new Date(since).toISOString(), out = [];
@@ -2485,6 +2493,7 @@ async function newsItems() {
   await t(async () => { chk(await sb.from("comments").select("*").gt("created_at", iso).neq("user_id", S.p.id).order("created_at", { ascending: false }).limit(20)).forEach((c) => out.push({ at: c.created_at, text: who(c.user_id) + " ha commentato: " + c.body.slice(0, 80), go: { t: c.ref_type === "post" ? "posts" : "reports" } })); });
   await t(async () => { chk(await sb.from("chat_messages").select("*").gt("created_at", iso).neq("user_id", S.p.id).order("created_at", { ascending: false }).limit(10)).forEach((m) => out.push({ at: m.created_at, text: "Chat – " + who(m.user_id) + ": " + m.body.slice(0, 80), go: { t: "chat" } })); });
   await t(async () => { chk(await sb.from("reports").select("*").gt("created_at", iso).neq("user_id", S.p.id).limit(10)).forEach((r) => out.push({ at: r.created_at, text: "Nuovo rapportino di " + who(r.user_id), go: { t: "reports" } })); });
+  { const u = lpUpd(); if (u && u.available) out.push({ at: new Date().toISOString(), text: "Aggiornamento disponibile: versione " + (u.name || "nuova"), go: null, upd: true }); }
   if (!OWNER()) await t(async () => { chk(await sb.from("jobs").select("id,title,created_at").gt("created_at", iso).limit(10)).forEach((j) => out.push({ at: j.created_at, text: "Nuovo lavoro: " + j.title, go: { t: "job", id: j.id } })); });
   if (OWNER()) {
     const pend = S.team.filter((x) => x.status === "pending"); pend.forEach((x) => out.push({ at: x.created_at || new Date().toISOString(), text: x.full_name + " chiede di entrare in azienda", go: null, tab: "team" }));
@@ -2500,7 +2509,7 @@ async function refreshBell() {
 }
 async function newsView() {
   const items = await newsItems(); sk("seen_" + S.p.id, String(Date.now())); bell.n = 0; bell.at = Date.now();
-  return [h("h1", {}, "Novità"), items.length ? items.map((i) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => { if (i.tab) setTab(i.tab); else if (i.go) go(i.go); } }, h("div", { class: "when" }, fDT(i.at)), h("div", {}, i.text))) : h("p", {}, "Niente di nuovo dall'ultima volta. 🎉"),
+  return [h("h1", {}, "Novità"), items.length ? items.map((i) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => { if (i.upd) { try { window.LPNative.install(); } catch { /* ignora */ } } else if (i.tab) setTab(i.tab); else if (i.go) go(i.go); } }, h("div", { class: "when" }, fDT(i.at)), h("div", {}, i.text))) : h("p", {}, "Niente di nuovo dall'ultima volta. 🎉"),
     h("p", { class: "muted" }, "Sono avvisi dentro l'app: li vedi quando la apri. Le notifiche a telefono bloccato non sono attive.")];
 }
 
@@ -4797,6 +4806,7 @@ async function homeView() {
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
   const nodes = [
     h("div", { style: "display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-top:6px" }, h("h1", { style: "margin:0" }, greet + ", " + first + "!"), h("span", { class: "muted", style: "white-space:nowrap;text-transform:capitalize" }, now.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" }))),
+    updBanner(),
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
     giorn, lavori, chat];
