@@ -12,6 +12,7 @@ class ReplyReceiver : BroadcastReceiver() {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(Notif.KEY_TEXT)?.toString()?.trim().orEmpty()
         val app = context.applicationContext
         if (text.isEmpty()) return
+        Vol.boost(app)
         val pr = goAsync()
         Thread {
             try {

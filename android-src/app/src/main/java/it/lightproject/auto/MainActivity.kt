@@ -136,6 +136,7 @@ class MainActivity : Activity() {
                 override fun onChanged(value: Int) {
                     lc.removeObserver(this)
                     if (value == CarConnection.CONNECTION_TYPE_PROJECTION) {
+                        Vol.boost(applicationContext)
                         Notif.say(applicationContext, "Dimmi.")
                         moveTaskToBack(true)
                     } else avviaVoceLocale()
