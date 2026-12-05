@@ -106,7 +106,19 @@ object Api {
 
     class Ctx(val clients: JSONArray, val jobs: JSONArray, val team: JSONArray)
 
+    @Volatile private var ctxCache: Ctx? = null
+    @Volatile private var ctxAt = 0L
+
+    /** Elenchi clienti/lavori/colleghi: tenuti 60 secondi in memoria per rispondere più in fretta. */
     fun loadContext(ctx: Context): Ctx {
+        val cached = ctxCache
+        if (cached != null && System.currentTimeMillis() - ctxAt < 60_000) return cached
+        val fresh = loadContextFresh(ctx)
+        ctxCache = fresh; ctxAt = System.currentTimeMillis()
+        return fresh
+    }
+
+    private fun loadContextFresh(ctx: Context): Ctx {
         val p = prefs(ctx)
         val uid = p.getString("uid", "") ?: ""
         val company = p.getString("company", "") ?: ""
@@ -169,6 +181,7 @@ object Api {
     // ---------- salvataggio ----------
 
     fun saveAll(ctx: Context, actions: JSONArray): String {
+        ctxCache = null
         val p = prefs(ctx)
         val company = p.getString("company", "") ?: ""
         val uid = p.getString("uid", "") ?: ""

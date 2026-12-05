@@ -100,6 +100,7 @@ class Rec(private val act: Activity, private val onState: (String) -> Unit) {
     /** Registra finché parli; si ferma da sola dopo un po' di silenzio. */
     private fun record(confirm: Boolean) {
         if (!active) return
+        Thread { try { Api.loadContext(act.applicationContext) } catch (e: Throwable) { } }.start()
         val f = file()
         f.delete()
         @Suppress("DEPRECATION")
