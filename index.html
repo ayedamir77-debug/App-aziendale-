@@ -395,7 +395,13 @@ let mode = "login";
 const form = { name: "", company: "", email: "", code: "", regime: "" };
 function saveForm() { for (const k of ["name", "company", "email", "code", "regime"]) { const el = $("f_" + k); if (el) form[k] = el.value; } }
 
+let hasCompany = null;   // null = non ancora chiesto al database
 function authScreen(error, info) {
+  if (hasCompany === null) {
+    hasCompany = true;   // nel dubbio nascondo «crea ditta»
+    sb.rpc("company_exists").then(({ data }) => { if (data === false) { hasCompany = false; saveForm(); authScreen(); } });
+  }
+  if (!hasCompany) mode = "owner"; else if (mode === "owner") mode = "login";
   const tab = (m, label) => h("button", { class: "tab" + (mode === m ? " on" : ""), onclick: () => { saveForm(); mode = m; authScreen(); } }, label);
   const fields = [];
   if (mode !== "login") fields.push(h("label", { for: "f_name" }, "Nome e cognome"), h("input", { id: "f_name", autocomplete: "name", value: form.name }));
@@ -413,7 +419,7 @@ function authScreen(error, info) {
   show(
     wideLogo(), h("h1", {}, titles[mode]),
     mode === "employee" ? h("p", {}, "Usa il codice che ti ha dato il datore di lavoro.") : null,
-    h("div", { class: "tabs" }, tab("login", "Accedi"), tab("employee", "Dipendente"), tab("owner", "Datore")),
+    hasCompany ? h("div", { class: "tabs" }, tab("login", "Accedi"), tab("employee", "Dipendente")) : null,
     ...fields,
     error ? h("div", { class: "err" }, error) : null,
     info ? h("div", { class: "note" }, info) : null,
@@ -437,6 +443,7 @@ function authScreen(error, info) {
         if (mode === "employee" && !data.join_code) throw new Error("Inserisci il codice azienda");
         const { data: res, error } = await sb.auth.signUp({ email, password, options: { data, emailRedirectTo: location.origin + location.pathname } });
         if (error) throw error;
+        if (mode === "owner") hasCompany = true;
         if (!res.session) { mode = "login"; authScreen(null, "Registrazione fatta! Controlla l'email e conferma l'indirizzo, poi accedi."); }
       } catch (err) { authScreen(translate(err.message)); }
     } }, labels[mode])
