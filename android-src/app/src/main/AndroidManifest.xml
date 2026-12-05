@@ -39,12 +39,10 @@
             android:resource="@xml/automotive_app_desc" />
 
         <activity
-            android:name=".WebActivity"
-            android:label="Light Project"
+            android:name=".MainActivity"
+            android:label="Light Rapportino"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
-            android:windowSoftInputMode="adjustResize">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -52,10 +50,12 @@
         </activity>
 
         <activity
-            android:name=".MainActivity"
-            android:label="Light Rapportino"
+            android:name=".WebActivity"
+            android:label="Light Project"
             android:exported="true"
-            android:launchMode="singleTask">
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
