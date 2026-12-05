@@ -115,6 +115,21 @@ class MainActivity : Activity() {
     /** Aperta (anche a voce da Gemini): dice "Dimmi" e ascolta. */
     private fun avviaVoce() {
         if (!Api.isLogged(this)) return
+        try {
+            val lc = CarConnection(applicationContext).type
+            lc.observeForever(object : Observer<Int> {
+                override fun onChanged(value: Int) {
+                    lc.removeObserver(this)
+                    if (value == CarConnection.CONNECTION_TYPE_PROJECTION) {
+                        Notif.say(applicationContext, "Dimmi.")
+                        moveTaskToBack(true)
+                    } else avviaVoceLocale()
+                }
+            })
+        } catch (e: Throwable) { avviaVoceLocale() }
+    }
+
+    private fun avviaVoceLocale() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
             return
