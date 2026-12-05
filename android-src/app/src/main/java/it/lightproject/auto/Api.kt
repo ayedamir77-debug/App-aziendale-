@@ -228,6 +228,7 @@ object Api {
                     val sum = a.optString("summary", "")
                     if (sum.isNotEmpty() && sum != "null") row.put("summary", sum)
                     if (!a.isNull("minutes") && a.has("minutes")) row.put("minutes", a.optInt("minutes"))
+                    else row.put("minutes", 240) // senza ore dette: mattina 8-12 (prima delle 18) o pomeriggio 14-18, sempre 4 ore
                     val wi = JSONArray(); val seen = HashSet<String>()
                     val given = a.optJSONArray("with_ids") ?: JSONArray()
                     if (given.length() > 0) { wi.put(uid); seen.add(uid) }

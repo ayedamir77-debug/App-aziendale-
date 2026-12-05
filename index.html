@@ -948,7 +948,7 @@ async function reportForm(sub) {
     m -= Math.round(Math.max(0, Number(String($("r_brk").value).replace(",", ".")) || 0) * 60); if (m < 0) m = 0;
     manual = true; minutes = m; manBox.textContent = "Totale ore: " + dur(m * 60000);
   };
-  setTimeout(() => { drawMats(); loadBolle().catch(() => {}); calcHours().catch(() => {}); }, 0);
+  setTimeout(() => { drawMats(); loadBolle().catch(() => {}); calcHours().catch(() => {}); if (!rep && $("r_from") && !$("r_from").value && !$("r_to").value) { const pom = new Date().getHours() >= 18; $("r_from").value = pom ? "14:00" : "08:00"; $("r_to").value = pom ? "18:00" : "12:00"; calcMan(); } }, 0);
   return [
     h("h1", {}, rep ? "Modifica rapportino" : "Rapportino di oggi"),
     h("label", { for: "r_day" }, "Giorno"), h("input", { id: "r_day", type: "date", value: pre.day || isoDay(new Date()), onchange: () => { calcHours().catch(() => {}); stash(); } }), hoursBox,
