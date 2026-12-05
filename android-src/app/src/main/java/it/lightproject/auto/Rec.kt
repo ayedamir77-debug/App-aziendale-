@@ -64,7 +64,7 @@ class Rec(private val act: Activity, private val onState: (String) -> Unit) {
                             ?.maxByOrNull { it.quality * 10 + (if (it.isNetworkConnectionRequired) 3 else 0) + (if (it.name.contains("network")) 2 else 0) + (if (!it.features.contains("notInstalled")) 5 else -50) }
                         if (best != null) tts?.voice = best
                     } catch (e: Exception) { }
-                    tts?.setSpeechRate(1.1f)
+                    tts?.setSpeechRate(1.15f)
                     ttsReady = true
                     then()
                 } else {
@@ -136,7 +136,7 @@ class Rec(private val act: Activity, private val onState: (String) -> Unit) {
                     val thr = maxOf(2000, floor * 2)
                     if (amp > thr) { speech = true; lastLoud = now }
                     when {
-                        speech && now - lastLoud > 1500 -> { send(confirm); return }
+                        speech && now - lastLoud > 1000 -> { send(confirm); return }
                         now - t0 > 30000 -> { send(confirm); return }
                         !speech && now - t0 > 9000 -> { nothing(confirm); return }
                     }
