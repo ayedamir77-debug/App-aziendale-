@@ -30,7 +30,7 @@ jobs:
           mkdir -p android
           cp android-src/app/build/outputs/apk/debug/app-debug.apk android/rapporto.apk
           printf '{"code":%s,"name":"1.%s","apk":"rapporto.apk","note":"%s"}\n' "$CODE" "$CODE" "$(git log -1 --pretty=%s | tr -d '"')" > android/version.json
-          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git config core.fileMode false; git config user.name "github-actions"; git config user.email "actions@github.com"
           git add android
           git commit -m "App Android 1.$CODE" || exit 0
-          git pull --rebase -q; git push
+          git pull --rebase --autostash -q; git push
