@@ -16,7 +16,9 @@ jobs:
         env: { KEYSTORE_B64: "${{ secrets.KEYSTORE_B64 }}" }
         run: |
           test -n "$KEYSTORE_B64" || { echo "Manca il segreto KEYSTORE_B64"; exit 1; }
-          mkdir -p ~/.android && echo "$KEYSTORE_B64" | base64 -d > ~/.android/debug.keystore
+          echo "$KEYSTORE_B64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/ks.jks"
+          keytool -list -keystore "$RUNNER_TEMP/ks.jks" -storepass android | grep -i "SHA-256\|androiddebugkey"
+          echo "KS_FILE=$RUNNER_TEMP/ks.jks" >> "$GITHUB_ENV"
       - name: Compila
         working-directory: android-src
         run: |

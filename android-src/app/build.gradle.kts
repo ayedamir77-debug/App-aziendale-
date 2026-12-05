@@ -15,6 +15,18 @@ android {
         versionName = (project.findProperty("vName") as String?) ?: "1.6"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val ks = System.getenv("KS_FILE")
+            if (ks != null) {
+                storeFile = file(ks)
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
