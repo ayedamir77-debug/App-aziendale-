@@ -20,8 +20,9 @@ import androidx.lifecycle.Observer
 class MainActivity : Activity() {
     private lateinit var stato: TextView
     private lateinit var esito: TextView
+    private var loginViews: List<android.view.View> = emptyList()
 
-    private fun tv(t: String, size: Float = 16f): TextView = TextView(this).apply { text = t; textSize = size; setPadding(0, 12, 0, 6) }
+    private fun tv(t: String, size: Float = 14f): TextView = TextView(this).apply { text = t; textSize = size; setPadding(0, 12, 0, 6) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -30,7 +31,7 @@ class MainActivity : Activity() {
         val pad = (16 * resources.displayMetrics.density).toInt()
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(pad, pad, pad, pad) }
 
-        root.addView(tv("🎙️ Nuovo rapporto a voce", 24f))
+        root.addView(tv("🎙️ Nuovo rapporto a voce", 20f))
         root.addView(tv("Versione " + Updater.installedName(this) + " (codice " + Updater.installedCode(this) + ")", 13f))
         val bAgg = Button(this).apply { text = "Cerca aggiornamenti" }
         bAgg.setOnClickListener {
@@ -61,6 +62,7 @@ class MainActivity : Activity() {
             }.start()
         }
         root.addView(bLogin)
+        loginViews = listOf(email, pass, bLogin)
 
         val bVoce = Button(this).apply { text = "🎙️ Parla ora" }
         bVoce.setOnClickListener { avviaVoce() }
@@ -69,7 +71,7 @@ class MainActivity : Activity() {
         bStop.setOnClickListener { voice?.stop(); esito.text = "Fermato." }
         root.addView(bStop)
 
-        root.addView(tv("Android Auto", 18f))
+        root.addView(tv("Android Auto", 16f))
         val sw = Switch(this).apply { text = "Attivo: quando si collega Android Auto parte il messaggio"; isChecked = Api.prefs(this@MainActivity).getBoolean("car_on", false) }
         sw.setOnCheckedChangeListener { _, on ->
             Api.prefs(this).edit().putBoolean("car_on", on).apply()
@@ -83,7 +85,7 @@ class MainActivity : Activity() {
         bProva.setOnClickListener { chiediNotifiche(); Thread { Notif.say(applicationContext, "Dimmi.") }.start() }
         root.addView(bProva)
 
-        root.addView(tv("Prova scritta (senza auto)", 18f))
+        root.addView(tv("Prova scritta (senza auto)", 16f))
         val cmd = EditText(this).apply { hint = "Es. rapportino da Rossi 8 ore con Daniele"; minLines = 2 }
         root.addView(cmd)
         val bCmd = Button(this).apply { text = "Invia" }
@@ -104,7 +106,15 @@ class MainActivity : Activity() {
         bOut.setOnClickListener { Api.logout(this); aggiorna(null) }
         root.addView(bOut)
 
-        setContentView(ScrollView(this).apply { addView(root) })
+        for (i in 0 until root.childCount) (root.getChildAt(i) as? Button)?.textSize = 13f
+        val sv = ScrollView(this).apply { addView(root); clipToPadding = false; fitsSystemWindows = false }
+        androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(sv) { v, ins ->
+            val b = ins.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.ime())
+            v.setPadding(b.left, b.top, b.right, b.bottom + (24 * resources.displayMetrics.density).toInt())
+            ins
+        }
+        setContentView(sv)
         aggiorna(null)
         voice = Rec(this) { esito.text = it }
         avviaVoce()
@@ -174,6 +184,8 @@ class MainActivity : Activity() {
 
     private fun aggiorna(err: String?) {
         stato.text = err ?: if (Api.isLogged(this)) "Collegato come " + Api.prefs(this).getString("name", "") else "Non collegato"
+        val vis = if (Api.isLogged(this)) android.view.View.GONE else android.view.View.VISIBLE
+        loginViews.forEach { it.visibility = vis }
     }
 
     private fun chiediNotifiche() {
