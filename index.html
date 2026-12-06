@@ -21,7 +21,7 @@ p{margin:0 0 10px;line-height:1.45;color:#4E5A66}
 .hero .nm{font-size:18px;font-weight:700;line-height:22px}
 .hero .tg{font-size:12px;opacity:.8;margin-top:2px}
 .hero .ico{display:flex;gap:10px;font-size:20px;margin-top:12px;opacity:.95}
-.hero::after{content:'⚡';position:absolute;right:-6px;top:-18px;font-size:96px;opacity:.10}
+.hero::after{content:'';}
 label{display:block;font-size:13px;font-weight:600;margin:14px 0 6px}
 input,select,textarea{width:100%;border:1px solid #C9D0D6;border-radius:10px;padding:0 14px;font-size:16px;background:#fff;font-family:inherit;color:#14202B}
 input,select{height:48px}
@@ -146,7 +146,7 @@ function h(tag, attrs, ...kids) {
 const $ = (id) => document.getElementById(id);
 /* logo dell'azienda: se nella cartella dell'app c'è "logo.png" lo usa, altrimenti mostra il fulmine */
 function logoBox(size) {
-  const d = h("div", { class: "logo", style: size ? "width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * 0.55) + "px" : "" }, "⚡");
+  const d = h("div", { class: "logo", style: size ? "width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * 0.55) + "px" : "" }, "L");
   const img = new Image(); img.alt = "Logo"; img.onload = () => { d.replaceChildren(img); }; img.src = "logo.png";
   return d;
 }
@@ -156,7 +156,7 @@ function wideLogo() {
   img.onload = () => d.replaceWith(img); return d;
 }
 const JOB_ICONS = [[/cancell|automazion|basculant|sbarra|portone/, "🚪"], [/telecamer|videosorv|cctv|nvr|dvr/, "📹"], [/allarm|antifurt|sirena|sensor|centrale/, "🚨"], [/antenn|parabol|sat\b|digitale|tv\b|decoder/, "📡"], [/rete|internet|wifi|wi-fi|router|fibra|cablagg|\blan\b|switch/, "🌐"], [/domotic|home assistant|smart|knx|automazione casa/, "🏠"], [/quadro|industrial|capannone|motore|trifase|cabina|officina/, "🏭"], [/luce|luci|illumin|led|faretti/, "💡"]];
-const jobIcon = (t) => { const n = String(t || "").toLowerCase(); for (const [re, ic] of JOB_ICONS) if (re.test(n)) return ic; return "⚡"; };
+const jobIcon = (t) => { const n = String(t || "").toLowerCase(); for (const [re, ic] of JOB_ICONS) if (re.test(n)) return ic; return "🔧"; };
 function show(...nodes) { root.replaceChildren(...nodes.flat(Infinity).filter((n) => n != null && n !== false)); }
 /* Home: se tutto sta nello schermo la pagina non scorre */
 function fitScroll() {
@@ -1299,7 +1299,7 @@ async function addToStock(list) {
     else chk(await sb.from("stock").insert({ company_id: S.p.company_id, description: d, quantity: q, unit: String(x.unit || "").trim() || null, location: "Da bolla" }));
   }
 }
-const STK = [["cavi", "🔌", "Cavi e fili", /cav[oi]|fg1|fg16|fs17|h07|n07|friarel|cordina|filo|treccia|ftp|utp|coax|rg\d/i], ["quadri", "⚡", "Quadri e protezioni", /interr|inerr|diff|magnet|salvavita|sezionat|spd|scaricat|contattor|rel[eè]|quadro|centralino|portella|telaio|modulo din|fusibil|barra/i], ["prese", "🔘", "Prese e interruttori", /pres[ae]|spin[ae]|deviator|pulsant|placca|supporto|frutto|comando|dimmer|serie civile|vimar|bticino/i], ["scatole", "📦", "Scatole e cassette", /cassett|scatol|contenit|derivaz|pozzett|custodia|armadio|box/i], ["fissaggi", "🔩", "Fissaggi, tubi e nastri", /graffett|fascett|nastro|tass|vite|viti|tub[oi]|guaina|canal|cana[lp]|morsett|capicorda|dispersor|collar|staffa|tassell|isol/i], ["luci", "💡", "Illuminazione", /lamp|led|faretto|plafon|proiettor|luce|illumin|emergenza/i], ["domotica", "🌡️", "Domotica e termostati", /termostat|sonda|sensore|came|bticino my|shelly|ripetitor|router|domot|attuator|centralina|telecom|citofon|video/i]];
+const STK = [["cavi", "🔌", "Cavi e fili", /cav[oi]|fg1|fg16|fs17|h07|n07|friarel|cordina|filo|treccia|ftp|utp|coax|rg\d/i], ["quadri", "🗄️", "Quadri e protezioni", /interr|inerr|diff|magnet|salvavita|sezionat|spd|scaricat|contattor|rel[eè]|quadro|centralino|portella|telaio|modulo din|fusibil|barra/i], ["prese", "🔘", "Prese e interruttori", /pres[ae]|spin[ae]|deviator|pulsant|placca|supporto|frutto|comando|dimmer|serie civile|vimar|bticino/i], ["scatole", "📦", "Scatole e cassette", /cassett|scatol|contenit|derivaz|pozzett|custodia|armadio|box/i], ["fissaggi", "🔩", "Fissaggi, tubi e nastri", /graffett|fascett|nastro|tass|vite|viti|tub[oi]|guaina|canal|cana[lp]|morsett|capicorda|dispersor|collar|staffa|tassell|isol/i], ["luci", "💡", "Illuminazione", /lamp|led|faretto|plafon|proiettor|luce|illumin|emergenza/i], ["domotica", "🌡️", "Domotica e termostati", /termostat|sonda|sensore|came|bticino my|shelly|ripetitor|router|domot|attuator|centralina|telecom|citofon|video/i]];
 const stkCat = (r) => { const t = [r.description, r.code].join(" "); for (const c of STK) if (c[3].test(t)) return c[0]; return "altro"; };
 async function stockView() {
   let rows = chk(await sb.from("stock").select("*").order("description"));
@@ -1401,7 +1401,7 @@ async function libraryView() {
     if (brand === "__none") qq = qq.is("brand", null); else if (brand) qq = qq.ilike("brand", brand.replace(/[\\%_]/g, "\\$&"));
     const t = clean(q);
     if (t) qq = qq.or(["title", "brand", "model", "note", "ocr_text", "category"].map((c) => c + ".ilike.*" + t + "*").join(","));
-    const LCI = { "Cancelli e automazioni": "🚪", "Antenne e TV": "📡", "Quadri elettrici": "⚡", "Allarmi": "🚨", "Centraline": "🎛️", "Orologi e timer": "⏱️", "Termostati": "🌡️", "Moduli e relè": "🔌", "Router e rete": "🌐", "Telecamere": "📹", "Sensori": "📟", "Altro": "📎" };
+    const LCI = { "Cancelli e automazioni": "🚪", "Antenne e TV": "📡", "Quadri elettrici": "🗄️", "Allarmi": "🚨", "Centraline": "🎛️", "Orologi e timer": "⏱️", "Termostati": "🌡️", "Moduli e relè": "🔌", "Router e rete": "🌐", "Telecamere": "📹", "Sensori": "📟", "Altro": "📎" };
     const libGo = (c, b) => { S.stack.push(snap()); history.pushState({}, ""); S.libCat = c; S.libBrand = b; render(); window.scrollTo(0, 0); };
     if (!brand && !favOnly && !t && cat === "all") {
       const all = chk(await sb.from("library").select("category")), by = {};
@@ -1855,7 +1855,7 @@ async function missingView() {
 }
 
 /* ---------- appunti e schemi: la foto di un appunto diventa elenco materiale + schema in ordine ---------- */
-const SK_ICON = { rete: "🌐", contatore: "⏱️", quadro: "🗄️", interruttore: "⏻", fv: "☀️", inverter: "🔄", batteria: "🔋", wallbox: "🚗", scaricatore: "⚡", terra: "⏚", carico: "🏠", altro: "▫️" };
+const SK_ICON = { rete: "🌐", contatore: "⏱️", quadro: "🗄️", interruttore: "⏻", fv: "☀️", inverter: "🔄", batteria: "🔋", wallbox: "🚗", scaricatore: "🛡️", terra: "⏚", carico: "🏠", altro: "▫️" };
 function sketchSvg(dg) {
   const nodes = (dg.nodes || []).filter((n) => n && n.id != null).map((n) => ({ id: String(n.id), label: String(n.label || "").slice(0, 40), type: SK_ICON[n.type] ? n.type : "altro", lv: 0 }));
   const byId = Object.fromEntries(nodes.map((n) => [n.id, n])), links = (dg.links || []).filter((l) => l && byId[String(l.from)] && byId[String(l.to)] && String(l.from) !== String(l.to)).map((l) => ({ from: String(l.from), to: String(l.to), label: l.label ? String(l.label).slice(0, 24) : "" }));
@@ -2802,7 +2802,7 @@ let renderId = 0;
 async function render() {
   if (!S.p) return;
   const my = ++renderId;
-  show(h("p", { class: "muted", style: "margin-top:40px;text-align:center" }, h("span", { class: "spark" }, "⚡"), h("br"), "Caricamento…"));
+  show(h("p", { class: "muted", style: "margin-top:40px;text-align:center" }, h("span", { class: "spark" }, "💡"), h("br"), "Caricamento…"));
   try {
     const sub = S.sub;
     let nodes;
