@@ -111,13 +111,10 @@ hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
 .sq:active{transform:translateY(1px);box-shadow:0 3px 6px rgba(2,23,90,.35)}
 .ai{position:relative;overflow:hidden;isolation:isolate}
 .ai::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(255,184,0,.55);z-index:-1;pointer-events:none}
-#deco{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
-#deco .p{position:absolute;top:-30px;animation:decoFall linear infinite;will-change:transform}
-@keyframes decoFall{0%{transform:translate(0,-30px) rotate(0)}50%{transform:translate(18px,50vh) rotate(180deg)}100%{transform:translate(-10px,108vh) rotate(360deg)}}
+#deco{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+#deco .p{position:absolute}
 #deco .lt{position:absolute;left:0;top:0;width:100%;height:34px}
-#deco .lt circle{animation:decoTw 1.6s ease-in-out infinite}
-@keyframes decoTw{0%,100%{opacity:1}50%{opacity:.45}}
-@media (prefers-reduced-motion:reduce){#deco .p,#deco .lt circle{animation:none}}
+#app{position:relative;z-index:1}
 .primary::before{content:"";}
 .nav button.on{box-shadow:inset 0 -3px 0 #FFB800}
 .spark{display:inline-block;font-size:34px;color:#F2B705;animation:spark 1s ease-in-out infinite}
@@ -707,8 +704,9 @@ function decoApply() {
   if (decoOff()) return;
   const w = decoWhich(), set = DECO[w], box = document.createElement("div"); box.id = "deco"; box.setAttribute("aria-hidden", "true");
   const n = (w === "estate" || w === "ferragosto") ? 6 : 12;
-  for (let i = 0; i < n; i++) { const p = document.createElement("span"); p.className = "p"; p.textContent = set[i % set.length]; p.style.cssText = "left:" + Math.round(Math.random() * 96) + "%;font-size:" + (13 + Math.round(Math.random() * 10)) + "px;opacity:.85;animation-duration:" + (9 + Math.round(Math.random() * 9)) + "s;animation-delay:-" + Math.round(Math.random() * 14) + "s"; box.append(p); }
-  if (w === "natale" || w === "capodanno") { const cs = ["#E24B4A", "#FFB800", "#1D9E75", "#378ADD"]; let c = ""; for (let i = 0; i < 9; i++) c += '<circle cx="' + (22 + i * 37) + '" cy="' + (i % 2 ? 17 : 21) + '" r="5" fill="' + cs[i % 4] + '" style="animation-delay:-' + (i * 0.3) + 's"/>'; box.insertAdjacentHTML("beforeend", '<svg class="lt" viewBox="0 0 340 34" preserveAspectRatio="none"><path d="M0 6 Q42 30 85 8 T170 8 T255 8 T340 6" fill="none" stroke="#02175A" stroke-width="1.5"/>' + c + "</svg>"); }
+  const sd = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
+  for (let i = 0; i < n; i++) { const p = document.createElement("span"); p.className = "p"; p.textContent = set[i % set.length]; p.style.cssText = "left:" + Math.round(sd(i, 1) * 92 + 2) + "%;top:" + Math.round(sd(i, 2) * 88 + 8) + "%;font-size:" + (16 + Math.round(sd(i, 3) * 12)) + "px;opacity:.55;transform:rotate(" + Math.round(sd(i, 4) * 60 - 30) + "deg)"; box.append(p); }
+  if (w === "natale" || w === "capodanno") { const cs = ["#E24B4A", "#FFB800", "#1D9E75", "#378ADD"]; let c = ""; for (let i = 0; i < 9; i++) c += '<circle cx="' + (22 + i * 37) + '" cy="' + (i % 2 ? 17 : 21) + '" r="5" fill="' + cs[i % 4] + '"/>'; box.insertAdjacentHTML("beforeend", '<svg class="lt" viewBox="0 0 340 34" preserveAspectRatio="none"><path d="M0 6 Q42 30 85 8 T170 8 T255 8 T340 6" fill="none" stroke="#02175A" stroke-width="1.5"/>' + c + "</svg>"); }
   document.body.append(box);
 }
 decoApply();
