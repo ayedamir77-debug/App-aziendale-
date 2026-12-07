@@ -698,6 +698,32 @@ const decoWhich = (d = new Date()) => {
   return "inverno";
 };
 const DECO = { natale: ["❄", "❅", "❄"], capodanno: ["✨", "🎊", "✦"], carnevale: ["🎊", "🎈", "✨"], pasqua: ["🐣", "🌷", "🥚"], primavera: ["🌸", "🍃", "🌼"], estate: ["☀️", "🌴", "🌊"], ferragosto: ["☀️", "🌊", "🐚"], autunno: ["🍂", "🍁", "🍂"], halloween: ["🎃", "🦇", "🍬"], inverno: ["❄", "❅", "❄"] };
+const decoArt = (w) => {
+  const star = (c) => '<svg width="26" height="26" viewBox="0 0 26 26"><path d="M13 1L16 9L25 10L18 16L20 25L13 20L6 25L8 16L1 10L10 9Z" fill="' + c + '"/></svg>';
+  const flower = (c) => '<svg width="26" height="26" viewBox="0 0 18 18"><circle cx="9" cy="9" r="3" fill="#FFB800"/><circle cx="9" cy="3" r="3" fill="' + c + '"/><circle cx="9" cy="15" r="3" fill="' + c + '"/><circle cx="3" cy="9" r="3" fill="' + c + '"/><circle cx="15" cy="9" r="3" fill="' + c + '"/></svg>';
+  const leaf = (c) => '<svg width="24" height="24" viewBox="0 0 18 18"><path d="M9 1C14 5 16 10 9 17C2 10 4 5 9 1Z" fill="' + c + '"/></svg>';
+  const flake = '<svg width="26" height="26" viewBox="0 0 16 16"><g stroke="#fff" stroke-width="1.5" stroke-linecap="round"><path d="M8 1V15M1 8H15M3 3L13 13M13 3L3 13"/></g></svg>';
+  const sun = '<svg width="34" height="34" viewBox="0 0 30 30"><circle cx="15" cy="15" r="7" fill="#FFB800"/><g stroke="#FFB800" stroke-width="2" stroke-linecap="round"><path d="M15 2V6M15 24V28M2 15H6M24 15H28M6 6L9 9M21 21L24 24M24 6L21 9M9 21L6 24"/></g></svg>';
+  const egg = (c) => '<svg width="24" height="28" viewBox="0 0 24 28"><path d="M12 1C19 1 22 14 22 18A10 10 0 012 18C2 14 5 1 12 1Z" fill="' + c + '"/><path d="M3 17Q12 12 21 17" fill="none" stroke="#fff" stroke-width="2"/></svg>';
+  const pump = '<svg width="30" height="28" viewBox="0 0 30 28"><ellipse cx="15" cy="17" rx="13" ry="10" fill="#D85A30"/><path d="M15 7V3" stroke="#3B6D11" stroke-width="3" stroke-linecap="round"/><path d="M9 14L12 17L15 14L18 17L21 14" fill="none" stroke="#412402" stroke-width="2" stroke-linecap="round"/></svg>';
+  const balloon = (c) => '<svg width="22" height="32" viewBox="0 0 22 32"><ellipse cx="11" cy="11" rx="9" ry="10" fill="' + c + '"/><path d="M11 21Q8 26 11 31" fill="none" stroke="#5F5E5A" stroke-width="1.5"/></svg>';
+  const branch = (m, stem, dot) => '<svg width="64" height="54" viewBox="0 0 64 54"' + (m ? ' style="transform:scaleX(-1)"' : "") + '><path d="M2 52Q14 40 30 38M2 52Q10 30 26 22M2 52Q18 46 40 48" fill="none" stroke="' + stem + '" stroke-width="3" stroke-linecap="round"/><circle cx="22" cy="40" r="3.5" fill="' + dot + '"/><circle cx="28" cy="35" r="3.5" fill="' + dot + '"/><circle cx="18" cy="34" r="3.5" fill="' + dot + '"/></svg>';
+  const mound = '<svg width="90" height="30" viewBox="0 0 90 30"><path d="M0 30Q20 4 45 14T90 30Z" fill="#fff"/></svg>';
+  const wave = '<svg width="100%" height="22" viewBox="0 0 340 22" preserveAspectRatio="none"><path d="M0 10Q21 0 42 10T85 10T127 10T170 10T212 10T255 10T297 10T340 10V22H0Z" fill="#378ADD" opacity=".5"/></svg>';
+  const A = {
+    natale: [star("#FFB800"), branch(0, "#3B6D11", "#E24B4A"), branch(1, "#3B6D11", "#E24B4A")],
+    capodanno: [star("#FFB800"), star("#B4B2A9"), star("#FFB800")],
+    carnevale: [balloon("#E24B4A"), balloon("#378ADD"), balloon("#FFB800")],
+    pasqua: [egg("#ED93B1"), egg("#85B7EB"), egg("#97C459")],
+    primavera: [flower("#ED93B1"), branch(0, "#639922", "#ED93B1"), branch(1, "#639922", "#FFB800")],
+    estate: [sun, wave, ""],
+    ferragosto: [sun, wave, ""],
+    autunno: [leaf("#D85A30"), branch(0, "#854F0B", "#D85A30"), branch(1, "#854F0B", "#EF9F27")],
+    halloween: [pump, pump, pump],
+    inverno: [flake, mound, mound]
+  };
+  return A[w];
+};
 const decoOff = () => { try { return localStorage.getItem("deco_off") === "1"; } catch { return false; } };
 function decoApply() {
   const old = document.getElementById("deco"); if (old) old.remove();
@@ -707,6 +733,12 @@ function decoApply() {
   const sd = (i, k) => { const x = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return x - Math.floor(x); };
   for (let i = 0; i < n; i++) { const p = document.createElement("span"); p.className = "p"; p.textContent = set[i % set.length]; p.style.cssText = "left:" + Math.round(sd(i, 1) * 92 + 2) + "%;top:" + Math.round(sd(i, 2) * 88 + 8) + "%;font-size:" + (16 + Math.round(sd(i, 3) * 12)) + "px;opacity:.55;transform:rotate(" + Math.round(sd(i, 4) * 60 - 30) + "deg)"; box.append(p); }
   if (w === "natale" || w === "capodanno") { const cs = ["#E24B4A", "#FFB800", "#1D9E75", "#378ADD"]; let c = ""; for (let i = 0; i < 9; i++) c += '<circle cx="' + (22 + i * 37) + '" cy="' + (i % 2 ? 17 : 21) + '" r="5" fill="' + cs[i % 4] + '"/>'; box.insertAdjacentHTML("beforeend", '<svg class="lt" viewBox="0 0 340 34" preserveAspectRatio="none"><path d="M0 6 Q42 30 85 8 T170 8 T255 8 T340 6" fill="none" stroke="#02175A" stroke-width="1.5"/>' + c + "</svg>"); }
+  const art = decoArt(w);
+  if (art) {
+    box.insertAdjacentHTML("beforeend", '<div style="position:absolute;right:6px;top:42px;opacity:.85">' + art[0] + "</div>");
+    if (w === "estate" || w === "ferragosto") box.insertAdjacentHTML("beforeend", '<div style="position:absolute;left:0;right:0;bottom:66px">' + art[1] + "</div>");
+    else { box.insertAdjacentHTML("beforeend", '<div style="position:absolute;left:2px;bottom:66px;opacity:.9">' + art[1] + "</div>"); box.insertAdjacentHTML("beforeend", '<div style="position:absolute;right:2px;bottom:66px;opacity:.9">' + art[2] + "</div>"); }
+  }
   document.body.append(box);
 }
 decoApply();
