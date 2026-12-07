@@ -2155,6 +2155,16 @@ async function jobSummaryView(sub) {
     const items = matList.map((m) => ({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }));
     const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) for (const ln of r.summary.split("\n")) { const x = ln.replace(/^\s*•\s*/, "").trim(); if (x) e.t.push(x); } }
     Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t.join("; ") : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: 35, s: "m" }); });
+    /* controllo completo del file: ogni riga dei rapportini, ogni materiale e il totale delle ore devono esserci; se manca qualcosa lo rifà aggiungendola */
+    const norm = (x) => String(x || "").toLowerCase().replace(/\s+/g, " ").trim();
+    const hasTxt = (t) => items.some((i) => norm(i.d).includes(norm(t)));
+    let fixed = 0;
+    for (const m of matList) if (!hasTxt(m.desc)) { items.unshift({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }); fixed++; }
+    for (const r of reps) if (r.minutes != null && r.summary) for (const ln of r.summary.split("\n")) { const x = ln.replace(/^\s*•\s*/, "").trim(); if (x && !hasTxt(x)) { items.push({ d: "Manodopera " + fDate(r.day) + " — " + x, q: 0, u: "ore", p: 35, s: "m" }); fixed++; } }
+    const want = Math.round(reps.reduce((a, r) => a + (r.minutes != null ? r.minutes / 60 * ((r.with_ids && r.with_ids.length) ? r.with_ids.length : 1) : 0), 0) * 100) / 100;
+    const got = Math.round(items.filter((i) => i.s === "m").reduce((a, i) => a + (Number(i.q) || 0), 0) * 100) / 100;
+    if (Math.abs(want - got) > 0.01) { items.push({ d: "Manodopera — ore non comprese sopra", q: Math.round((want - got) * 100) / 100, u: "ore", p: 35, s: "m" }); fixed++; }
+    if (fixed) { try { toast("🔎 Controllo del file: ho aggiunto " + fixed + (fixed === 1 ? " voce che mancava" : " voci che mancavano")); } catch { /* ignora */ } }
     return items;
   };
   const jobQ = () => ({ items: jobQuoteItems(), quote_date: isoDay(new Date()), valid_until: null, title: String(j.title || "").replace(/^\s*🚨\s*/, ""), hourly: 35, discount: 0, payment: null, notes: null, vat_rate: 0 });
