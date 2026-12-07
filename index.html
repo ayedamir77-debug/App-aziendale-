@@ -111,6 +111,13 @@ hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
 .sq:active{transform:translateY(1px);box-shadow:0 3px 6px rgba(2,23,90,.35)}
 .ai{position:relative;overflow:hidden;isolation:isolate}
 .ai::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(255,184,0,.55);z-index:-1;pointer-events:none}
+#deco{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:4}
+#deco .p{position:absolute;top:-30px;animation:decoFall linear infinite;will-change:transform}
+@keyframes decoFall{0%{transform:translate(0,-30px) rotate(0)}50%{transform:translate(18px,50vh) rotate(180deg)}100%{transform:translate(-10px,108vh) rotate(360deg)}}
+#deco .lt{position:absolute;left:0;top:0;width:100%;height:34px}
+#deco .lt circle{animation:decoTw 1.6s ease-in-out infinite}
+@keyframes decoTw{0%,100%{opacity:1}50%{opacity:.45}}
+@media (prefers-reduced-motion:reduce){#deco .p,#deco .lt circle{animation:none}}
 .primary::before{content:"";}
 .nav button.on{box-shadow:inset 0 -3px 0 #FFB800}
 .spark{display:inline-block;font-size:34px;color:#F2B705;animation:spark 1s ease-in-out infinite}
@@ -508,10 +515,10 @@ function menuGroups() {
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), { ic: "🎄", l: "Decorazioni", act: () => decoToggle() }, G("ℹ️", "Info", "info")])]
   ];
 }
-const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
+const menuGo = (x) => () => (x.act ? x.act() : x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
   return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
@@ -676,6 +683,36 @@ async function trendView0() {
     if (b.disabled && !tm.has(b)) { let p = 0; b.style.setProperty("--p", "0%"); tm.set(b, setInterval(() => { p += p < 70 ? 3 : (p < 92 ? 1 : 0.3); b.style.setProperty("--p", Math.min(p, 97) + "%"); }, 120)); }
     else if (!b.disabled && tm.has(b)) stop(b, true); } }).observe(document.documentElement, { attributes: true, attributeFilter: ["disabled"], subtree: true });
 })();
+/* decorazioni di stagione e di festa (si possono spegnere da Menu › Altro › Decorazioni) */
+const decoWhich = (d = new Date()) => {
+  const y = d.getFullYear(), day = new Date(y, d.getMonth(), d.getDate()), md = (d.getMonth() + 1) * 100 + d.getDate();
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, dd = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), hh = (19 * a + b - dd - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - hh - k) % 7, m = Math.floor((a + 11 * hh + 22 * l) / 451);
+  const mo = Math.floor((hh + l - 7 * m + 114) / 31), da = ((hh + l - 7 * m + 114) % 31) + 1, pasqua = new Date(y, mo - 1, da);
+  const diff = Math.round((day - pasqua) / 864e5);
+  if (diff >= -7 && diff <= 1) return "pasqua";
+  if (diff >= -54 && diff <= -47) return "carnevale";
+  if (md >= 1231 || md <= 101) return "capodanno";
+  if (md >= 1208 || md <= 106) return "natale";
+  if (md >= 810 && md <= 816) return "ferragosto";
+  if (md >= 1024 && md <= 1101) return "halloween";
+  if (md >= 320 && md <= 620) return "primavera";
+  if (md >= 621 && md <= 922) return "estate";
+  if (md >= 923 && md <= 1207) return "autunno";
+  return "inverno";
+};
+const DECO = { natale: ["❄", "❅", "❄"], capodanno: ["✨", "🎊", "✦"], carnevale: ["🎊", "🎈", "✨"], pasqua: ["🐣", "🌷", "🥚"], primavera: ["🌸", "🍃", "🌼"], estate: ["☀️", "🌴", "🌊"], ferragosto: ["☀️", "🌊", "🐚"], autunno: ["🍂", "🍁", "🍂"], halloween: ["🎃", "🦇", "🍬"], inverno: ["❄", "❅", "❄"] };
+const decoOff = () => { try { return localStorage.getItem("deco_off") === "1"; } catch { return false; } };
+function decoApply() {
+  const old = document.getElementById("deco"); if (old) old.remove();
+  if (decoOff()) return;
+  const w = decoWhich(), set = DECO[w], box = document.createElement("div"); box.id = "deco"; box.setAttribute("aria-hidden", "true");
+  const n = (w === "estate" || w === "ferragosto") ? 6 : 12;
+  for (let i = 0; i < n; i++) { const p = document.createElement("span"); p.className = "p"; p.textContent = set[i % set.length]; p.style.cssText = "left:" + Math.round(Math.random() * 96) + "%;font-size:" + (13 + Math.round(Math.random() * 10)) + "px;opacity:.85;animation-duration:" + (9 + Math.round(Math.random() * 9)) + "s;animation-delay:-" + Math.round(Math.random() * 14) + "s"; box.append(p); }
+  if (w === "natale" || w === "capodanno") { const cs = ["#E24B4A", "#FFB800", "#1D9E75", "#378ADD"]; let c = ""; for (let i = 0; i < 9; i++) c += '<circle cx="' + (22 + i * 37) + '" cy="' + (i % 2 ? 17 : 21) + '" r="5" fill="' + cs[i % 4] + '" style="animation-delay:-' + (i * 0.3) + 's"/>'; box.insertAdjacentHTML("beforeend", '<svg class="lt" viewBox="0 0 340 34" preserveAspectRatio="none"><path d="M0 6 Q42 30 85 8 T170 8 T255 8 T340 6" fill="none" stroke="#02175A" stroke-width="1.5"/>' + c + "</svg>"); }
+  document.body.append(box);
+}
+function decoToggle() { try { localStorage.setItem("deco_off", decoOff() ? "0" : "1"); } catch { /* ignora */ } decoApply(); toast(decoOff() ? "Decorazioni spente" : "Decorazioni accese"); }
+decoApply();
 /* ---------- rapportini ---------- */
 function compareMats(rm, jm) {
   const jt = jm.map((m) => ({ m, t: new Set(toks(m.description)) }));
