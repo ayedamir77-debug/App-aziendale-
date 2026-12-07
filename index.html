@@ -2153,8 +2153,8 @@ async function jobSummaryView(sub) {
   const cost = own ? await jobCostCard(j, docs).catch(() => null) : null;
   const jobQuoteItems = () => {
     const items = matList.map((m) => ({ d: m.desc, q: m.has ? Math.round(m.qty * 100) / 100 : 1, u: m.unit || "pz", p: "", s: "f" }));
-    const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) e.t.push(r.summary.split("\n")[0].replace(/^•\s*/, "")); }
-    Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t[0] : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: 35, s: "m" }); });
+    const byDay = {}; for (const r of reps) if (r.minutes != null) { const n = (r.with_ids && r.with_ids.length) ? r.with_ids.length : 1; const e = byDay[r.day] = byDay[r.day] || { h: 0, n: 0, t: [] }; e.h += r.minutes / 60 * n; e.n = Math.max(e.n, n); if (r.summary) for (const ln of r.summary.split("\n")) { const x = ln.replace(/^\s*•\s*/, "").trim(); if (x) e.t.push(x); } }
+    Object.keys(byDay).sort().forEach((d) => { const e = byDay[d]; items.push({ d: "Manodopera " + fDate(d) + (e.n > 1 ? " (" + e.n + " persone)" : "") + (e.t.length ? " — " + e.t.join("; ") : ""), q: Math.round(e.h * 100) / 100, u: "ore", p: 35, s: "m" }); });
     return items;
   };
   const jobQ = () => ({ items: jobQuoteItems(), quote_date: isoDay(new Date()), valid_until: null, title: String(j.title || "").replace(/^\s*🚨\s*/, ""), hourly: 35, discount: 0, payment: null, notes: null, vat_rate: 0 });
