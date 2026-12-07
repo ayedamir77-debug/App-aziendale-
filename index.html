@@ -1035,8 +1035,8 @@ async function reportForm(sub) {
           if (co().ai_enabled) {
             const r = await aiCall({ task: "report", text: "Materiale che manca: " + raw, team: "" });
             const L = (Array.isArray(r.materials) ? r.materials : []).filter((x) => x && x.desc).map((x) => ((x.qty != null && x.qty !== "" ? x.qty + (x.unit ? " " + x.unit : "") + " " : "") + x.desc).trim());
-            if (L.length) $("r_miss").value = L.join(", "); m.st.textContent = L.length ? "Fatto. Controlla e correggi se serve." : "Non ho trovato materiale: controlla il testo.";
-          } else { $("r_miss").value = raw.split(/\n|;/).map((x) => x.trim()).filter(Boolean).join(", "); m.st.textContent = "Messo in elenco."; }
+            if (L.length) $("r_miss").value = L.map((x) => "• " + x).join("\n"); m.st.textContent = L.length ? "Fatto. Controlla e correggi se serve." : "Non ho trovato materiale: controlla il testo.";
+          } else { $("r_miss").value = raw.split(/\n|;/).map((x) => x.replace(/^\s*•\s*/, "").trim()).filter(Boolean).map((x) => "• " + x).join("\n"); m.st.textContent = "Messo in elenco."; }
           missTouched = true;
         } catch (e) { m.st.textContent = "Non riesco: " + (e.message || e); }
         tidy.disabled = false;
@@ -1052,7 +1052,7 @@ async function reportForm(sub) {
           for (const f of files) { const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); images.push({ mime: "image/jpeg", b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85))) }); }
           const r = await aiCall({ task: "sketch", text: "", images });
           const L = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.desc).map((x) => ((x.qty != null && x.qty !== "" ? x.qty + (x.unit ? " " + x.unit : "") + " " : "") + x.desc).trim());
-          if (L.length) { const cur = $("r_miss").value.trim(); $("r_miss").value = (cur ? cur + ", " : "") + L.join(", "); missTouched = true; m.st.textContent = "Fatto: " + L.length + (L.length === 1 ? " voce." : " voci.") + " Controlla e correggi se serve."; }
+          if (L.length) { const cur = $("r_miss").value.trim(); $("r_miss").value = (cur ? cur + "\n" : "") + L.map((x) => "• " + x).join("\n"); missTouched = true; m.st.textContent = "Fatto: " + L.length + (L.length === 1 ? " voce." : " voci.") + " Controlla e correggi se serve."; }
           else m.st.textContent = "Non ho trovato materiale nella foto. Prova con una foto più vicina.";
         } catch (e) { m.st.textContent = "Non riesco: " + (e.message || e); }
         ph.disabled = false;
@@ -1118,7 +1118,7 @@ async function reportForm(sub) {
         sk("rep_draft", "");
         /* aggiorna "Da tornare" nel lavoro */
         if (jobId) {
-          const nb = backTouched ? ($("r_back") ? $("r_back").value : "").trim().replace(/\s*\n\s*/g, " ") : markOf(jobId), nm = missTouched ? ($("r_miss") ? $("r_miss").value : "").trim().replace(/\s*\n\s*/g, "; ") : missOf(jobId);
+          const nb = backTouched ? ($("r_back") ? $("r_back").value : "").trim().replace(/\s*\n\s*/g, " ") : markOf(jobId), nm = missTouched ? ($("r_miss") ? $("r_miss").value : "").trim().replace(/^\s*•\s*/gm, "").replace(/\s*\n\s*/g, "; ") : missOf(jobId);
           if (nb !== markOf(jobId) || nm !== missOf(jobId)) {
             try {
               const cur = chk(await sb.from("jobs").select("description").eq("id", jobId).single());
