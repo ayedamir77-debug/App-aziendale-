@@ -951,7 +951,7 @@ async function reportForm(sub) {
         bolle.length ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:13px" }, "👁 Tocca per aprire e guardare:"), bolle.map((b) => h("button", { type: "button", class: "ghost", style: "height:auto;min-height:36px;padding:4px 0;text-align:left;font-size:14px;word-break:break-all" + (m.bolla_id === b.id ? ";font-weight:700" : ""), onclick: async () => { try { const sg = await sb.storage.from("docs").createSignedUrl(b.file_path, 600); if (sg.error || !sg.data) throw new Error("Impossibile aprire il file."); window.open(sg.data.signedUrl, "_blank"); } catch (e) { alert(e.message || e); } } }, "📄 " + (b.doc_date ? fDate(b.doc_date) + " · " : "") + (b.title || "Bolla")))) : null,
         !m.bolla_id ? h("div", { class: "muted", style: "font-size:13px;margin-top:4px" }, "Se non l'hai ancora caricata, salva lo stesso: nel Riepilogo resta l'avviso «Manca la bolla».") : null) : null)));
   };
-  const stash = () => { if (rep) return; sk("rep_draft", JSON.stringify({ day: $("r_day") && $("r_day").value, job_id: $("r_job") && $("r_job").value, lock: !!pre.lock, summary: $("r_sum") && $("r_sum").value, with_ids: [...withSet], materials: mats })); };
+  const stash = () => { if (rep) return; sk("rep_draft", JSON.stringify({ day: $("r_day") && $("r_day").value, job_id: $("r_job") && $("r_job").value, lock: false, summary: $("r_sum") && $("r_sum").value, with_ids: [...withSet], materials: mats })); };
   const hoursBox = h("div", { class: "muted" }, "");
   let minutes = rep ? rep.minutes : null, manual = false;
   const calcHours = async () => {
