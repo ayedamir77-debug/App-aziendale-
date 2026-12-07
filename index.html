@@ -109,6 +109,8 @@ hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
 .sq span{color:#fff}
 .sq .ic{background:#fff;border:3px solid #FFB800;box-sizing:border-box;border-radius:50%;width:54px;height:54px;display:flex;align-items:center;justify-content:center;font-size:28px;line-height:1}
 .sq:active{transform:translateY(1px);box-shadow:0 3px 6px rgba(2,23,90,.35)}
+.ai{position:relative;overflow:hidden;isolation:isolate}
+.ai::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(255,184,0,.55);z-index:-1;pointer-events:none}
 .primary::before{content:"";}
 .nav button.on{box-shadow:inset 0 -3px 0 #FFB800}
 .spark{display:inline-block;font-size:34px;color:#F2B705;animation:spark 1s ease-in-out infinite}
@@ -666,6 +668,14 @@ async function trendView0() {
   return out;
 }
 
+/* bottoni dell'assistente: mentre lavorano si riempiono come una barra di progresso, con la scritta sempre visibile */
+(() => {
+  const tm = new WeakMap();
+  const stop = (b, done) => { const t = tm.get(b); if (t) clearInterval(t); tm.delete(b); if (done) { b.style.setProperty("--p", "100%"); setTimeout(() => b.style.removeProperty("--p"), 500); } else b.style.removeProperty("--p"); };
+  new MutationObserver((ms) => { for (const m of ms) { const b = m.target; if (!(b instanceof HTMLElement) || !b.classList.contains("ai")) continue;
+    if (b.disabled && !tm.has(b)) { let p = 0; b.style.setProperty("--p", "0%"); tm.set(b, setInterval(() => { p += p < 70 ? 3 : (p < 92 ? 1 : 0.3); b.style.setProperty("--p", Math.min(p, 97) + "%"); }, 120)); }
+    else if (!b.disabled && tm.has(b)) stop(b, true); } }).observe(document.documentElement, { attributes: true, attributeFilter: ["disabled"], subtree: true });
+})();
 /* ---------- rapportini ---------- */
 function compareMats(rm, jm) {
   const jt = jm.map((m) => ({ m, t: new Set(toks(m.description)) }));
@@ -971,7 +981,7 @@ async function reportForm(sub) {
     h("label", { for: "r_sum" }, "Cosa è stato fatto"), h("textarea", { id: "r_sum", rows: "7", placeholder: "Scrivi, oppure premi 🎤 e racconta a voce com'è andata…", oninput: stash }, pre.summary || ""),
     (() => {
       const m = micButton({ get value() { return $("r_sum").value; }, set value(v) { $("r_sum").value = v; } }, stash);
-      const tidy = h("button", { class: "secondary", style: "flex:1" }, "✨ Metti in ordine");
+      const tidy = h("button", { class: "secondary ai", style: "flex:1" }, "✨ Metti in ordine");
       tidy.onclick = async () => {
         m.stop && m.stop();
         const raw = $("r_sum").value.trim(); if (!raw) { m.st.textContent = "Prima scrivi o detta qualcosa."; return; }
@@ -996,7 +1006,7 @@ async function reportForm(sub) {
     (() => {
       const bf = { get value() { return $("r_back").value; }, set value(v) { $("r_back").value = v; } };
       const m = micButton(bf, () => { backTouched = true; });
-      const tidy = h("button", { class: "secondary", style: "flex:1" }, "✨ Metti in ordine");
+      const tidy = h("button", { class: "secondary ai", style: "flex:1" }, "✨ Metti in ordine");
       tidy.onclick = async () => {
         m.stop && m.stop();
         const raw = $("r_back").value.trim(); if (!raw) { m.st.textContent = "Prima scrivi o detta cosa manca."; return; }
@@ -1016,7 +1026,7 @@ async function reportForm(sub) {
     (() => {
       const mf = { get value() { return $("r_miss").value; }, set value(v) { $("r_miss").value = v; } };
       const m = micButton(mf, () => { missTouched = true; });
-      const tidy = h("button", { class: "secondary", style: "flex:1" }, "✨ Metti in ordine");
+      const tidy = h("button", { class: "secondary ai", style: "flex:1" }, "✨ Metti in ordine");
       tidy.onclick = async () => {
         m.stop && m.stop();
         const raw = $("r_miss").value.trim(); if (!raw) { m.st.textContent = "Prima scrivi o detta cosa manca."; return; }
@@ -1661,7 +1671,7 @@ async function assetForm(sub) {
         btn.disabled = false;
       };
       const ph = h("button", { type: "button", class: "secondary", style: "flex:1", onclick: () => { if (need()) pick.click(); } }, "📷 Foto");
-      const tidy = h("button", { type: "button", class: "secondary", style: "flex:1", onclick: () => { if (!need()) return; if (!$("a_o").value.trim()) { m.st.textContent = "Scrivi o detta qualcosa prima."; return; } run([], tidy, "Metto in ordine…"); } }, "✨ Metti in ordine");
+      const tidy = h("button", { type: "button", class: "secondary ai", style: "flex:1", onclick: () => { if (!need()) return; if (!$("a_o").value.trim()) { m.st.textContent = "Scrivi o detta qualcosa prima."; return; } run([], tidy, "Metto in ordine…"); } }, "✨ Metti in ordine");
       pick.onchange = async () => {
         const files = [...pick.files].slice(0, 4); pick.value = ""; if (!files.length) return;
         const images = [];
@@ -1947,7 +1957,7 @@ async function sketchView() {
       svgInfo ? h("button", { class: "ghost", style: "width:100%;margin-top:6px", onclick: async () => { const b = await svgBlob(), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "schema.png"; a.click(); } }, "⬇️ No, solo scaricalo") : null, msg));
     out.replaceChildren(...kids);
   };
-  const run = h("button", { class: "primary", style: "width:100%;margin-top:12px" }, "✨ Leggi e riordina");
+  const run = h("button", { class: "primary ai", style: "width:100%;margin-top:12px" }, "✨ Leggi e riordina");
   run.onclick = async () => {
     if (!imgs.length) { say.textContent = "Aggiungi prima la foto dell'appunto."; return; }
     run.disabled = true; say.textContent = "Leggo l'appunto… può servire mezzo minuto."; run.textContent = "✨ Leggi e riordina";
@@ -4056,7 +4066,7 @@ async function docForm(jobId) {
     h("div", { class: "card" }, h("div", { class: "title", style: "margin-top:0" }, "Scansiona"), h("p", { class: "muted" }, "Inquadra il foglio da sopra, con buona luce e riempiendo l'inquadratura. Puoi aggiungere più pagine."), box, camIn, galIn),
     h("label", { for: "df" }, "Oppure carica un file già pronto (PDF o foto)"), h("input", { id: "df", type: "file", accept: "image/*,application/pdf", style: "height:auto;padding:12px", onchange: () => { analyzed = false; upName(); } }),
     h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: async (e) => { e.target.disabled = true; await analyze(); e.target.disabled = false; } }, "🔍 Leggi il documento e compila i dati"),
-    co().ai_enabled ? h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: async (e) => { e.target.disabled = true; await aiAnalyze(); e.target.disabled = false; } }, "✨ Leggi con IA (più preciso)") : null,
+    co().ai_enabled ? h("button", { class: "secondary ai", style: "width:100%;margin-top:10px", onclick: async (e) => { e.target.disabled = true; await aiAnalyze(); e.target.disabled = false; } }, "✨ Leggi con IA (più preciso)") : null,
     say,
     h("h2", {}, "Dati del documento"),
     h("label", { for: "dk" }, "Tipo"),
