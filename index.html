@@ -922,7 +922,7 @@ function micButton(ta, onText) {
 function toast(msg) { const t = h("div", { role: "status", style: "position:fixed;left:12px;right:12px;bottom:84px;z-index:99;background:#14683A;color:#fff;padding:14px 16px;border-radius:12px;font-weight:700;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 async function reportForm(sub) {
   const id = sub.id, rep = id ? chk(await sb.from("reports").select("*").eq("id", id).single()) : null;
-  const draft = !rep ? (() => { try { return JSON.parse(lk("rep_draft") || "null"); } catch { return null; } })() : null;
+  const draft = !rep ? (() => { try { const d = JSON.parse(lk("rep_draft") || "null"); if (d && d.lock && !(d.lockAt && Date.now() - d.lockAt < 8000)) d.lock = false; return d; } catch { return null; } })() : null;
   const pre = rep || draft || {};
   let [jobs, tm, clientsAll] = await Promise.all([sb.from("jobs").select("id,title,start_at,status,description,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(200).then(chk), team0(), sb.from("clients").select("id,name").order("name").then(chk)]);
   jobs = jobs.filter((j) => j.id === pre.job_id || (j.status !== "done" && j.status !== "void" && !/^\s*🚨/.test(j.title || "")));
@@ -1247,7 +1247,7 @@ async function urgentView() {
     isBack(j) ? h("div", { class: "note", style: "margin-top:8px" }, "↩️ " + (note(j) || "C'è da tornare"),
       h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: async (e) => { e.stopPropagation(); if (await attempt(async () => { chk(await sb.from("jobs").update({ description: (j.description || "").replace(/↩️ DA TORNARE:?.*/, "").trim() || null }).eq("id", j.id)); })) render(); } }, "✔ Fatto, non serve più tornare")) : null,
     h("div", { class: "btns", style: "margin-top:8px" },
-      h("button", { class: "secondary", onclick: (e) => { e.stopPropagation(); sk("rep_draft", JSON.stringify({ day: isoDay(new Date()), job_id: j.id, lock: true, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); } }, "➕ Nuova visita"),
+      h("button", { class: "secondary", onclick: (e) => { e.stopPropagation(); sk("rep_draft", JSON.stringify({ day: isoDay(new Date()), job_id: j.id, lock: true, lockAt: Date.now(), summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); } }, "➕ Nuova visita"),
       OWNER() && !j.client_id && / — /.test(j.title) ? h("button", { class: "secondary", onclick: async (e) => { e.stopPropagation(); const nm = j.title.replace(/^🚨\s*/, "").split(" — ")[0].trim(); if (!confirm("Salvare «" + nm + "» tra i clienti?")) return; if (await attempt(async () => { const c = chk(await sb.from("clients").insert({ company_id: S.p.company_id, name: nm, address: j.address || null }).select().single()); chk(await sb.from("jobs").update({ client_id: c.id }).eq("id", j.id)); })) render(); } }, "👤 Salva tra i clienti") : null));
   return [
     h("h1", {}, "🚨 Interventi urgenti"),
@@ -3046,7 +3046,7 @@ async function jobView(id) {
     ]
     ] : tab === "rep" ? [
     h("h2", {}, "Rapportini di questo lavoro"), reps,
-    h("button", { class: "secondary", style: "width:100%;margin-bottom:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: isoDay(new Date()), job_id: j.id, lock: true, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); } }, "📝 Scrivi un rapportino"),
+    h("button", { class: "secondary", style: "width:100%;margin-bottom:8px", onclick: () => { sk("rep_draft", JSON.stringify({ day: isoDay(new Date()), job_id: j.id, lock: true, lockAt: Date.now(), summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); } }, "📝 Scrivi un rapportino"),
 
 
     ] : tab === "sch" ? [
@@ -4809,7 +4809,7 @@ async function homeView() {
   const ini = (n) => String(n || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
   const mineR = (r, id) => r.user_id === id || (r.with_ids || []).includes(id);
   const chip = (txt, ok) => h("span", { style: "font-size:11px;font-weight:600;padding:2px 8px;border-radius:10px;white-space:nowrap;background:" + (ok ? "#DDF3E4" : "#FFF1D6") + ";color:" + (ok ? "#14602B" : "#7A4B00") }, txt);
-  const newRep = (job) => { if (job) sk("rep_draft", JSON.stringify({ day: dayS, job_id: job, lock: true, summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); };
+  const newRep = (job) => { if (job) sk("rep_draft", JSON.stringify({ day: dayS, job_id: job, lock: true, lockAt: Date.now(), summary: "", with_ids: [], materials: [] })); go({ t: "reportForm" }); };
   const seeReps = () => { S.repDay = dayS; S.repQ = ""; S.repCli = ""; S.repWho = ""; go({ t: "reports" }); };
   const openJob = (j) => { const mine = repsAll.find((r) => mineR(r, S.p.id) && r.job_id === j.id); if (mine) seeReps(); else if (j.status !== "done") newRep(j.id); else go({ t: "job", id: j.id }); };
   const person = (m) => { const mr = repsAll.filter((r) => mineR(r, m.id)), mm = mr.reduce((t, r) => t + (Number(r.minutes) || 0), 0), mt = tesAll.filter((e) => e.user_id === m.id), mo = mt.find((e) => !e.ended_at);
