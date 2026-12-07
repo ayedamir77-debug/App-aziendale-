@@ -922,7 +922,7 @@ function micButton(ta, onText) {
 function toast(msg) { const t = h("div", { role: "status", style: "position:fixed;left:12px;right:12px;bottom:84px;z-index:99;background:#14683A;color:#fff;padding:14px 16px;border-radius:12px;font-weight:700;text-align:center;box-shadow:0 4px 14px rgba(0,0,0,.25)" }, msg); document.body.append(t); setTimeout(() => t.remove(), 3500); }
 async function reportForm(sub) {
   const id = sub.id, rep = id ? chk(await sb.from("reports").select("*").eq("id", id).single()) : null;
-  const draft = !rep ? (() => { try { const d = JSON.parse(lk("rep_draft") || "null"); if (d && d.lock && !(d.lockAt && Date.now() - d.lockAt < 8000)) d.lock = false; return d; } catch { return null; } })() : null;
+  const draft = !rep ? (() => { try { const d = JSON.parse(lk("rep_draft") || "null"); if (d && d.lock && !(d.lockAt && Date.now() - d.lockAt < 8000)) d.lock = false; if (d && !d.lock && !String(d.summary || "").trim() && !(d.materials || []).length) d.job_id = null; return d; } catch { return null; } })() : null;
   const pre = rep || draft || {};
   let [jobs, tm, clientsAll] = await Promise.all([sb.from("jobs").select("id,title,start_at,status,description,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(200).then(chk), team0(), sb.from("clients").select("id,name").order("name").then(chk)]);
   jobs = jobs.filter((j) => j.id === pre.job_id || (j.status !== "done" && j.status !== "void" && !/^\s*🚨/.test(j.title || "")));
