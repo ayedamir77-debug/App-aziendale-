@@ -112,6 +112,19 @@ hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
 .ai{position:relative;overflow:hidden;isolation:isolate}
 .ai::before{content:"";position:absolute;left:0;top:0;bottom:0;width:var(--p,0%);background:rgba(255,184,0,.55);z-index:-1;pointer-events:none}
 #deco{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+#wx{position:fixed;inset:0;pointer-events:none;overflow:hidden;z-index:0}
+#wx svg{position:absolute;inset:0;width:100%;height:100%}
+#wx .fl{animation:wxfall 8s linear infinite}#wx .fs{animation:wxfall 16s linear infinite}
+@keyframes wxfall{from{transform:translateY(-60px)}to{transform:translateY(760px)}}
+#wx .dr{animation:wxdr 24s ease-in-out infinite alternate}#wx .dr2{animation:wxdr 32s ease-in-out infinite alternate-reverse}
+@keyframes wxdr{from{transform:translateX(-40px)}to{transform:translateX(40px)}}
+#wx .pu{animation:wxpu 6s ease-in-out infinite;transform-origin:300px 40px}
+@keyframes wxpu{0%,100%{opacity:.7;transform:scale(1)}50%{opacity:1;transform:scale(1.07)}}
+#wx .sw{animation:wxsw 10s ease-in-out infinite alternate}
+@keyframes wxsw{from{transform:translateX(-10px)}to{transform:translateX(10px)}}
+#wx .tw{animation:wxtw 4s ease-in-out infinite alternate}
+@keyframes wxtw{from{opacity:.25}to{opacity:.9}}
+@media (prefers-reduced-motion:reduce){#wx *{animation:none!important}}
 #deco .p{position:absolute}
 #deco .lt{position:absolute;left:0;top:0;width:100%;height:34px}
 #app{position:relative;z-index:1}
@@ -710,6 +723,40 @@ function decoApply() {
   document.body.append(box);
 }
 decoApply();
+/* ---------- effetto meteo (dietro al contenuto, giorno e notte) ---------- */
+async function wxLayer() {
+  try {
+    let pl = wxGet();
+    if (!pl) { const city = cityFromAddress(co().address); if (city) pl = await wxGeocode(city).catch(() => null); if (pl) wxSet(pl); }
+    if (!pl) return;
+    let c = null;
+    try { const k = JSON.parse(localStorage.getItem("wx_fx") || "null"); if (k && Date.now() - k.t < 1800000 && k.lat === pl.lat && k.lon === pl.lon) c = k.c; } catch { /* nessuna cache */ }
+    if (!c) {
+      const j = await (await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + pl.lat + "&longitude=" + pl.lon + "&current=weather_code,is_day&timezone=auto")).json();
+      c = { code: j.current.weather_code, day: j.current.is_day === 1 };
+      try { localStorage.setItem("wx_fx", JSON.stringify({ t: Date.now(), lat: pl.lat, lon: pl.lon, c })); } catch { /* storage non disponibile */ }
+    }
+    const old = document.getElementById("wx"); if (old) old.remove();
+    const k = c.code, day = c.day;
+    const kind = (k === 45 || k === 48) ? "fog" : ((k >= 71 && k <= 77) || k === 85 || k === 86) ? "snow" : ((k >= 51 && k <= 67) || (k >= 80 && k <= 82) || k >= 95) ? "rain" : (k === 2 || k === 3) ? "cloud" : "clear";
+    const sd = (i, q) => { const x = Math.sin(i * 12.9898 + q * 78.233) * 43758.5453; return x - Math.floor(x); };
+    let g = "";
+    if (!day) g += '<rect width="340" height="700" fill="#0B1B4A" opacity=".16"/>';
+    if (kind === "clear" || kind === "cloud") {
+      if (day) g += '<defs><radialGradient id="wxs" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#FFE27A" stop-opacity=".9"/><stop offset=".5" stop-color="#FFC53A" stop-opacity=".35"/><stop offset="1" stop-color="#FFC53A" stop-opacity="0"/></radialGradient></defs><g class="pu"><circle cx="300" cy="40" r="' + (kind === "cloud" ? 80 : 110) + '" fill="url(#wxs)"/></g>' + (kind === "clear" ? '<g class="sw" stroke="#FFD36A" stroke-width="2" opacity=".35" stroke-linecap="round"><path d="M300 40L220 120M300 40L250 170M300 40L340 150"/></g>' : "");
+      else { g += '<circle cx="290" cy="56" r="20" fill="#F4F1E3" opacity=".9"/><circle cx="299" cy="50" r="18" fill="#C9D3EA" opacity=".0"/>'; for (let i = 0; i < 26; i++) g += '<circle class="tw" style="animation-delay:-' + (sd(i, 5) * 4).toFixed(1) + 's" cx="' + Math.round(sd(i, 1) * 330 + 5) + '" cy="' + Math.round(sd(i, 2) * 420 + 10) + '" r="' + (1 + sd(i, 3) * 1.2).toFixed(1) + '" fill="#fff"/>'; }
+    }
+    if (kind === "cloud" || kind === "rain") g += '<defs><filter id="wxb" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="9"/></filter></defs><g class="dr2" filter="url(#wxb)" fill="' + (day ? "#fff" : "#8FA0C8") + '" opacity="' + (kind === "rain" ? ".55" : ".45") + '"><ellipse cx="70" cy="40" rx="62" ry="20"/><ellipse cx="170" cy="30" rx="72" ry="22"/><ellipse cx="270" cy="46" rx="62" ry="20"/></g>';
+    if (kind === "rain") { let d = '<g class="fl">'; for (let i = 0; i < 60; i++) { const x = Math.round(sd(i, 1) * 340), y = Math.round(sd(i, 2) * 820 - 60); d += '<path d="M' + x + " " + y + 'l-4 12" stroke="#5B86B8" stroke-width="1.2" stroke-linecap="round" opacity=".34"/>'; } g += d + "</g>"; }
+    if (kind === "snow") { let d = '<g class="fs"><g class="sw">'; for (let i = 0; i < 54; i++) d += '<circle cx="' + Math.round(sd(i, 1) * 330 + 5) + '" cy="' + Math.round(sd(i, 2) * 820 - 60) + '" r="' + (1.6 + (i % 3) * 0.9).toFixed(1) + '" fill="#fff" opacity=".85"/>'; g += d + "</g></g>"; }
+    if (kind === "fog") g += '<defs><filter id="wxf" x="-30%" y="-80%" width="160%" height="260%"><feGaussianBlur stdDeviation="14"/></filter></defs><g class="dr" filter="url(#wxf)" fill="#fff"><ellipse cx="60" cy="150" rx="120" ry="26" opacity=".55"/><ellipse cx="80" cy="360" rx="140" ry="30" opacity=".5"/><ellipse cx="100" cy="600" rx="160" ry="30" opacity=".55"/></g><g class="dr2" filter="url(#wxf)" fill="#fff"><ellipse cx="290" cy="240" rx="130" ry="30" opacity=".5"/><ellipse cx="280" cy="480" rx="150" ry="34" opacity=".55"/></g>';
+    const box = document.createElement("div"); box.id = "wx"; box.setAttribute("aria-hidden", "true");
+    box.innerHTML = '<svg viewBox="0 0 340 700" preserveAspectRatio="xMidYMin slice">' + g + "</svg>";
+    document.body.append(box);
+  } catch { /* meteo non disponibile: nessun effetto */ }
+}
+setTimeout(wxLayer, 600);
+setInterval(wxLayer, 1800000);
 /* ---------- rapportini ---------- */
 function compareMats(rm, jm) {
   const jt = jm.map((m) => ({ m, t: new Set(toks(m.description)) }));
