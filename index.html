@@ -2096,8 +2096,18 @@ async function sketchView() {
       const r = await aiCall({ task: "sketch", text: ta.value.trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
       res = r; items = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" }));
       unif = r.unifilare && Array.isArray(r.unifilare.feeders) && r.unifilare.feeders.length ? r.unifilare : null;
-      svgInfo = unif ? unifSvg(unif, gl) : r.diagram && Array.isArray(r.diagram.nodes) && r.diagram.nodes.length ? sketchSvg(r.diagram) : null;
-      say.textContent = "Fatto. Controlla qui sotto."; run.textContent = "🔁 Rifai con la correzione"; draw();
+      const pick = (x) => { const u = x && x.unifilare && Array.isArray(x.unifilare.feeders) && x.unifilare.feeders.length ? x.unifilare : null; return { u, s: u ? unifSvg(u, gl) : x && x.diagram && Array.isArray(x.diagram.nodes) && x.diagram.nodes.length ? sketchSvg(x.diagram) : null }; };
+      let pk = pick(r);
+      if (!pk.s) {
+        say.textContent = "Ho letto la lista, ora disegno lo schema…";
+        try {
+          const r2 = await aiCall({ task: "sketch", text: (ta.value.trim() + "\nIMPORTANTE: devi SEMPRE compilare \"diagram\" (oppure \"unifilare\" se è lo schema di un quadro con interruttori in fila). Ricostruisci lo schema dagli elementi e dai nomi scritti nel foglio e dal loro ordine (dall'alto: rete/contatore → quadro → carichi), anche se non c'è un disegno vero e proprio. Non lasciare \"diagram\" a null.").trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
+          const p2 = pick(r2);
+          if (p2.s) { pk = p2; if (!items.length) { items = (Array.isArray(r2.items) ? r2.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" })); } res = { ...r, notes: (r.notes && r.notes.length ? r.notes : r2.notes) || [], unifilare: r2.unifilare, diagram: r2.diagram }; }
+        } catch { /* resta la sola lista */ }
+      }
+      unif = pk.u; svgInfo = pk.s;
+      say.textContent = svgInfo ? "Fatto. Controlla qui sotto." : "Ho trovato solo la lista del materiale: nel foglio non vedo collegamenti da disegnare. Scrivi qui sopra cosa collegare a cosa e premi di nuovo."; run.textContent = "🔁 Rifai con la correzione"; draw();
     } catch (e) { say.textContent = "Non riesco: " + (/non valida/i.test(String(e.message)) ? "la funzione IA su Supabase non è ancora aggiornata." : (e.message || e)); }
     run.disabled = false;
   };
