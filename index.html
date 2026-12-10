@@ -2975,7 +2975,7 @@ async function render() {
       if (sub.t === "job") nodes = await jobSummaryView(sub);
       else if (sub.t === "jobFull") nodes = await jobView(sub.id);
       else if (sub.t === "jobForm") nodes = await jobForm(sub.id);
-      else if (sub.t === "client") nodes = await clientView(sub.id);
+      else if (sub.t === "client") nodes = await clientView(sub.id, sub.focus);
       else if (sub.t === "clientForm") nodes = await clientForm(sub.id);
       else if (sub.t === "docForm") nodes = await docForm(sub.job);
       else if (sub.t === "docEdit") nodes = await docEditForm(sub.id);
@@ -3377,11 +3377,12 @@ async function clientsView() {
          list.length ? list.map(card) : h("p", { class: "muted" }, "Nessun cliente.")]
   ];
 }
-async function clientView(id) {
+async function clientView(id, focus) {
   const c = chk(await sb.from("clients").select("*").eq("id", id).single());
   const jobs = chk(await sb.from("jobs").select("*, clients(name), job_assignments(user_id)").eq("client_id", id).order("start_at", { ascending: false }));
   await loadTeam();
   let assets = []; try { assets = chk(await sb.from("assets").select("id,title,address_url").eq("client_id", id).order("title")); } catch { /* senza impianti */ }
+  if (focus) [150, 500, 1100].forEach((ms) => setTimeout(() => { const e = document.getElementById("cj-" + focus); if (e) e.scrollIntoView({ block: "center", behavior: "smooth" }); }, ms));
   return [
     h("h1", {}, c.name),
     c.category && CLCATS[c.category] ? h("div", { class: "muted", style: "margin:-6px 0 8px" }, CLCATS[c.category]) : null,
@@ -3397,8 +3398,8 @@ async function clientView(id) {
     ...(assets.length ? assets.map((x) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "assetForm", id: x.id, lock: true }) }, h("strong", {}, x.title), x.address_url ? h("div", { class: "muted" }, x.address_url) : null)) : [h("p", { class: "muted" }, "Nessun impianto collegato.")]),
     h("button", { class: "secondary", style: "width:100%;margin:0 0 12px", onclick: () => go({ t: "assetForm", client_id: id, lock: true }) }, "+ Nuovo impianto per questo cliente"),
     OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => { S.draft.quoteFrom = { lock: true, client_id: id, title: "", job_id: null, items: [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" }); } }, "📄 Nuovo preventivo per questo cliente") : null,
-    h("h2", {}, "Lavori"),
-    jobs.length ? jobs.map((j) => h("div", { style: "margin-bottom:12px" }, jobCard(j),
+    h("h2", {}, focus ? "Lavori (quello di oggi è evidenziato)" : "Lavori"),
+    jobs.length ? jobs.map((j) => h("div", { id: "cj-" + j.id, style: "margin-bottom:12px" + (focus === j.id ? ";outline:3px solid #FFB800;outline-offset:3px;border-radius:14px" : "") }, jobCard(j),
       h("div", { style: "display:flex;gap:8px;margin-top:-4px" },
         h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => { S.autoDl = { id: j.id, fmt: "pdf" }; go({ t: "jobSummary", id: j.id }); } }, "📄 PDF"),
         h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => { S.autoDl = { id: j.id, fmt: "xlsx" }; go({ t: "jobSummary", id: j.id }); } }, "📊 Excel")))) : h("p", { class: "muted" }, "Nessun lavoro."),
@@ -4961,7 +4962,7 @@ async function homeView() {
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, me && !isOwner ? "Tu" : me ? "Tu" : (m.full_name || "—")), h("div", { class: "muted", style: "font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" }, sub)),
       h("div", { style: "text-align:right" }, h("div", { style: "font-weight:600" }, mm || mt.length ? dur(ms) : "—"), chip(mr.length ? "Fatto ›" : "Da fare ›", !!mr.length))); };
   const jobRow = (j) => { const names = [...new Set([...(j.job_assignments || []).map((a) => a.user_id), ...repsAll.filter((r) => r.job_id === j.id).flatMap((r) => [r.user_id, ...(r.with_ids || [])])])].map((id) => (id === S.p.id ? "Tu" : nameOf(id))).filter(Boolean).join(", ");
-    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => openJob(j) },
+    return h("div", { class: "row tap", role: "button", tabindex: "0", style: "border-top:1px solid #E6E9ED;padding:8px 0;gap:10px;align-items:flex-start", onclick: () => { if (j.client_id) go({ t: "client", id: j.client_id, focus: j.id }); else openJob(j); } },
       todayJ.includes(j) ? h("span", { class: "muted", style: "min-width:42px;font-size:13px" }, hhmm(j.start_at)) : null,
       h("div", { style: "flex:1;min-width:0" }, h("div", { style: "font-weight:600" }, ((j.clients && j.clients.name) ? j.clients.name + " — " : "") + (j.title || "Lavoro")), h("div", { class: "muted", style: "font-size:13px" }, names)), badge(j.status)); };
   const nrep = (isOwner ? teamL : [S.p]).filter((m) => repsAll.some((r) => mineR(r, m.id))).length, ntot = (isOwner ? teamL : [S.p]).length;
