@@ -825,7 +825,7 @@ async function repList(jobIds, empty, opt) {
   return l.map((r) => h("div", { class: "card" },
     h("div", { class: "row" }, h("strong", {}, dayLabel(r.day)), h("span", { class: "muted" }, who(r.user_id))),
     jobIds.length > 1 && r.jobs && r.jobs.title ? h("div", { class: "when" }, r.jobs.title) : null,
-    r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
+    r.with_ids && new Set([r.user_id, ...r.with_ids]).size > 1 ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
     r.summary ? h("div", { style: "white-space:pre-wrap;margin-top:6px" }, r.summary) : null,
     h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); S.repDay = r.day; S.repQ = ""; S.repCat = "all"; S.repCli = ""; S.repWho = ""; S.repFocus = r.id; go({ t: "reports" }); } }, "Apri nei rapportini (commenti e materiale)")));
 }
@@ -992,7 +992,7 @@ async function reportsView() {
     return h("div", { class: "card", id: "rp_" + r.id, style: foc ? "outline:3px solid #FFB800" : "" },
       h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, (r.t_from && r.t_to ? r.t_from + "–" + r.t_to + " · " : "") + (r.minutes != null ? dur(r.minutes * 60000) : ""))),
       r.jobs && r.jobs.title ? h("a", { class: "when", href: "#", onclick: (e) => { e.preventDefault(); go({ t: "job", id: r.job_id }); } }, (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " · " : "") + r.jobs.title) : null,
-      r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ") + (r.minutes != null ? " · stesse ore per tutti" : "")) : null,
+      r.with_ids && new Set([r.user_id, ...r.with_ids]).size > 1 ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ") + (r.minutes != null ? " · stesse ore per tutti" : "")) : null,
       r.summary ? h("div", { style: "white-space:pre-wrap;margin:8px 0" }, r.summary) : null,
       mats.length ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted" }, "Materiale"), cmp.map(({ m, hit }) => {
         let tag = "";
@@ -3342,7 +3342,7 @@ async function calView() {
     doneList.length ? doneList.map((r) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "reports" }) },
       h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? dur(r.minutes * 60000) : "")),
       r.jobs && r.jobs.title ? h("div", { class: "when" }, (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " · " : "") + r.jobs.title) : null,
-      r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
+      r.with_ids && new Set([r.user_id, ...r.with_ids]).size > 1 ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
       r.summary ? h("div", { style: "margin-top:6px;white-space:pre-wrap" }, r.summary.length > 160 ? r.summary.slice(0, 160) + "…" : r.summary) : null)) : h("p", { class: "muted" }, "Nessun rapportino in questo giorno."),
     h("h3", { style: "margin:14px 0 6px" }, "📅 Programmato"),
     list.length ? list.map(jobCard) : h("p", { class: "muted" }, "Nessun lavoro programmato in questo giorno.")
