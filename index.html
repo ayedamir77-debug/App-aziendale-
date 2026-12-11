@@ -990,7 +990,7 @@ async function reportsView() {
     const mine = r.user_id === S.p.id, foc = S.repFocus === r.id;
     if (foc) setTimeout(() => { const e = document.getElementById("rp_" + r.id); if (e) e.scrollIntoView({ block: "center" }); S.repFocus = null; }, 500);
     return h("div", { class: "card", id: "rp_" + r.id, style: foc ? "outline:3px solid #FFB800" : "" },
-      h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? dur(r.minutes * 60000) : "")),
+      h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, (r.t_from && r.t_to ? r.t_from + "–" + r.t_to + " · " : "") + (r.minutes != null ? dur(r.minutes * 60000) : ""))),
       r.jobs && r.jobs.title ? h("a", { class: "when", href: "#", onclick: (e) => { e.preventDefault(); go({ t: "job", id: r.job_id }); } }, (r.jobs.clients && r.jobs.clients.name ? r.jobs.clients.name + " · " : "") + r.jobs.title) : null,
       r.with_ids && r.with_ids.length ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ") + (r.minutes != null ? " · stesse ore per tutti" : "")) : null,
       r.summary ? h("div", { style: "white-space:pre-wrap;margin:8px 0" }, r.summary) : null,
@@ -1099,7 +1099,7 @@ async function reportForm(sub) {
     m -= Math.round(Math.max(0, Number(String($("r_brk").value).replace(",", ".")) || 0) * 60); if (m < 0) m = 0;
     manual = true; minutes = m; manBox.textContent = "Totale ore: " + dur(m * 60000);
   };
-  setTimeout(() => { drawMats(); loadBolle().catch(() => {}); calcHours().catch(() => {}); if (!rep && $("r_from") && !$("r_from").value && !$("r_to").value) { const pom = new Date().getHours() >= 18; $("r_from").value = pom ? "14:00" : "08:00"; $("r_to").value = pom ? "18:00" : "12:00"; calcMan(); } }, 0);
+  setTimeout(() => { drawMats(); loadBolle().catch(() => {}); calcHours().catch(() => {}); if (rep && rep.t_from && rep.t_to && $("r_from") && !$("r_from").value) { $("r_from").value = rep.t_from; $("r_to").value = rep.t_to; } if (!rep && $("r_from") && !$("r_from").value && !$("r_to").value) { const pom = new Date().getHours() >= 18; $("r_from").value = pom ? "14:00" : "08:00"; $("r_to").value = pom ? "18:00" : "12:00"; calcMan(); } }, 0);
   const onJobChange = () => { stash(); loadBolle().catch(() => {}); };
   return [
     h("h1", {}, rep ? "Modifica rapportino" : "Rapportino di oggi"),
@@ -1243,7 +1243,7 @@ async function reportForm(sub) {
           m.stocked = true;
         }
         for (const c of cm) { const o = mats.find((m) => (m.desc || "").trim() === c.desc && m.src === c.src); if (o && o.stocked) c.stocked = true; }
-        const row = { day, job_id: jobId, summary: summary || null, with_ids: [...withSet], materials: cm, minutes };
+        const row = { day, job_id: jobId, summary: summary || null, with_ids: [...withSet], materials: cm, minutes, t_from: ($("r_from") && $("r_from").value) || null, t_to: ($("r_to") && $("r_to").value) || null };
         if (rep) chk(await sb.from("reports").update(row).eq("id", rep.id)); else { chk(await sb.from("reports").insert({ ...row, company_id: S.p.company_id, user_id: S.p.id })); pushNotify("tutti", "📝 Nuovo rapportino", chiSono() + (row.summary ? ": " + String(row.summary).replace(/\s+/g, " ").slice(0, 140) : ""), "rapportino"); }
         sk("rep_draft", "");
         /* aggiorna "Da tornare" nel lavoro */
