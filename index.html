@@ -2727,22 +2727,30 @@ async function secContext() {
   const from = new Date(dn); from.setDate(from.getDate() - 1); from.setHours(0, 0, 0, 0);
   const to = new Date(dn); to.setDate(to.getDate() + 15); to.setHours(0, 0, 0, 0);
   const back = new Date(dn); back.setDate(back.getDate() - 14);
-  const team = await team0(), nm = (id) => { const m = team.find((x) => x.id === id); return m ? m.full_name : "?"; };
+  const [team, jobs, reps, inv] = await Promise.all([
+    team0(),
+    sb.from("jobs").select("title,status,start_at,end_at,clients(name,address),job_assignments(user_id)").gte("start_at", from.toISOString()).lt("start_at", to.toISOString()).order("start_at").limit(60).then(chk),
+    sb.from("reports").select("day,user_id,with_ids,minutes,t_from,t_to,summary,jobs(title,clients(name))").gte("day", iso(back)).order("day", { ascending: false }).limit(60).then(chk),
+    OWNER() ? sb.from("invoices").select("direction,number,counterparty,total,paid,due_date").eq("paid", false).order("due_date", { ascending: true, nullsFirst: false }).limit(25).then(chk).catch(() => null) : Promise.resolve(null)
+  ]);
+  const nm = (id) => { const m = team.find((x) => x.id === id); return m ? m.full_name : "?"; };
   const days = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
   const ctx = ["Oggi è " + days[dn.getDay()] + " " + iso(dn) + ", ore " + dn.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Persone del team: " + team.map((m) => m.full_name).join(", ") + "."];
-  const jobs = chk(await sb.from("jobs").select("title,status,start_at,end_at,clients(name,address),job_assignments(user_id)").gte("start_at", from.toISOString()).lt("start_at", to.toISOString()).order("start_at").limit(60));
   ctx.push("Agenda lavori (da ieri ai prossimi 15 giorni):\n" + (jobs.filter((j) => j.status !== "void").map((j) => "- " + days[new Date(j.start_at).getDay()] + " " + iso(new Date(j.start_at)) + " " + new Date(j.start_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + " · " + (j.clients ? j.clients.name + " · " : "") + j.title + " [" + STATUS[j.status] + "]" + ((j.job_assignments || []).length ? " · con " + j.job_assignments.map((a) => nm(a.user_id)).join(", ") : "") + (j.clients && j.clients.address ? " · " + j.clients.address : "")).join("\n") || "nessun lavoro in agenda"));
-  const reps = chk(await sb.from("reports").select("day,user_id,with_ids,minutes,t_from,t_to,summary,jobs(title,clients(name))").gte("day", iso(back)).order("day", { ascending: false }).limit(60));
   ctx.push("Rapportini degli ultimi 14 giorni:\n" + (reps.map((r) => "- " + r.day + " · " + [...new Set([r.user_id, ...(r.with_ids || [])])].map(nm).join(", ") + " · " + (r.t_from && r.t_to ? r.t_from + "-" + r.t_to + " · " : "") + (r.minutes != null ? Math.floor(r.minutes / 60) + "h" + String(r.minutes % 60).padStart(2, "0") : "ore non inserite") + " · " + (r.jobs ? (r.jobs.clients ? r.jobs.clients.name + " " : "") + r.jobs.title : "senza lavoro") + (r.summary ? " · " + String(r.summary).replace(/\s*\n\s*/g, "; ").slice(0, 160) : "")).join("\n") || "nessuno"));
-  if (OWNER()) { try { const inv = chk(await sb.from("invoices").select("direction,number,counterparty,total,paid,due_date").eq("paid", false).order("due_date", { ascending: true, nullsFirst: false }).limit(25));
-    ctx.push("Fatture da saldare:\n" + (inv.map((i) => "- " + i.direction + " " + (i.number || "") + " " + i.counterparty + " " + i.total + "€" + (i.due_date ? " scad. " + i.due_date : "")).join("\n") || "nessuna")); } catch { /* ufficio non attivo */ } }
+  if (inv) ctx.push("Fatture da saldare:\n" + (inv.map((i) => "- " + i.direction + " " + (i.number || "") + " " + i.counterparty + " " + i.total + "€" + (i.due_date ? " scad. " + i.due_date : "")).join("\n") || "nessuna"));
   return ctx.join("\n\n").slice(0, 11500);
 }
 async function secView() {
   const c = co();
   const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;font-size:17px;line-height:1.45" }), qIn = h("textarea", { rows: "3", placeholder: "Chiedi alla segretaria… Es. Domani chi lavora dove? Chi non ha fatto il rapportino?" });
   const can = true;
-  let seq = 0, au = null;
+  let seq = 0, au = null, ctxP = null, ctxAt = 0, fillP = Promise.resolve();
+  const getCtx = () => { if (!ctxP || Date.now() - ctxAt > 60000) { ctxAt = Date.now(); ctxP = secContext(); ctxP.catch(() => { ctxP = null; }); } return ctxP; };
+  getCtx().catch(() => {});
+  const FILL = "Un attimo, guardo l'agenda."; let fill = lk("sec_fill") || "";
+  if (!fill && c.ai_enabled) sb.functions.invoke("ai-voce", { body: { text: FILL } }).then(({ data }) => { if (data && data.b64) { fill = "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; try { sk("sec_fill", fill); } catch { /* spazio finito */ } } }).catch(() => {});
+  const playFill = () => { if (!fill) return Promise.resolve(); try { const f = new Audio(fill); au = f; return new Promise((res) => { f.onended = res; f.onerror = res; f.play().catch(res); }); } catch { return Promise.resolve(); } };
   const stop = () => { seq++; try { if (au) { au.pause(); au = null; } if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch { /* niente */ } };
   const robot = (t) => {
     try {
@@ -2757,7 +2765,7 @@ async function secView() {
     if (!t) return;
     const clean = String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ").slice(0, 1500);
     const parts = []; let cur = "";
-    for (const sn of (clean.match(/[^.!?]+[.!?]*\s*/g) || [clean])) { if ((cur + sn).length > 170 && cur) { parts.push(cur); cur = sn; } else cur += sn; }
+    for (const sn of (clean.match(/[^.!?]+[.!?]*\s*/g) || [clean])) { if ((cur + sn).length > (parts.length ? 170 : 90) && cur) { parts.push(cur); cur = sn; } else cur += sn; }
     if (cur.trim()) parts.push(cur);
     const get = (txt) => sb.functions.invoke("ai-voce", { body: { text: txt } }).then(({ data, error }) => { if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; });
     const jobs = parts.map((x) => get(x)); jobs.forEach((j) => j.catch(() => {}));
@@ -2773,12 +2781,12 @@ async function secView() {
   const ask = async (q, btn) => {
     if (!q.trim()) return;
     stop(); const my = seq;
-    ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…";
+    ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…"; fillP = playFill();
     try {
-      const ctx = await secContext(); if (my !== seq) return;
+      const ctx = await getCtx(); if (my !== seq) return;
       const r = await aiCall({ task: "ask", question: "Rispondi come una segretaria d'azienda: molto breve (al massimo 5 righe), in italiano, elenco puntato con \"• \" quando sono più voci, orari e nomi chiari. Domanda: " + q.trim(), context: ctx });
       if (my !== seq) return;
-      ans.textContent = r.text || "Nessuna risposta."; say(ans.textContent, my);
+      ans.textContent = r.text || "Nessuna risposta."; await fillP; if (my !== seq) return; say(ans.textContent, my);
     } catch (e) { if (my === seq) ans.textContent = String((e && e.message) || e); }
   };
   const quick = (label, q) => h("button", { class: "secondary", style: "width:100%;margin-top:8px;text-align:left", onclick: (e) => { qIn.value = q; ask(q, e.currentTarget); } }, label);
