@@ -2742,13 +2742,23 @@ async function secView() {
   const c = co();
   const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;font-size:17px;line-height:1.45" }), qIn = h("textarea", { rows: "3", placeholder: "Chiedi alla segretaria… Es. Domani chi lavora dove? Chi non ha fatto il rapportino?" });
   let busy = false;
+  const can = typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
+  const say = (t) => {
+    if (!can || !t) return;
+    try {
+      speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ")); u.lang = "it-IT"; u.rate = 1;
+      const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v;
+      speechSynthesis.speak(u);
+    } catch { /* voce non disponibile */ }
+  };
   const ask = async (q, btn) => {
     if (busy || !q.trim()) return; busy = true; ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…";
     const old = btn ? btn.textContent : ""; if (btn) { btn.disabled = true; }
     try {
       const ctx = await secContext();
       const r = await aiCall({ task: "ask", question: "Rispondi come una segretaria d'azienda: breve, in italiano, elenco puntato con \"• \" quando sono più voci, orari e nomi chiari, e se c'è qualcosa da non dimenticare dillo in fondo. Domanda: " + q.trim(), context: ctx });
-      ans.textContent = r.text || "Nessuna risposta.";
+      ans.textContent = r.text || "Nessuna risposta."; say(ans.textContent);
     } catch (e) { ans.textContent = String((e && e.message) || e); }
     busy = false; if (btn) { btn.disabled = false; btn.textContent = old; }
   };
@@ -2762,7 +2772,8 @@ async function secView() {
       quick("📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"),
       OWNER() ? quick("💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare.") : null,
       h("h2", {}, "Oppure chiedi tu"), qIn,
-      h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans
+      h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans,
+      can ? h("div", { class: "sp", style: "margin-top:10px" }, h("button", { class: "secondary", onclick: () => say(ans.textContent) }, "🔊 Rileggi"), h("button", { class: "secondary", onclick: () => { try { speechSynthesis.cancel(); } catch { /* niente */ } } }, "⏹ Zitta")) : null
     ] : h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
 }
 async function aiContext() {
