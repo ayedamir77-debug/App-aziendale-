@@ -522,7 +522,7 @@ function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
   const A = (a) => a.filter(Boolean);
   return [
-    ["Lavoro", A([G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
+    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
@@ -2722,6 +2722,49 @@ async function extraView() {
         e.target.disabled = false; e.target.textContent = "Chiedi"; } }, "Chiedi"), ans,
       h("p", { class: "muted" }, "L'assistente vede un riepilogo di lavori e " + (OWNER() ? "fatture" : "attività") + " recenti. Non è un consulente fiscale o legale.")] : null];
 }
+async function secContext() {
+  const dn = new Date(), iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const from = new Date(dn); from.setDate(from.getDate() - 1); from.setHours(0, 0, 0, 0);
+  const to = new Date(dn); to.setDate(to.getDate() + 15); to.setHours(0, 0, 0, 0);
+  const back = new Date(dn); back.setDate(back.getDate() - 14);
+  const team = await team0(), nm = (id) => { const m = team.find((x) => x.id === id); return m ? m.full_name : "?"; };
+  const days = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
+  const ctx = ["Oggi è " + days[dn.getDay()] + " " + iso(dn) + ", ore " + dn.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Persone del team: " + team.map((m) => m.full_name).join(", ") + "."];
+  const jobs = chk(await sb.from("jobs").select("title,status,start_at,end_at,clients(name,address),job_assignments(user_id)").gte("start_at", from.toISOString()).lt("start_at", to.toISOString()).order("start_at").limit(60));
+  ctx.push("Agenda lavori (da ieri ai prossimi 15 giorni):\n" + (jobs.filter((j) => j.status !== "void").map((j) => "- " + days[new Date(j.start_at).getDay()] + " " + iso(new Date(j.start_at)) + " " + new Date(j.start_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + " · " + (j.clients ? j.clients.name + " · " : "") + j.title + " [" + STATUS[j.status] + "]" + ((j.job_assignments || []).length ? " · con " + j.job_assignments.map((a) => nm(a.user_id)).join(", ") : "") + (j.clients && j.clients.address ? " · " + j.clients.address : "")).join("\n") || "nessun lavoro in agenda"));
+  const reps = chk(await sb.from("reports").select("day,user_id,with_ids,minutes,t_from,t_to,summary,jobs(title,clients(name))").gte("day", iso(back)).order("day", { ascending: false }).limit(60));
+  ctx.push("Rapportini degli ultimi 14 giorni:\n" + (reps.map((r) => "- " + r.day + " · " + [...new Set([r.user_id, ...(r.with_ids || [])])].map(nm).join(", ") + " · " + (r.t_from && r.t_to ? r.t_from + "-" + r.t_to + " · " : "") + (r.minutes != null ? Math.floor(r.minutes / 60) + "h" + String(r.minutes % 60).padStart(2, "0") : "ore non inserite") + " · " + (r.jobs ? (r.jobs.clients ? r.jobs.clients.name + " " : "") + r.jobs.title : "senza lavoro") + (r.summary ? " · " + String(r.summary).replace(/\s*\n\s*/g, "; ").slice(0, 160) : "")).join("\n") || "nessuno"));
+  if (OWNER()) { try { const inv = chk(await sb.from("invoices").select("direction,number,counterparty,total,paid,due_date").eq("paid", false).order("due_date", { ascending: true, nullsFirst: false }).limit(25));
+    ctx.push("Fatture da saldare:\n" + (inv.map((i) => "- " + i.direction + " " + (i.number || "") + " " + i.counterparty + " " + i.total + "€" + (i.due_date ? " scad. " + i.due_date : "")).join("\n") || "nessuna")); } catch { /* ufficio non attivo */ } }
+  return ctx.join("\n\n").slice(0, 11500);
+}
+async function secView() {
+  const c = co();
+  const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;font-size:17px;line-height:1.45" }), qIn = h("textarea", { rows: "3", placeholder: "Chiedi alla segretaria… Es. Domani chi lavora dove? Chi non ha fatto il rapportino?" });
+  let busy = false;
+  const ask = async (q, btn) => {
+    if (busy || !q.trim()) return; busy = true; ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…";
+    const old = btn ? btn.textContent : ""; if (btn) { btn.disabled = true; }
+    try {
+      const ctx = await secContext();
+      const r = await aiCall({ task: "ask", question: "Rispondi come una segretaria d'azienda: breve, in italiano, elenco puntato con \"• \" quando sono più voci, orari e nomi chiari, e se c'è qualcosa da non dimenticare dillo in fondo. Domanda: " + q.trim(), context: ctx });
+      ans.textContent = r.text || "Nessuna risposta.";
+    } catch (e) { ans.textContent = String((e && e.message) || e); }
+    busy = false; if (btn) { btn.disabled = false; btn.textContent = old; }
+  };
+  const quick = (label, q) => h("button", { class: "secondary", style: "width:100%;margin-top:8px;text-align:left", onclick: (e) => { qIn.value = q; ask(q, e.currentTarget); } }, label);
+  return [h("h1", {}, "Segretaria"),
+    c.ai_enabled ? [
+      h("p", { class: "muted", style: "margin-top:0" }, "Vede agenda, rapportini e ore degli ultimi giorni" + (OWNER() ? " e le fatture da saldare" : "") + ". Può sbagliare: controlla le cose importanti."),
+      quick("☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"),
+      quick("🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"),
+      quick("📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."),
+      quick("📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"),
+      OWNER() ? quick("💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare.") : null,
+      h("h2", {}, "Oppure chiedi tu"), qIn,
+      h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans
+    ] : h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
+}
 async function aiContext() {
   const t = new Date().toISOString().slice(0, 10), ctx = ["Oggi: " + t];
   const jobs = chk(await sb.from("jobs").select("title,status,start_at,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(25));
@@ -2749,7 +2792,7 @@ async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clo
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
