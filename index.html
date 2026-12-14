@@ -2725,6 +2725,18 @@ async function extraView() {
         e.target.disabled = false; e.target.textContent = "Chiedi"; } }, "Chiedi"), ans,
       h("p", { class: "muted" }, "L'assistente vede un riepilogo di lavori e " + (OWNER() ? "fatture" : "attività") + " recenti. Non è un consulente fiscale o legale.")] : null];
 }
+/* Segretaria dell'app = stessa Segretaria di Telegram (manda documenti, registra con conferma, impara regole) */
+async function secChat(q) {
+  const { data: { session } } = await sb.auth.getSession();
+  const tk = session && session.access_token; if (!tk) throw new Error("Sessione scaduta: riapri l'app.");
+  const call = () => fetch(SUPABASE_URL + "/functions/v1/telegram-segretaria?app=1", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + tk, apikey: SUPABASE_KEY }, body: JSON.stringify({ text: q }) });
+  let r = await call().catch(() => null);
+  if (!r || r.status >= 500) { await new Promise((z) => setTimeout(z, 1200)); r = await call().catch(() => null); }
+  if (!r) throw new Error("Segretaria non raggiungibile");
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || "Segretaria non raggiungibile");
+  return j.messages || [];
+}
 const SEC = { p: null, at: 0 };
 function secCtx(force) { if (force || !SEC.p || Date.now() - SEC.at > 150000) { SEC.at = Date.now(); const q = secContext(); SEC.p = q; q.catch(() => { if (SEC.p === q) SEC.p = null; }); } return SEC.p; }
 const SECA = new Map(), SECQ = [["☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"], ["🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"], ["📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."], ["📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"], ["💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare."]];
@@ -2748,6 +2760,7 @@ function secLearn(q) {
 function secFreq(max) { return Object.values(secHist()).filter((e) => e.n >= 2).sort((a, b) => (b.n - a.n) || (b.t - a.t)).slice(0, max).map((e) => e.q); }
 /* prepara in anticipo le risposte dei pulsanti e la loro voce: si rifà solo se i dati cambiano */
 async function secPre(ctx) {
+  return; /* ora ogni risposta passa dalla Segretaria condivisa */
   if (SEC.busy) return;
   const body = ctx.split("\n\n").slice(1).join("\n\n") + new Date().toDateString(); let k = 5381; for (let i = 0; i < body.length; i++) k = ((k << 5) + k + body.charCodeAt(i)) | 0;
   const key = String(k); if (key === SEC.key && Date.now() - SEC.keyAt < 1500000) return;
@@ -2807,7 +2820,7 @@ function secLocal(q0) {
   }
   return null;
 }
-function secWarm() { try { if (S && S.p && co() && co().ai_enabled && document.visibilityState !== "hidden") secCtx(true).then((c) => secPre(c)).catch(() => {}); } catch { /* non ancora pronto */ } }
+function secWarm() { return; try { if (S && S.p && co() && co().ai_enabled && document.visibilityState !== "hidden") secCtx(true).then((c) => secPre(c)).catch(() => {}); } catch { /* non ancora pronto */ } }
 async function secContext() {
   const dn = new Date(), iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const hm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
@@ -2860,22 +2873,19 @@ SEC.chat = [];
 async function secView() {
   const c = co();
   if (!c.ai_enabled) return [h("h1", {}, "Segretaria"), h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
-  secCtx(false).then((x) => secPre(x)).catch(() => {});
   const box = h("div", { style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:#fff;border:1px solid #DDE2E6;border-radius:14px;min-height:0" });
-  const bub = (m) => h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
+  const bub = (m) => m.file ? h("a", { href: m.file.url, target: "_blank", rel: "noopener", style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;background:#fff;color:#02175A;border:1px solid #02175A;text-decoration:none;word-break:break-all" }, "📎 " + m.file.name) : h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
   const down = () => { box.scrollTop = box.scrollHeight; };
   const add = (m) => { SEC.chat.push(m); box.appendChild(bub(m)); down(); };
-  if (!SEC.chat.length) SEC.chat.push({ t: "Ciao, sono la Segretaria. Chiedimi di lavori, clienti, ore, materiale, ferie o magazzino." + (OWNER() ? " Posso anche dirti quali fatture sono da saldare." : ""), me: false });
+  if (!SEC.chat.length) SEC.chat.push({ t: "Ciao, sono la Segretaria. Chiedimi di lavori, clienti, ore, materiale, ferie o magazzino. Posso anche mandarti bolle e documenti, segnare cose (ti chiedo sempre conferma) e ricordarti le cose." + (OWNER() ? " Posso anche dirti quali fatture sono da saldare." : ""), me: false });
   SEC.chat.forEach((m) => box.appendChild(bub(m)));
   const inp = h("input", { type: "text", placeholder: "Scrivi una domanda", style: "flex:1;min-width:0;margin:0;height:46px;border-radius:23px;padding:0 16px;font-size:16px" });
   let busy = false;
   const ask = async (q0) => {
     const q = String(q0 || "").trim(); if (!q || busy) return;
     busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
-    let ans = SEC.pre.get(q) || null; if (!ans) { try { ans = secLocal(q); } catch { ans = null; } }
-    if (ans) { add({ t: ans, me: false }); busy = false; return; }
     const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); down();
-    try { const ctx = await secCtx(false); const text = await secAsk(q, ctx); SEC.pre.set(q, text); w.remove(); add({ t: text, me: false }); }
+    try { const ms = await secChat(q); w.remove(); if (!ms.length) add({ t: "Nessuna risposta.", me: false }); for (const m of ms) add(m.file ? { file: m.file, me: false } : { t: m.t, me: false }); }
     catch (e) { w.remove(); add({ t: String((e && e.message) || e), me: false }); }
     busy = false;
   };
