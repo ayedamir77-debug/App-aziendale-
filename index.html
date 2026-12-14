@@ -2727,7 +2727,39 @@ async function extraView() {
 }
 const SEC = { p: null, at: 0 };
 function secCtx(force) { if (force || !SEC.p || Date.now() - SEC.at > 150000) { SEC.at = Date.now(); const q = secContext(); SEC.p = q; q.catch(() => { if (SEC.p === q) SEC.p = null; }); } return SEC.p; }
-function secWarm() { try { if (S && S.p && co() && co().ai_enabled && document.visibilityState !== "hidden") secCtx(true).catch(() => {}); } catch { /* non ancora pronto */ } }
+const SECA = new Map(), SECQ = [["☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"], ["🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"], ["📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."], ["📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"], ["💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare."]];
+SEC.pre = new Map(); SEC.key = ""; SEC.keyAt = 0; SEC.busy = false;
+const secClean = (t) => String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ").slice(0, 1500);
+function secSplit(clean) {
+  const parts = []; let cur = "";
+  for (const sn of (clean.match(/[^.!?]+[.!?]*\s*/g) || [clean])) { if ((cur + sn).length > (parts.length ? 170 : 90) && cur) { parts.push(cur); cur = sn; } else cur += sn; }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
+function secVoice(txt) {
+  if (!SECA.has(txt)) { const pr = sb.functions.invoke("ai-voce", { body: { text: txt } }).then(({ data, error }) => { if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; }); SECA.set(txt, pr); pr.catch(() => { if (SECA.get(txt) === pr) SECA.delete(txt); }); }
+  return SECA.get(txt);
+}
+async function secAsk(q, ctx) {
+  const { data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } });
+  if (er || !r) { let m = "Segretaria non raggiungibile"; try { const j = await er.context.json(); if (j && j.error) m = j.error; } catch { /* nessun dettaglio */ } throw new Error(m); }
+  if (r.error) throw new Error(r.error);
+  return r.text || "Nessuna risposta.";
+}
+/* prepara in anticipo le risposte dei pulsanti e la loro voce: si rifà solo se i dati cambiano */
+async function secPre(ctx) {
+  if (SEC.busy) return;
+  const body = ctx.split("\n\n").slice(1).join("\n\n") + new Date().toDateString(); let k = 5381; for (let i = 0; i < body.length; i++) k = ((k << 5) + k + body.charCodeAt(i)) | 0;
+  const key = String(k); if (key === SEC.key && Date.now() - SEC.keyAt < 1500000) return;
+  SEC.busy = true; SEC.key = key; SEC.keyAt = Date.now(); SEC.pre = new Map();
+  try {
+    for (const [, q] of SECQ) {
+      if (q.startsWith("Quali fatture") && !OWNER()) continue;
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).map(secVoice)).catch(() => {}); } catch { /* si rifà alla prossima */ SEC.key = ""; }
+    }
+  } finally { SEC.busy = false; }
+}
+function secWarm() { try { if (S && S.p && co() && co().ai_enabled && document.visibilityState !== "hidden") secCtx(true).then((c) => secPre(c)).catch(() => {}); } catch { /* non ancora pronto */ } }
 async function secContext() {
   const dn = new Date(), iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   const hm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
@@ -2780,7 +2812,7 @@ async function secView() {
   const can = true;
   let seq = 0, au = null, fillP = Promise.resolve();
   const getCtx = () => secCtx(false);
-  getCtx().catch(() => {});
+  getCtx().then((c) => secPre(c)).catch(() => {});
   const FILL = "Un attimo, guardo l'agenda."; let fill = lk("sec_fill") || "";
   if (!fill && c.ai_enabled) sb.functions.invoke("ai-voce", { body: { text: FILL } }).then(({ data }) => { if (data && data.b64) { fill = "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; try { sk("sec_fill", fill); } catch { /* spazio finito */ } } }).catch(() => {});
   const playFill = () => { if (!fill) return Promise.resolve(); try { const f = new Audio(fill); au = f; return new Promise((res) => { f.onended = res; f.onerror = res; f.play().catch(res); }); } catch { return Promise.resolve(); } };
@@ -2796,12 +2828,7 @@ async function secView() {
   /* parla a pezzetti: il primo parte subito, gli altri si preparano mentre parla; se premi altro, si ferma tutto */
   const say = async (t, my) => {
     if (!t) return;
-    const clean = String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ").slice(0, 1500);
-    const parts = []; let cur = "";
-    for (const sn of (clean.match(/[^.!?]+[.!?]*\s*/g) || [clean])) { if ((cur + sn).length > (parts.length ? 170 : 90) && cur) { parts.push(cur); cur = sn; } else cur += sn; }
-    if (cur.trim()) parts.push(cur);
-    const get = (txt) => sb.functions.invoke("ai-voce", { body: { text: txt } }).then(({ data, error }) => { if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; });
-    const jobs = parts.map((x) => get(x)); jobs.forEach((j) => j.catch(() => {}));
+    const clean = secClean(t), jobs = secSplit(clean).map((x) => secVoice(x)); jobs.forEach((j) => j.catch(() => {}));
     try {
       for (let i = 0; i < jobs.length; i++) {
         const src = await jobs[i]; if (my !== seq) return;
@@ -2814,12 +2841,14 @@ async function secView() {
   const ask = async (q, btn) => {
     if (!q.trim()) return;
     stop(); const my = seq;
+    const pre = SEC.pre.get(q.trim());
+    if (pre) { ans.style.display = "block"; ans.textContent = pre; say(pre, my); return; }   /* risposta e voce già pronte */
     ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…"; fillP = playFill();
     try {
       const ctx = await getCtx(); if (my !== seq) return;
-      const { data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q.trim(), context: ctx } }); if (er || !r) { let m = "Segretaria non raggiungibile"; try { const j = await er.context.json(); if (j && j.error) m = j.error; } catch { /* nessun dettaglio */ } throw new Error(m); } if (r.error) throw new Error(r.error);
+      const text = await secAsk(q.trim(), ctx);
       if (my !== seq) return;
-      ans.textContent = r.text || "Nessuna risposta."; await fillP; if (my !== seq) return; say(ans.textContent, my);
+      ans.textContent = text; await fillP; if (my !== seq) return; say(text, my);
     } catch (e) { if (my === seq) ans.textContent = String((e && e.message) || e); }
   };
   const quick = (label, q) => h("button", { class: "secondary", style: "width:100%;margin-top:8px;text-align:left", onclick: (e) => { qIn.value = q; ask(q, e.currentTarget); } }, label);
