@@ -2729,27 +2729,6 @@ const SEC = { p: null, at: 0 };
 function secCtx(force) { if (force || !SEC.p || Date.now() - SEC.at > 150000) { SEC.at = Date.now(); const q = secContext(); SEC.p = q; q.catch(() => { if (SEC.p === q) SEC.p = null; }); } return SEC.p; }
 const SECA = new Map(), SECQ = [["☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"], ["🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"], ["📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."], ["📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"], ["💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare."]];
 SEC.pre = new Map(); SEC.key = ""; SEC.keyAt = 0; SEC.busy = false;
-const secClean = (t) => String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ").slice(0, 1500);
-function secSplit(clean) {
-  const parts = []; let cur = "";
-  for (const sn of (clean.match(/[^.!?]+[.!?]*\s*/g) || [clean])) { if ((cur + sn).length > (parts.length ? 170 : 90) && cur) { parts.push(cur); cur = sn; } else cur += sn; }
-  if (cur.trim()) parts.push(cur);
-  return parts;
-}
-/* la voce passa da una coda (max 2 richieste insieme, quelle che hai chiesto tu prima di quelle in background) e riprova una volta */
-const SECV = { run: 0, hi: [], lo: [] };
-function secPump() { while (SECV.run < 2 && (SECV.hi.length || SECV.lo.length)) { const f = SECV.hi.length ? SECV.hi.shift() : SECV.lo.shift(); SECV.run++; f().finally(() => { SECV.run--; secPump(); }); } }
-function secVoice(txt, lo) {
-  if (!SECA.has(txt)) {
-    const one = async () => { const { data, error } = await sb.functions.invoke("ai-voce", { body: { text: txt } }); if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; };
-    const pr = new Promise((res, rej) => {
-      (lo ? SECV.lo : SECV.hi).push(async () => { try { res(await one()); } catch { await new Promise((z) => setTimeout(z, 1200)); try { res(await one()); } catch (e) { rej(e); } } });
-      secPump();
-    });
-    SECA.set(txt, pr); pr.catch(() => { if (SECA.get(txt) === pr) SECA.delete(txt); });
-  }
-  return SECA.get(txt);
-}
 async function secAsk(q, ctx) {
   let { data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } });
   if (er || !r || r.error) { await new Promise((z) => setTimeout(z, 1200)); ({ data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } })); }
@@ -2776,12 +2755,12 @@ async function secPre(ctx) {
   try {
     for (const [, q] of SECQ) {
       if (q.startsWith("Quali fatture") && !OWNER()) continue;
-      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); } catch { /* si rifà alla prossima */ SEC.key = ""; }
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); } catch { /* si rifà alla prossima */ SEC.key = ""; }
     }
     for (const q of secFreq(6)) {   /* domande ricorrenti imparate: risposta e voce pronte come i pulsanti */
       let loc = null; try { loc = secLocal(q); } catch { loc = null; }
-      if (loc) { await Promise.all(secSplit(secClean(loc)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); continue; }
-      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); } catch { /* alla prossima */ }
+      if (loc) continue;
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); } catch { /* alla prossima */ }
     }
   } finally { SEC.busy = false; }
 }
@@ -2876,68 +2855,40 @@ async function secContext() {
   }
   return ctx.join("\n\n").slice(0, 88000);
 }
+/* Segretaria come chat: fumetti, domande rapide, campo di scrittura in basso (niente voce) */
+SEC.chat = [];
 async function secView() {
   const c = co();
-  const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;font-size:17px;line-height:1.45" }), qIn = h("textarea", { rows: "3", placeholder: "Chiedi alla segretaria… Es. Domani chi lavora dove? Chi non ha fatto il rapportino?" });
-  const can = true;
-  let seq = 0, au = null, fillP = Promise.resolve();
-  const getCtx = () => secCtx(false);
-  getCtx().then((c) => secPre(c)).catch(() => {});
-  const FILL = "Un attimo, guardo l'agenda."; let fill = lk("sec_fill") || "";
-  if (!fill && c.ai_enabled) sb.functions.invoke("ai-voce", { body: { text: FILL } }).then(({ data }) => { if (data && data.b64) { fill = "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; try { sk("sec_fill", fill); } catch { /* spazio finito */ } } }).catch(() => {});
-  const playFill = () => { if (!fill) return Promise.resolve(); try { const f = new Audio(fill); au = f; return new Promise((res) => { f.onended = res; f.onerror = res; f.play().catch(res); }); } catch { return Promise.resolve(); } };
-  const stop = () => { seq++; try { if (au) { au.pause(); au = null; } if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch { /* niente */ } };
-  const robot = (t) => {
-    try {
-      if (typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return;
-      const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; u.rate = 1;
-      const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v;
-      speechSynthesis.speak(u);
-    } catch { /* voce non disponibile */ }
+  if (!c.ai_enabled) return [h("h1", {}, "Segretaria"), h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
+  secCtx(false).then((x) => secPre(x)).catch(() => {});
+  const box = h("div", { style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:#fff;border:1px solid #DDE2E6;border-radius:14px;min-height:0" });
+  const bub = (m) => h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
+  const down = () => { box.scrollTop = box.scrollHeight; };
+  const add = (m) => { SEC.chat.push(m); box.appendChild(bub(m)); down(); };
+  if (!SEC.chat.length) SEC.chat.push({ t: "Ciao, sono la Segretaria. Chiedimi di lavori, clienti, ore, materiale, ferie o magazzino." + (OWNER() ? " Posso anche dirti quali fatture sono da saldare." : ""), me: false });
+  SEC.chat.forEach((m) => box.appendChild(bub(m)));
+  const inp = h("input", { type: "text", placeholder: "Scrivi una domanda", style: "flex:1;min-width:0;margin:0;height:46px;border-radius:23px;padding:0 16px;font-size:16px" });
+  let busy = false;
+  const ask = async (q0) => {
+    const q = String(q0 || "").trim(); if (!q || busy) return;
+    busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
+    let ans = SEC.pre.get(q) || null; if (!ans) { try { ans = secLocal(q); } catch { ans = null; } }
+    if (ans) { add({ t: ans, me: false }); busy = false; return; }
+    const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); down();
+    try { const ctx = await secCtx(false); const text = await secAsk(q, ctx); SEC.pre.set(q, text); w.remove(); add({ t: text, me: false }); }
+    catch (e) { w.remove(); add({ t: String((e && e.message) || e), me: false }); }
+    busy = false;
   };
-  /* parla a pezzetti: il primo parte subito, gli altri si preparano mentre parla; se premi altro, si ferma tutto */
-  const say = async (t, my) => {
-    if (!t) return;
-    const clean = secClean(t), jobs = secSplit(clean).map((x) => secVoice(x)); jobs.forEach((j) => j.catch(() => {}));
-    try {
-      for (let i = 0; i < jobs.length; i++) {
-        const src = await jobs[i]; if (my !== seq) return;
-        au = new Audio(src);
-        await new Promise((res, rej) => { au.onended = res; au.onerror = rej; au.play().catch(rej); });
-        if (my !== seq) return;
-      }
-    } catch { if (my === seq) robot(clean); }
-  };
-  const ask = async (q, btn) => {
-    if (!q.trim()) return;
-    stop(); const my = seq; secLearn(q);
-    const pre = SEC.pre.get(q.trim());
-    let loc = null; try { loc = pre ? null : secLocal(q); } catch { loc = null; }
-    if (loc) { ans.style.display = "block"; ans.textContent = loc; say(loc, my); return; }   /* risposta immediata dai dati */
-    if (pre) { ans.style.display = "block"; ans.textContent = pre; say(pre, my); return; }   /* risposta e voce già pronte */
-    ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…"; fillP = playFill();
-    try {
-      const ctx = await getCtx(); if (my !== seq) return;
-      const text = await secAsk(q.trim(), ctx);
-      if (my !== seq) return;
-      SEC.pre.set(q.trim(), text);   /* la volta dopo è già pronta */
-      ans.textContent = text; await fillP; if (my !== seq) return; say(text, my);
-    } catch (e) { if (my === seq) ans.textContent = String((e && e.message) || e); }
-  };
-  const quick = (label, q) => h("button", { class: "secondary", style: "width:100%;margin-top:8px;text-align:left", onclick: (e) => { qIn.value = q; ask(q, e.currentTarget); } }, label);
-  return [h("h1", {}, "Segretaria"),
-    c.ai_enabled ? [
-      h("p", { class: "muted", style: "margin-top:0" }, "Conosce lavori, clienti, rapportini, materiale, magazzino, ferie, mezzi e chat" + (OWNER() ? " e le fatture da saldare" : "") + ". Può sbagliare: controlla le cose importanti."),
-      quick("☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"),
-      quick("🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"),
-      quick("📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."),
-      quick("📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"),
-      OWNER() ? quick("💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare.") : null,
-      secFreq(4).map((fq) => quick("⭐ " + (fq.length > 42 ? fq.slice(0, 40) + "…" : fq), fq)),
-      h("h2", {}, "Oppure chiedi tu"), qIn,
-      h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans,
-      can ? h("div", { class: "sp", style: "margin-top:10px" }, h("button", { class: "secondary", onclick: () => { stop(); say(ans.textContent, seq); } }, "🔊 Rileggi"), h("button", { class: "secondary", onclick: stop }, "⏹ Zitta")) : null
-    ] : h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ask(inp.value); } });
+  const chip = (label, q) => h("button", { type: "button", style: "flex:none;width:auto;margin:0;height:34px;padding:0 12px;font-size:13px;border-radius:17px;background:#fff;color:#02175A;border:1px solid #02175A;white-space:nowrap", onclick: () => ask(q) }, label);
+  const chips = h("div", { style: "display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px" },
+    ...SECQ.filter((x) => OWNER() || !x[1].startsWith("Quali fatture")).map((x) => chip(x[0], x[1])),
+    ...secFreq(4).map((fq) => chip("⭐ " + (fq.length > 30 ? fq.slice(0, 28) + "…" : fq), fq)));
+  const send = h("button", { type: "button", "aria-label": "Invia", style: "flex:none;width:46px;height:46px;margin:0;padding:0;border-radius:50%;background:#02175A;color:#fff;border:0;font-size:20px", onclick: () => ask(inp.value) }, "➤");
+  setTimeout(down, 50);
+  return h("div", { style: "display:flex;flex-direction:column;height:calc(100dvh - 170px);min-height:380px" },
+    h("h1", { style: "margin:0 0 8px" }, "Segretaria"), box, chips,
+    h("div", { style: "display:flex;gap:8px;padding-top:8px" }, inp, send));
 }
 async function aiContext() {
   const t = new Date().toISOString().slice(0, 10), ctx = ["Oggi: " + t];
