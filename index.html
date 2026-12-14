@@ -2742,15 +2742,28 @@ async function secView() {
   const c = co();
   const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;font-size:17px;line-height:1.45" }), qIn = h("textarea", { rows: "3", placeholder: "Chiedi alla segretaria… Es. Domani chi lavora dove? Chi non ha fatto il rapportino?" });
   let busy = false;
-  const can = typeof speechSynthesis !== "undefined" && typeof SpeechSynthesisUtterance !== "undefined";
-  const say = (t) => {
-    if (!can || !t) return;
+  const can = true;
+  let au = null, cacheT = "", cacheSrc = "";
+  const stop = () => { try { if (au) { au.pause(); au = null; } if (typeof speechSynthesis !== "undefined") speechSynthesis.cancel(); } catch { /* niente */ } };
+  const robot = (t) => {
     try {
-      speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ")); u.lang = "it-IT"; u.rate = 1;
+      if (typeof speechSynthesis === "undefined" || typeof SpeechSynthesisUtterance === "undefined") return;
+      const u = new SpeechSynthesisUtterance(t); u.lang = "it-IT"; u.rate = 1;
       const v = speechSynthesis.getVoices().find((x) => /^it/i.test(x.lang)); if (v) u.voice = v;
       speechSynthesis.speak(u);
     } catch { /* voce non disponibile */ }
+  };
+  const say = async (t) => {
+    if (!t) return; stop();
+    const clean = String(t).replace(/^\s*[•\-*]\s*/gm, "").replace(/\n+/g, ". ").slice(0, 1500);
+    try {
+      if (cacheT !== clean) {
+        const { data, error } = await sb.functions.invoke("ai-voce", { body: { text: clean } });
+        if (error || !data || !data.b64) throw new Error("voce");
+        cacheT = clean; cacheSrc = "data:" + (data.mime || "audio/wav") + ";base64," + data.b64;
+      }
+      au = new Audio(cacheSrc); await au.play();
+    } catch { robot(clean); }
   };
   const ask = async (q, btn) => {
     if (busy || !q.trim()) return; busy = true; ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…";
@@ -2773,7 +2786,7 @@ async function secView() {
       OWNER() ? quick("💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare.") : null,
       h("h2", {}, "Oppure chiedi tu"), qIn,
       h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans,
-      can ? h("div", { class: "sp", style: "margin-top:10px" }, h("button", { class: "secondary", onclick: () => say(ans.textContent) }, "🔊 Rileggi"), h("button", { class: "secondary", onclick: () => { try { speechSynthesis.cancel(); } catch { /* niente */ } } }, "⏹ Zitta")) : null
+      can ? h("div", { class: "sp", style: "margin-top:10px" }, h("button", { class: "secondary", onclick: () => say(ans.textContent) }, "🔊 Rileggi"), h("button", { class: "secondary", onclick: stop }, "⏹ Zitta")) : null
     ] : h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
 }
 async function aiContext() {
