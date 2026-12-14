@@ -2759,6 +2759,49 @@ async function secPre(ctx) {
     }
   } finally { SEC.busy = false; }
 }
+/* risposte immediate (senza IA) alle domande prevedibili: cliente, persona, ore, materiale, ferie, magazzino */
+function secLocal(q0) {
+  const R = SEC.raw; if (!R) return null;
+  const nz = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+  const q = " " + nz(q0) + " ", has = (re) => re.test(q);
+  const STOP = new Set(["srl", "spa", "snc", "sas", "casa", "di", "il", "lo", "la", "del", "della", "dei", "con", "per", "studio", "ditta", "famiglia", "signor", "signora", "sig", "tuo", "tua", "tu"]);
+  const toks = (x) => nz(x).split(" ").filter((w) => w.length >= 3 && !STOP.has(w));
+  const score = (name) => { const t = toks(name); if (!t.length) return 0; let n = 0; for (const w of t) if (q.includes(" " + w + " ") || (w.length >= 5 && q.includes(" " + w))) n++; return n ? n + (q.includes(" " + nz(name) + " ") ? 2 : 0) : 0; };
+  const best = (arr, f) => { let b = null, bs = 0, tie = false; for (const x of arr) { const sc = score(f(x)); if (sc > bs) { b = x; bs = sc; tie = false; } else if (sc && sc === bs) tie = true; } return tie ? null : b; };
+  const iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  const hm = (d) => new Date(d).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+  const dh = (m) => Math.floor(m / 60) + "h " + String(m % 60).padStart(2, "0") + "m";
+  const nm = (id) => { const m = R.team.find((x) => x.id === id); return m ? m.full_name : "?"; };
+  const dn = new Date(), tdy = iso(dn), tmr = iso(new Date(dn.getTime() + 86400000));
+  const wantTel = has(/ telefon| numero| cellular| chiam| mail | email| contatt/), wantAddr = has(/ indirizz| dove | via | abita| sede| navigat/), wantMat = has(/ material/), wantHours = has(/ ore | lavorat| quanto /), wantFerie = has(/ ferie| permess| assen/), wantJobs = has(/ lavor| cantier| apert| stato /), wantTom = has(/ domani /), wantToday = has(/ oggi /);
+  const cl = best(R.clients, (c) => c.name);
+  const person = best(R.team, (m) => m.full_name);
+  if (person && !cl) {
+    if (wantFerie) { const l = R.leaves.filter((x) => x.user_id === person.id); return l.length ? person.full_name + " ha in programma:\n" + l.map((x) => "• " + x.kind + " dal " + x.from_date + " al " + x.to_date + " (" + x.status + ")").join("\n") : "Per " + person.full_name + " non vedo ferie o permessi in programma."; }
+    if (wantHours) {
+      const mon = new Date(dn); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7)); const w0 = iso(mon), m0 = tdy.slice(0, 7);
+      let w = 0, m = 0; for (const r of R.reps) { if (r.minutes == null || ![r.user_id, ...(r.with_ids || [])].includes(person.id)) continue; if (r.day >= w0) w += r.minutes; if (r.day.slice(0, 7) === m0) m += r.minutes; }
+      return person.full_name + ": " + dh(w) + " questa settimana, " + dh(m) + " da inizio mese (dai rapportini).";
+    }
+    const day = wantTom ? tmr : tdy, lab = wantTom ? "Domani" : "Oggi";
+    const js = R.jobs.filter((j) => j.start_at && iso(new Date(j.start_at)) === day && (j.job_assignments || []).some((a) => a.user_id === person.id));
+    return js.length ? lab + " " + person.full_name + " ha:\n" + js.map((j) => "• " + hm(j.start_at) + " " + (j.clients ? j.clients.name + " · " : "") + j.title).join("\n") : lab + " per " + person.full_name + " non vedo lavori in agenda.";
+  }
+  if (cl) {
+    const mine = R.jobs.filter((j) => j.clients && j.clients.name === cl.name);
+    if (wantTel) return cl.name + ": " + (cl.phone ? "telefono " + cl.phone : "telefono non salvato") + (cl.email ? ", email " + cl.email : "") + ".";
+    if (wantAddr) return cl.address ? cl.name + ": " + cl.address + "." : "Per " + cl.name + " non ho l'indirizzo.";
+    if (wantMat) { const ms = R.mats.filter((x) => x.jobs && x.jobs.clients && x.jobs.clients.name === cl.name).slice(0, 8); return ms.length ? "Materiale su " + cl.name + ":\n" + ms.map((x) => "• " + x.description + (x.quantity != null ? " · " + x.quantity + " " + (x.unit || "") : "")).join("\n") : "Su " + cl.name + " non vedo materiale registrato di recente."; }
+    if (wantHours) { let m = 0; for (const r of R.reps) if (r.minutes != null && r.jobs && r.jobs.clients && r.jobs.clients.name === cl.name) m += r.minutes; return "Su " + cl.name + " negli ultimi 30 giorni: " + dh(m) + " dai rapportini."; }
+    if (wantJobs || !(wantTom || wantToday)) return mine.length ? "Lavori di " + cl.name + ":\n" + mine.slice(0, 6).map((j) => "• " + (j.start_at ? iso(new Date(j.start_at)) + " " : "") + j.title + " [" + STATUS[j.status] + "]").join("\n") : "Per " + cl.name + " non vedo lavori aperti o in agenda.";
+  }
+  if (has(/ magazzin| scorta| abbiamo | ce n e | quant[ie] .* (cavo|cavi|prese|presa|interruttor|tubo|tubi)/) && !cl && !person) {
+    const w = toks(q0).filter((x) => !["magazzino", "scorta", "abbiamo", "quanti", "quante", "quanto", "cosa", "nostro", "nostri"].includes(x)); if (!w.length) return null;
+    const hit = R.stock.filter((x) => w.every((t) => nz(x.description + " " + (x.code || "")).includes(t.slice(0, 5)))).slice(0, 8);
+    return hit.length ? "In magazzino:\n" + hit.map((x) => "• " + x.description + " · " + x.quantity + " " + (x.unit || "") + (x.location ? " (" + x.location + ")" : "")).join("\n") : "Non trovo questo articolo in magazzino.";
+  }
+  return null;
+}
 function secWarm() { try { if (S && S.p && co() && co().ai_enabled && document.visibilityState !== "hidden") secCtx(true).then((c) => secPre(c)).catch(() => {}); } catch { /* non ancora pronto */ } }
 async function secContext() {
   const dn = new Date(), iso = (d) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -2788,6 +2831,7 @@ async function secContext() {
   const days = ["domenica", "lunedì", "martedì", "mercoledì", "giovedì", "venerdì", "sabato"];
   const t = (x, n) => String(x || "").replace(/\s*\n\s*/g, "; ").slice(0, n);
   const seen = new Set(), jobs = [...jobsWin, ...jobsOpen].filter((j) => j.status !== "void" && !seen.has(j.id) && seen.add(j.id)).sort((x, y) => String(x.start_at || "9").localeCompare(String(y.start_at || "9")));
+  SEC.raw = { team, jobs, reps, mats, leaves, clients, open, stock };
   const ctx = ["Oggi è " + days[dn.getDay()] + " " + iso(dn) + ", ore " + hm(dn) + ". Persone del team: " + team.map((m) => m.full_name).join(", ") + "."];
   ctx.push("LAVORI (agenda da 2 giorni fa a 30 giorni avanti, più tutti quelli aperti):\n" + (jobs.map((j) => "- " + (j.start_at ? days[new Date(j.start_at).getDay()] + " " + iso(new Date(j.start_at)) + " " + hm(j.start_at) : "senza data") + " · " + (j.clients ? j.clients.name + " · " : "") + j.title + " [" + STATUS[j.status] + "]" + ((j.job_assignments || []).length ? " · con " + j.job_assignments.map((a) => nm(a.user_id)).join(", ") : "") + ((j.address || (j.clients && j.clients.address)) ? " · " + (j.address || j.clients.address) : "") + (j.clients && j.clients.phone ? " · tel " + j.clients.phone : "") + (j.description ? " · " + t(j.description, 120) : "") + (j.field_notes ? " · note: " + t(j.field_notes, 120) : "")).join("\n") || "nessuno"));
   ctx.push("TIMBRATI ADESSO (stanno lavorando ora):\n" + (open.map((e) => "- " + nm(e.user_id) + " dalle " + hm(e.started_at) + (e.jobs ? " su " + (e.jobs.clients ? e.jobs.clients.name + " " : "") + e.jobs.title : "")).join("\n") || "nessuno"));
@@ -2842,6 +2886,8 @@ async function secView() {
     if (!q.trim()) return;
     stop(); const my = seq;
     const pre = SEC.pre.get(q.trim());
+    let loc = null; try { loc = pre ? null : secLocal(q); } catch { loc = null; }
+    if (loc) { ans.style.display = "block"; ans.textContent = loc; say(loc, my); return; }   /* risposta immediata dai dati */
     if (pre) { ans.style.display = "block"; ans.textContent = pre; say(pre, my); return; }   /* risposta e voce già pronte */
     ans.style.display = "block"; ans.textContent = "Un attimo, guardo l'agenda…"; fillP = playFill();
     try {
