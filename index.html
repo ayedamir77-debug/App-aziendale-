@@ -2736,12 +2736,23 @@ function secSplit(clean) {
   if (cur.trim()) parts.push(cur);
   return parts;
 }
-function secVoice(txt) {
-  if (!SECA.has(txt)) { const pr = sb.functions.invoke("ai-voce", { body: { text: txt } }).then(({ data, error }) => { if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; }); SECA.set(txt, pr); pr.catch(() => { if (SECA.get(txt) === pr) SECA.delete(txt); }); }
+/* la voce passa da una coda (max 2 richieste insieme, quelle che hai chiesto tu prima di quelle in background) e riprova una volta */
+const SECV = { run: 0, hi: [], lo: [] };
+function secPump() { while (SECV.run < 2 && (SECV.hi.length || SECV.lo.length)) { const f = SECV.hi.length ? SECV.hi.shift() : SECV.lo.shift(); SECV.run++; f().finally(() => { SECV.run--; secPump(); }); } }
+function secVoice(txt, lo) {
+  if (!SECA.has(txt)) {
+    const one = async () => { const { data, error } = await sb.functions.invoke("ai-voce", { body: { text: txt } }); if (error || !data || !data.b64) throw new Error("voce"); return "data:" + (data.mime || "audio/wav") + ";base64," + data.b64; };
+    const pr = new Promise((res, rej) => {
+      (lo ? SECV.lo : SECV.hi).push(async () => { try { res(await one()); } catch { await new Promise((z) => setTimeout(z, 1200)); try { res(await one()); } catch (e) { rej(e); } } });
+      secPump();
+    });
+    SECA.set(txt, pr); pr.catch(() => { if (SECA.get(txt) === pr) SECA.delete(txt); });
+  }
   return SECA.get(txt);
 }
 async function secAsk(q, ctx) {
-  const { data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } });
+  let { data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } });
+  if (er || !r || r.error) { await new Promise((z) => setTimeout(z, 1200)); ({ data: r, error: er } = await sb.functions.invoke("ai-segretaria", { body: { question: q, context: ctx } })); }
   if (er || !r) { let m = "Segretaria non raggiungibile"; try { const j = await er.context.json(); if (j && j.error) m = j.error; } catch { /* nessun dettaglio */ } throw new Error(m); }
   if (r.error) throw new Error(r.error);
   return r.text || "Nessuna risposta.";
@@ -2765,12 +2776,12 @@ async function secPre(ctx) {
   try {
     for (const [, q] of SECQ) {
       if (q.startsWith("Quali fatture") && !OWNER()) continue;
-      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).map(secVoice)).catch(() => {}); } catch { /* si rifà alla prossima */ SEC.key = ""; }
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); } catch { /* si rifà alla prossima */ SEC.key = ""; }
     }
     for (const q of secFreq(6)) {   /* domande ricorrenti imparate: risposta e voce pronte come i pulsanti */
       let loc = null; try { loc = secLocal(q); } catch { loc = null; }
-      if (loc) { await Promise.all(secSplit(secClean(loc)).map(secVoice)).catch(() => {}); continue; }
-      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).map(secVoice)).catch(() => {}); } catch { /* alla prossima */ }
+      if (loc) { await Promise.all(secSplit(secClean(loc)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); continue; }
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).slice(0, 2).map((x) => secVoice(x, true))).catch(() => {}); } catch { /* alla prossima */ }
     }
   } finally { SEC.busy = false; }
 }
