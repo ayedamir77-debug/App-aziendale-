@@ -2746,6 +2746,16 @@ async function secAsk(q, ctx) {
   if (r.error) throw new Error(r.error);
   return r.text || "Nessuna risposta.";
 }
+/* la Segretaria impara: ricorda le domande fatte (per questo telefono) e prepara in anticipo quelle ricorrenti */
+function secHist() { try { return JSON.parse(lk("sec_hist") || "{}") || {}; } catch { return {}; } }
+function secLearn(q) {
+  q = q.trim(); if (q.length < 4 || SECQ.some((x) => x[1] === q)) return;
+  const H = secHist(), k = q.toLowerCase().replace(/[^a-z0-9àèéìòù ]/g, "").replace(/\s+/g, " ").trim(); if (!k) return;
+  const e = H[k] || { q, n: 0 }; e.n++; e.q = q; e.t = Date.now(); H[k] = e;
+  const ks = Object.keys(H); if (ks.length > 40) { ks.sort((a, b) => (H[a].n - H[b].n) || (H[a].t - H[b].t)); for (const x of ks.slice(0, ks.length - 40)) delete H[x]; }
+  try { sk("sec_hist", JSON.stringify(H)); } catch { /* spazio finito */ }
+}
+function secFreq(max) { return Object.values(secHist()).filter((e) => e.n >= 2).sort((a, b) => (b.n - a.n) || (b.t - a.t)).slice(0, max).map((e) => e.q); }
 /* prepara in anticipo le risposte dei pulsanti e la loro voce: si rifà solo se i dati cambiano */
 async function secPre(ctx) {
   if (SEC.busy) return;
@@ -2756,6 +2766,11 @@ async function secPre(ctx) {
     for (const [, q] of SECQ) {
       if (q.startsWith("Quali fatture") && !OWNER()) continue;
       try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).map(secVoice)).catch(() => {}); } catch { /* si rifà alla prossima */ SEC.key = ""; }
+    }
+    for (const q of secFreq(6)) {   /* domande ricorrenti imparate: risposta e voce pronte come i pulsanti */
+      let loc = null; try { loc = secLocal(q); } catch { loc = null; }
+      if (loc) { await Promise.all(secSplit(secClean(loc)).map(secVoice)).catch(() => {}); continue; }
+      try { const text = await secAsk(q, ctx); SEC.pre.set(q, text); await Promise.all(secSplit(secClean(text)).map(secVoice)).catch(() => {}); } catch { /* alla prossima */ }
     }
   } finally { SEC.busy = false; }
 }
@@ -2884,7 +2899,7 @@ async function secView() {
   };
   const ask = async (q, btn) => {
     if (!q.trim()) return;
-    stop(); const my = seq;
+    stop(); const my = seq; secLearn(q);
     const pre = SEC.pre.get(q.trim());
     let loc = null; try { loc = pre ? null : secLocal(q); } catch { loc = null; }
     if (loc) { ans.style.display = "block"; ans.textContent = loc; say(loc, my); return; }   /* risposta immediata dai dati */
@@ -2894,6 +2909,7 @@ async function secView() {
       const ctx = await getCtx(); if (my !== seq) return;
       const text = await secAsk(q.trim(), ctx);
       if (my !== seq) return;
+      SEC.pre.set(q.trim(), text);   /* la volta dopo è già pronta */
       ans.textContent = text; await fillP; if (my !== seq) return; say(text, my);
     } catch (e) { if (my === seq) ans.textContent = String((e && e.message) || e); }
   };
@@ -2906,6 +2922,7 @@ async function secView() {
       quick("📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."),
       quick("📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"),
       OWNER() ? quick("💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare.") : null,
+      secFreq(4).map((fq) => quick("⭐ " + (fq.length > 42 ? fq.slice(0, 40) + "…" : fq), fq)),
       h("h2", {}, "Oppure chiedi tu"), qIn,
       h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: (e) => ask(qIn.value, e.currentTarget) }, "Chiedi"), ans,
       can ? h("div", { class: "sp", style: "margin-top:10px" }, h("button", { class: "secondary", onclick: () => { stop(); say(ans.textContent, seq); } }, "🔊 Rileggi"), h("button", { class: "secondary", onclick: stop }, "⏹ Zitta")) : null
