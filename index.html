@@ -210,8 +210,8 @@ const monthStart = () => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const STATUS = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Non più necessario" };
 /* NAME-START */
-const KINDS = { foto: "Foto", appunto: "Appunto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
-const KIND_FILE = { foto: "Foto", appunto: "Appunto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
+const KINDS = { foto: "Foto", appunto: "Appunto", manuale: "Manuale / scheda tecnica", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
+const KIND_FILE = { foto: "Foto", appunto: "Appunto", manuale: "Manuale", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
 function slugName(s, max, upper) {
   const w = String(s == null ? "" : s).replace(/([A-Za-z])\./g, "$1").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, " e ").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
   return w.map((x) => (upper ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1).toLowerCase())).join("-").slice(0, max).replace(/-+$/, "");
@@ -4081,10 +4081,10 @@ async function docsView() {
         status.textContent = ""; e.target.disabled = false;
       } }, "Scarica ZIP")),
     status) : null;
-  const SUPK = ["bolla", "scontrino"], KIC = { contr: "📑", tec: "📐", appunto: "🗒️", bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
-  const GRP = { contr: ["conformita", "contratto", "firma", "rapporto"], tec: ["schema", "appunto"] };
+  const SUPK = ["bolla", "scontrino"], KIC = { manuale: "📘", contr: "📑", tec: "📐", appunto: "🗒️", bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
+  const GRP = { contr: ["conformita", "contratto", "firma", "rapporto"], tec: ["schema", "appunto", "manuale"] };
   const kindsOf = (c) => GRP[c] || [c];
-  const KPL = { contr: "Contratti e conformità", tec: "Schemi e appunti", appunto: "Appunti", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
+  const KPL = { contr: "Contratti e conformità", tec: "Schemi, manuali e appunti", manuale: "Manuali", appunto: "Appunti", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
   const nD = (n) => n + (n === 1 ? " documento" : " documenti");
   const supKey = (d) => String(d.counterparty || "").toLowerCase().replace(/s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?/g, " ").replace(/[^a-z0-9à-ù]+/g, " ").trim() || "senza";
   const back = (fn, l) => h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: fn }, "‹ " + l);
@@ -4144,6 +4144,15 @@ async function docsView() {
     if (dc !== "fix" && jsel == null) body = [...head, yb, jk.length ? h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr);margin-top:6px" }, jk.map((jt) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => docNav(dc, sup ? sup + "\u0002" + jt : jt) }, h("span", { class: "ic" }, gic(jt)), h("span", {}, gname(jt)), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nD(grp[jt].length))))) : h("p", { class: "muted" }, "Nessun documento.")];
     else if (dc !== "fix") body = [...head, yb, h("h2", { style: "margin:10px 0" }, gic(jsel) + " " + gname(jsel)), ...(grp[jsel] || []).map((d) => docItem(d, false)), (grp[jsel] || []).length ? null : h("p", { class: "muted" }, "Nessun documento.")];
     else body = [...head, yb, ...(jk.length ? jk.map((jt) => h("div", { style: "margin:0 0 10px" }, h("div", { style: "font-weight:700;margin:10px 0 6px;" + (jt === "\u0000" ? "color:#8A1F1F" : "") }, jt === "\u0000" ? "⚠️ Senza lavoro (" + grp[jt].length + ")" : jt === "\u0001" ? "✂️ Diviso tra più lavori (" + grp[jt].length + ")" : "🔧 " + jt + " (" + grp[jt].length + ")"), grp[jt].map((d) => docItem(d, false)))) : [h("p", { class: "muted" }, "Nessun documento.")])];
+  }
+  if (dc === "altro" && !term && co().ai_enabled && Array.isArray(body) && ds0.length) {
+    const st = h("p", { class: "muted", style: "margin:6px 0 0" });
+    body.splice(2, 0, h("div", { style: "margin:0 0 10px" }, h("button", { class: "secondary", style: "width:100%", onclick: async (e) => {
+      const b = e.target; b.disabled = true; let moved = 0, n = 0;
+      for (const d of ds0) { n++; st.textContent = "Leggo " + n + " di " + ds0.length + "…";
+        try { const sg = await sb.storage.from("docs").createSignedUrl(d.file_path, 600); if (sg.error || !sg.data) continue; const bl = await (await fetch(sg.data.signedUrl)).blob(); const isP = /pdf$/i.test(d.file_path || "") || /pdf/i.test(d.mime || ""); const k = await smartKind(bl, isP ? "application/pdf" : (bl.type || d.mime || "image/jpeg"));
+          if (k && k !== "altro" && Object.prototype.hasOwnProperty.call(KINDS, k)) { const up = await sb.from("documents").update({ kind: k }).eq("id", d.id); if (!up.error) moved++; } } catch { /* passo al prossimo */ } }
+      st.textContent = moved ? "Sistemati " + moved + " su " + ds0.length + "." : "Non sono riuscito a capire di che tipo sono."; b.disabled = false; if (moved) setTimeout(render, 1200); } }, "✨ Fai leggere i documenti all'IA e sistemali"), st));
   }
   if (dc === "tec" && !term && Array.isArray(body)) body.splice(2, 0, h("button", { class: "secondary", style: "width:100%;margin:0 0 10px", onclick: () => go({ t: "sketch" }) }, "✨ Analizza uno schizzo o un PDF"));
   const back0 = () => history.back();
@@ -4602,6 +4611,7 @@ async function docForm(jobId) {
       }
       const r = await aiReadFile(blob, mime);
       let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
+      if (kind === "altro") { const k2 = await smartKind(blob, mime); if (k2) kind = k2; }
       if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
       if ($("dk").value === "auto" || $("dk").value === "altro") $("dk").value = kind;
       if (r.party) $("dp").value = String(r.party);
@@ -4688,6 +4698,19 @@ async function docForm(jobId) {
   return nodes;
 }
 
+/* l'IA apre il documento, legge il testo e capisce che tipo è (schema, manuale, appunto, contratto…) */
+async function smartKind(blob, mime) {
+  try {
+    let txt = "";
+    if (mime === "application/pdf") txt = await pdfRead(blob instanceof File ? blob : new File([blob], "d.pdf", { type: mime }), () => {});
+    else if (/^image\//.test(mime)) { const bm = await createImageBitmap(blob), sc = Math.min(1, 2200 / Math.max(bm.width, bm.height)), cv = document.createElement("canvas"); cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc); cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height); txt = await ocrCanvas(cv, () => {}); }
+    txt = txt.replace(/\s+/g, " ").trim(); if (txt.length < 25) return null;
+    const r = await aiCall({ task: "ask", question: "Di che tipo di documento si tratta? Rispondi SOLO con una parola tra: schema, manuale, appunto, contratto, conformita, preventivo, fattura, bolla, scontrino, altro. Regole: «schema» = disegno tecnico o schema elettrico o di montaggio; «manuale» = manuale, scheda tecnica, datasheet, catalogo o certificato di un prodotto; «appunto» = note o liste scritte a mano; «altro» solo se proprio non rientra.", context: "TESTO DEL DOCUMENTO:\n" + txt.slice(0, 6000) });
+    const w = String(r.text || "").toLowerCase().match(/\b(schema|manuale|appunto|contratto|conformita|conformità|preventivo|fattura|bolla|scontrino|altro)\b/);
+    return w ? w[1].replace("conformità", "conformita") : null;
+  } catch { return null; }
+}
+
 /* ---------- Aggiungi: più file insieme, l'IA riconosce ognuno ---------- */
 async function docMulti(jobId) {
   const [jobs, clients] = await Promise.all([
@@ -4706,6 +4729,7 @@ async function docMulti(jobId) {
       const f = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? x.f : await prepFile(x.f);
       const r = await aiReadFile(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg"));
       let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
+      if (kind === "altro") { const k2 = await smartKind(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg")); if (k2) kind = k2; }
       if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
