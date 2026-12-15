@@ -4782,7 +4782,9 @@ async function docMulti(jobId) {
   }
   async function readAll() {
     if (reading) return; reading = true;
-    try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); draw(); } } finally { reading = false; draw(); }
+    try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); draw(); } } finally { reading = false;
+      files.forEach((x, i) => { const p = files[i - 1]; if (i > 0 && p && x.join === undefined && x.url && p.url && x.st === "ok" && p.st === "ok" && x.kind === p.kind && x.number && x.number === p.number) x.join = true; });
+      draw(); }
   }
   function add(fs) {
     for (const f of fs) files.push({ id: Math.random().toString(36).slice(2), f, st: "wait", kind: "altro", party: "", number: "", date: "", amount: null, items: [], url: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" });
@@ -4797,6 +4799,7 @@ async function docMulti(jobId) {
         ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
         : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px", onchange: (e) => { x.kind = e.target.value; } }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === x.kind }, l))),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
+          (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
           h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto")]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
@@ -4811,12 +4814,17 @@ async function docMulti(jobId) {
     const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
     const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
     const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
-    let ok = 0; const bad = [];
-    for (const x of [...files]) {
+    let ok = 0; const bad = [], heads = [];
+    files.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
+    for (const x of heads) {
       saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + files.length + "…";
       try {
-        const isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name);
-        const f = isPdf ? x.f : await prepFile(x.f);
+        let isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name), f;
+        if (x.more.length) {
+          const pg = [];
+          for (const y of [x, ...x.more]) { const bm = await createImageBitmap(await prepFile(y.f)); const c = await renderPage(bm, 0, "orig", 2000, null); const bl = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.78)); pg.push({ bytes: new Uint8Array(await bl.arrayBuffer()), w: c.width, h: c.height }); }
+          f = new File([buildPdf(pg)], "documento.pdf", { type: "application/pdf" }); isPdf = true;
+        } else f = isPdf ? x.f : await prepFile(x.f);
         if (f.size > 10485760) throw new Error("file troppo grande (max 10 MB)");
         const ext = isPdf ? "pdf" : (f.type.startsWith("image/") && f.type !== "image/gif" ? "jpg" : ((x.f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin").slice(0, 5));
         const party = (x.kind === "foto" ? ((jb && jb.title) || x.party) : (x.party.trim() || (x.kind === "bolla" ? "" : defParty)));
@@ -4830,7 +4838,7 @@ async function docMulti(jobId) {
         let ins = await sb.from("documents").insert(chosen.length ? { ...row, items: chosen } : row).select("id").single();
         if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();
         if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
-        ok++; const i = files.indexOf(x); if (i >= 0) files.splice(i, 1);
+        ok++; for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
       } catch (e) { bad.push(x); x.st = "err"; x.err = translate((e && e.message) || String(e)); }
     }
     saving = false; draw();
@@ -4846,9 +4854,8 @@ async function docMulti(jobId) {
       h("button", { class: "secondary", onclick: () => cam.click() }, "📷 Scatta"),
       h("button", { class: "secondary", onclick: () => gal.click() }, "🖼️ Scegli più file")),
     cam, gal,
-    h("p", { class: "muted", style: "margin:10px 0 0" }, ai ? "Ogni file diventa un documento: l'app legge cosa è e lo mette a posto. Prima di salvare puoi correggere il tipo." : "Ogni file diventa un documento. Scegli il tipo di ognuno prima di salvare."),
-    list, say, saveBtn,
-    h("p", { class: "muted", style: "margin-top:10px" }, "Per un documento di più pagine da unire in un solo PDF usa la scansione.", h("button", { class: "ghost", style: "padding:0 0 0 6px", onclick: () => go({ t: "docForm", job: jobId }) }, "Apri la scansione"))
+    h("p", { class: "muted", style: "margin:10px 0 0" }, ai ? "Scatta o scegli quello che vuoi: l'app legge cosa è e lo mette a posto. Più foto dello stesso documento? Spunta «pagina dello stesso documento» e diventano un solo PDF." : "Ogni file diventa un documento. Scegli il tipo di ognuno prima di salvare."),
+    list, say, saveBtn
   ];
 }
 
