@@ -3363,7 +3363,7 @@ async function render() {
       else if (S.tab === "more") nodes = moreView();
     }
     if (my !== renderId) return;
-    show(topbar(!!sub), nodes, sub && (/(Form|Edit)$/.test(sub.t) || ["chat", "sketch"].includes(sub.t)) ? null : navbar());
+    show(topbar(!!sub), nodes, sub && /(Form|Edit)$/.test(sub.t) ? null : navbar());
     refreshBell();
   } catch (e) {
     if (my !== renderId) return;
