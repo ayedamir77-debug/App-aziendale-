@@ -3825,8 +3825,45 @@ async function docView(sub) {
   return [
     h("h1", { style: "font-size:18px;word-break:break-all" }, d.title || d.file_name || "Documento"),
     h("div", { class: "btns" }, h("button", { class: "primary", style: "margin:0", onclick: () => downloadDoc(d) }, "⬇️ Scarica"), h("button", { class: "secondary", onclick: () => back() }, "Chiudi")),
+    co().ai_enabled ? docAsk(d) : null,
     host
   ];
+}
+/* domande su un documento aperto: l'IA risponde in base a quello che c'è scritto */
+function docAsk(d) {
+  const qIn = h("textarea", { rows: "2", placeholder: "Chiedi qualcosa su questo documento (es. «che materiale serve?», «che misure ha?»)" });
+  const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap;margin:10px 0 0" }), say = h("p", { class: "muted", style: "margin:6px 0 0" });
+  let ctx = null;
+  const mic = micButton(qIn, () => {});
+  async function load() {
+    if (ctx != null) return ctx;
+    const parts = [["Nome", d.title || d.file_name], ["Tipo", KINDS[d.kind] || d.kind], ["Cliente/fornitore", d.counterparty], ["Numero", d.doc_number], ["Data", d.doc_date], ["Importo", d.amount != null ? d.amount + " euro" : ""]].filter((x) => x[1]).map((x) => x[0] + ": " + x[1]);
+    let ocr = "", items = d.items;
+    try { const r = await sb.from("documents").select("ocr_text,items").eq("id", d.id).single(); if (r.data) { ocr = r.data.ocr_text || ""; items = r.data.items || items; } } catch { /* senza testo salvato */ }
+    if (Array.isArray(items) && items.length) parts.push("Righe di materiale:\n" + items.filter((x) => x && x.desc).map((x) => "- " + x.desc + (x.qty != null ? " (" + x.qty + (x.unit ? " " + x.unit : "") + ")" : "")).join("\n"));
+    let txt = ocr;
+    if (!txt || txt.replace(/\s/g, "").length < 40) {
+      const isPdf = /pdf$/i.test(d.file_path || "") || /pdf/i.test(d.mime || "");
+      say.textContent = "Leggo il documento…";
+      const { data, error } = await sb.storage.from("docs").createSignedUrl(d.file_path, 600);
+      if (error || !data) throw new Error("Non riesco ad aprire il file.");
+      const blob = await (await fetch(data.signedUrl)).blob();
+      if (isPdf) txt = await pdfRead(new File([blob], "d.pdf", { type: "application/pdf" }), (m) => { say.textContent = m; });
+      else if (/^image\//.test(blob.type || d.mime || "")) { const bm = await createImageBitmap(blob), sc = Math.min(1, 2200 / Math.max(bm.width, bm.height)), cv = document.createElement("canvas"); cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc); cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height); txt = await ocrCanvas(cv, (m) => { say.textContent = m; }); }
+    }
+    ctx = "DOCUMENTO\n" + parts.join("\n") + (txt ? "\n\nTESTO LETTO NEL DOCUMENTO:\n" + txt : "");
+    say.textContent = "";
+    return ctx;
+  }
+  const askBtn = h("button", { class: "primary", style: "width:100%;margin-top:8px", onclick: async () => {
+    const q = qIn.value.trim(); if (!q) { say.textContent = "Scrivi la domanda."; return; }
+    askBtn.disabled = true; askBtn.textContent = "Penso…"; ans.style.display = "none";
+    try { const c = await load(); const r = await aiCall({ task: "ask", question: q + "\nRispondi solo in base a questo documento; se l'informazione non c'è nel testo letto, dillo (nei disegni tecnici il testo può essere poco).", context: c }); ans.style.display = "block"; ans.textContent = r.text || "Nessuna risposta."; say.textContent = ""; }
+    catch (e) { say.textContent = "Non riesco: " + ((e && e.message) || e); }
+    askBtn.disabled = false; askBtn.textContent = "Chiedi";
+  } }, "Chiedi");
+  return h("div", { class: "card", style: "margin-top:12px" }, h("div", { class: "title", style: "margin-top:0" }, "💬 Chiedi sul documento"), qIn,
+    mic.btn ? h("div", { style: "display:flex;gap:8px;margin-top:8px" }, mic.btn) : null, mic.st, askBtn, say, ans);
 }
 /* ---------- lettura documenti (OCR), nomi standard, ZIP ---------- */
 const TESS_SRC = "https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";
