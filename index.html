@@ -526,7 +526,7 @@ function menuGroups() {
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("📧", "Caselle mail", "mail"), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
@@ -2955,6 +2955,7 @@ async function clockIn(job) { const p = await posArgs(); chk(p ? await sb.rpc("c
 async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clock_out_pos", { p_lat: p.lat, p_lng: p.lng }) : await sb.rpc("clock_out")); }
 
 /* ---------- caselle mail (la segretaria legge la posta) ---------- */
+const MAIL_ADMIN = "e7ac8ad1-0415-4dd3-85e1-b2d4a6851685"; /* per ora solo Amir vede Caselle mail */
 const MAIL_PROV = [["gmail", "Gmail"], ["pec_aruba", "PEC Aruba"], ["pec_legalmail", "PEC Legalmail"], ["altro", "Altra posta"]];
 const MAIL_ICO = { gmail: "📧", pec_aruba: "📨", pec_legalmail: "📨", altro: "✉️" };
 async function mailFn(body) {
@@ -2969,6 +2970,7 @@ function mailAgo(iso) {
   return m < 1 ? "adesso" : m < 60 ? m + " minuti fa" : m < 1440 ? Math.round(m / 60) + " ore fa" : fDate(iso);
 }
 async function mailAccView() {
+  if (!S.p || S.p.id !== MAIL_ADMIN) return [h("h1", {}, "Caselle mail"), h("p", { class: "muted" }, "Pagina non disponibile.")];
   const box = h("div", {});
   async function draw() {
     const rows = chk(await sb.from("mail_accounts").select("id,provider,email,last_ok,last_error,created_at").order("created_at"));
