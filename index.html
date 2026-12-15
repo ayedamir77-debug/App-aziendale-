@@ -1962,6 +1962,20 @@ async function matListView() {
     const raw = ta.value.trim(); if (!raw) { say.textContent = "Scrivi o detta qualcosa."; return; }
     const got = localList(raw); items = items.concat(got); ta.value = ""; say.textContent = "Fatto: " + got.length + (got.length === 1 ? " voce." : " voci."); drawItems();
   };
+  const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => {
+    const f = e.target.files[0]; e.target.value = ""; if (!f) return;
+    if (!co().ai_enabled) { say.textContent = "Serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; }
+    photoBtn.disabled = true; say.textContent = "Leggo la foto… può servire qualche secondo.";
+    try {
+      const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85));
+      const res = await aiCall({ task: "sketch", text: "Questa è SOLO una lista di materiale scritta a mano. Leggi ogni riga e compila \"items\" (desc, qty, unit). NON disegnare nessuno schema: diagram e unifilare devono essere null.", images: [{ mime: "image/jpeg", b64: await toB64(blob) }], glossary: "" });
+      const got = (Array.isArray(res.items) ? res.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" }));
+      items = items.concat(got); say.textContent = got.length ? "Letto: " + got.length + (got.length === 1 ? " voce" : " voci") + ". Controlla e correggi sotto." : "Non ho trovato righe nella foto: riprova con più luce o più vicino."; drawItems();
+    } catch (er) { say.textContent = "Non riesco a leggere la foto: " + (er.message || er); }
+    photoBtn.disabled = false;
+  } });
+  const photoBtn = h("button", { class: "secondary", style: "flex:1", onclick: () => photoIn.click() }, "📷 Foto della lista");
   const sendMsg = h("p", { class: "muted", style: "margin:8px 0 0" });
   const jp = jobPick("mai_job", jobs, "", null, null);
   const put = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, "➕ Metti nel lavoro");
@@ -1981,8 +1995,8 @@ async function matListView() {
   const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp, put);
   drawItems();
   return [h("h1", {}, "🧰 Lista materiali"),
-    h("div", { class: "note", style: "margin-top:0" }, "Scrivi o detta il materiale, una riga per ognuno. Controlli l'elenco e lo metti nel lavoro."),
-    h("div", { class: "card" }, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn), mic.st,
+    h("div", { class: "note", style: "margin-top:0" }, "Scrivi, detta o fotografa la lista a biro, una riga per ogni materiale. Controlli l'elenco e lo metti nel lavoro."),
+    h("div", { class: "card" }, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn, photoBtn, photoIn), mic.st,
       go1, say),
     listBox, sendBox, sendMsg];
 }
