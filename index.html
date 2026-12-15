@@ -3030,6 +3030,23 @@ async function mailAccView() {
       ...(r.attachments || []).map((f) => h("button", { class: "ghost", onclick: async () => { const { data, error } = await sb.storage.from("docs").createSignedUrl(f.path, 300); if (error || !data) return toast("Non riesco ad aprire il file"); window.open(data.signedUrl, "_blank"); } }, "📎 " + f.name)))) : [h("p", { class: "muted" }, "Ancora nessuna mail smistata.")]));
   }
   await drawInbox();
+  const askTa = h("textarea", { id: "m_q", rows: "2", placeholder: "Es. Ho mail dal fisco? Che bolle sono arrivate questa settimana?" });
+  const askOut = h("div", { class: "card", style: "display:none;white-space:pre-wrap" });
+  const mic = micButton(askTa, () => {});
+  const askBtn = h("button", { class: "primary", style: "flex:1", onclick: async (e) => {
+    const q = askTa.value.trim(); if (!q) return toast("Scrivi o detta la domanda");
+    try { mic.stop && mic.stop(); } catch { /* niente */ }
+    e.target.disabled = true; e.target.textContent = "Controllo la posta…"; askOut.style.display = "none";
+    await attempt(async () => {
+      const { data, error } = await sb.functions.invoke("mail-ask", { body: { question: q } });
+      let m = data && data.error;
+      if (error && !m && error.context && error.context.json) { try { m = (await error.context.json()).error; } catch { /* nessun dettaglio */ } }
+      if (error || m) throw new Error(m || "Non riesco adesso, riprova tra poco.");
+      askOut.textContent = data.answer; askOut.style.display = "block";
+    });
+    e.target.disabled = false; e.target.textContent = "Chiedi";
+  } }, "Chiedi");
+  const askBox = h("div", {}, askTa, h("div", { class: "btns" }, mic.btn, askBtn), mic.st, askOut);
   const dueBox = h("div", {});
   async function drawDue() {
     const rows = chk(await sb.from("mail_inbox").select("id,category,from_name,summary,deadline,deadline_note").neq("status", "gestita").not("deadline", "is", null).order("deadline", { ascending: true }).limit(20));
@@ -3043,6 +3060,7 @@ async function mailAccView() {
   return [h("h1", {}, "Caselle mail"),
     h("p", {}, "La segretaria legge queste caselle ogni 5 minuti, divide le mail utili da quelle inutili, archivia le bolle e avvisa su Telegram per fisco, scadenze e clienti."),
     box,
+    h("h2", {}, "Chiedi alla segretaria"), askBox,
     h("h2", {}, "Scadenze"), dueBox,
     h("h2", {}, "Mail smistate"), h("p", { class: "muted" }, "Modalità prova: le vedi solo tu e non entrano in nessun'altra parte dell'app."), inbox,
     h("h2", {}, "Aggiungi una casella"),
