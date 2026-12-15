@@ -4086,8 +4086,11 @@ async function docsView() {
       h("div", { style: "height:10px;background:#EAEDEF;border-radius:6px;overflow:hidden;margin-top:6px" }, h("div", { style: "width:" + Math.min(100, Math.round(used / 10485.76)) + "%;height:100%;background:" + (used > 800 * 1048576 ? "#C0392B" : "#02175A") })),
       used > 800 * 1048576 ? h("p", { class: "muted", style: "margin:8px 0 0" }, "Sei vicino al limite del piano gratuito: scarica l'archivio ZIP e togli i file più vecchi.") : null) : null,
       OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
-      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docForm" }) }, "+ Scansiona o carica documento"), search2] : null,
-    body
+      h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => go({ t: "docForm" }) }, "+ Scansiona o carica documento"),
+      h("button", { class: "secondary", style: "width:100%;margin:0 0 14px", onclick: () => go({ t: "sketch" }) }, "+ Appunto, foto o schema"), search2] : null,
+    body,
+    !dc && !term ? [h("h2", {}, "Appunti e tecnica"), h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" },
+      [["📐", "Appunti e schemi", "sketch"], ["🧰", "Lista materiali", "matai"], ["📚", "Biblioteca", "library"], ["📝", "Rapportini", "reports"]].map(([ic, l, t]) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => go({ t }) }, h("span", { class: "ic" }, ic), h("span", {}, l))))] : null
   ];
 }
 function docNav(c, sp) { S.stack.push(snap()); history.pushState({}, ""); S.docCat = c; S.docSup = sp; S.docLim = 10; render(); window.scrollTo(0, 0); }
