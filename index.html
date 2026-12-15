@@ -2766,6 +2766,15 @@ async function secChat(q) {
   if (!r.ok || j.error) throw new Error(j.error || "Segretaria non raggiungibile");
   return j.messages || [];
 }
+async function secVoice(blob) {
+  const { data: { session } } = await sb.auth.getSession();
+  const tk = session && session.access_token; if (!tk) throw new Error("Sessione scaduta: riapri l'app.");
+  const r = await fetch(SUPABASE_URL + "/functions/v1/telegram-voce?transcribe=1", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + tk, apikey: SUPABASE_KEY }, body: JSON.stringify({ mime: blob.type || "audio/webm", b64: await toB64(blob) }) }).catch(() => null);
+  if (!r) throw new Error("Non riesco a mandare il vocale, riprova.");
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || "Non sono riuscita a capire il vocale, riprova.");
+  return String(j.text || "").trim();
+}
 const SEC = { p: null, at: 0 };
 function secCtx(force) { if (force || !SEC.p || Date.now() - SEC.at > 150000) { SEC.at = Date.now(); const q = secContext(); SEC.p = q; q.catch(() => { if (SEC.p === q) SEC.p = null; }); } return SEC.p; }
 const SECA = new Map(), SECQ = [["☀️ Cosa c'è oggi", "Cosa c'è oggi in agenda? Chi lavora dove e a che ora?"], ["🌙 Cosa c'è domani", "Cosa c'è domani in agenda? Chi lavora dove e a che ora?"], ["📅 La settimana", "Riassumi i lavori di questa settimana, giorno per giorno."], ["📝 Rapportini mancanti", "Chi non ha ancora fatto il rapportino oggi o ieri?"], ["💶 Cosa devo sollecitare", "Quali fatture sono da saldare o scadute? Dimmi cosa conviene sollecitare."]];
@@ -2925,10 +2934,30 @@ async function secView() {
     ...SECQ.filter((x) => OWNER() || !x[1].startsWith("Quali fatture")).map((x) => chip(x[0], x[1])),
     ...secFreq(4).map((fq) => chip("⭐ " + (fq.length > 30 ? fq.slice(0, 28) + "…" : fq), fq)));
   const send = h("button", { type: "button", "aria-label": "Invia", style: "flex:none;width:46px;height:46px;margin:0;padding:0;border-radius:50%;background:#02175A;color:#fff;border:0;font-size:20px", onclick: () => ask(inp.value) }, "➤");
+  /* vocale: tocca per registrare, tocca ancora per mandare; la Segretaria lo trascrive e risponde come se l'avessi scritto */
+  const mic = h("button", { type: "button", "aria-label": "Vocale", style: "flex:none;width:46px;height:46px;margin:0;padding:0;border-radius:50%;background:#FFB400;color:#02175A;border:0;font-size:20px" }, "🎤");
+  let rec = null, recOn = false;
+  mic.onclick = async () => {
+    if (recOn) { try { rec.stop(); } catch { /* già fermo */ } return; }
+    if (busy) return;
+    if (!navigator.mediaDevices || !window.MediaRecorder) { add({ t: "Il vocale qui non è disponibile: usa il microfono della tastiera del telefono.", me: false }); return; }
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { add({ t: "Microfono non consentito: attivalo nelle impostazioni.", me: false }); return; }
+    const chunks = []; rec = new MediaRecorder(st); recOn = true; mic.textContent = "⏹"; mic.style.background = "#D32F2F"; mic.style.color = "#fff"; inp.placeholder = "Sto ascoltando… tocca ⏹ per mandare";
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      st.getTracks().forEach((x) => x.stop()); recOn = false; mic.textContent = "🎤"; mic.style.background = "#FFB400"; mic.style.color = "#02175A";
+      const blob = new Blob(chunks, { type: (rec && rec.mimeType) || "audio/webm" });
+      if (blob.size < 1500) { inp.placeholder = "Scrivi una domanda"; return; }
+      inp.placeholder = "Sto capendo il vocale…"; busy = true;
+      try { const tx = await secVoice(blob); busy = false; inp.placeholder = "Scrivi una domanda"; if (tx) ask(tx); else add({ t: "Non si sente niente nel vocale, riprova.", me: false }); }
+      catch (e) { busy = false; inp.placeholder = "Scrivi una domanda"; add({ t: String((e && e.message) || e), me: false }); }
+    };
+    rec.start();
+  };
   setTimeout(down, 50);
   return h("div", { style: "display:flex;flex-direction:column;height:calc(100dvh - 170px);min-height:380px" },
     h("h1", { style: "margin:0 0 8px" }, "Segretaria"), box, chips,
-    h("div", { style: "display:flex;gap:8px;padding-top:8px" }, inp, send));
+    h("div", { style: "display:flex;gap:8px;padding-top:8px" }, inp, mic, send));
 }
 async function aiContext() {
   const t = new Date().toISOString().slice(0, 10), ctx = ["Oggi: " + t];
