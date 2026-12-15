@@ -3009,7 +3009,7 @@ async function mailAccView() {
     e.target.disabled = false; e.target.textContent = "Collega casella";
   } }, "Collega casella");
   setTimeout(setHint, 0);
-  const CAT = { bolla: ["📦", "Bolle"], fattura: ["🧾", "Fatture"], fisco: ["🏛️", "Fisco"], cliente: ["👤", "Clienti"], altro: ["📩", "Altro"], inutile: ["🗑️", "Inutili"] };
+  const CAT = { bolla: ["📦", "Bolle"], fattura: ["🧾", "Fatture"], fisco: ["🏛️", "Fisco"], cliente: ["👤", "Clienti"], altro: ["📩", "Altro"], personale: ["🙂", "Non di lavoro"], inutile: ["🗑️", "Inutili"] };
   const inbox = h("div", {});
   let catF = "";
   async function drawInbox() {
@@ -3049,7 +3049,7 @@ async function mailAccView() {
   const askBox = h("div", {}, askTa, h("div", { class: "btns" }, mic.btn, askBtn), mic.st, askOut);
   const dueBox = h("div", {});
   async function drawDue() {
-    const rows = chk(await sb.from("mail_inbox").select("id,category,from_name,summary,deadline,deadline_note").neq("status", "gestita").not("deadline", "is", null).order("deadline", { ascending: true }).limit(20));
+    const rows = chk(await sb.from("mail_inbox").select("id,category,from_name,summary,deadline,deadline_note").neq("status", "gestita").not("category", "in", "(inutile,personale)").not("deadline", "is", null).order("deadline", { ascending: true }).limit(20));
     const today = isoDay(new Date());
     dueBox.replaceChildren(...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("strong", { style: r.deadline < today ? "color:#A32121" : "" }, (r.deadline < today ? "⚠️ In ritardo · " : "") + fDate(r.deadline)), h("span", { class: "when" }, (CAT[r.category] || CAT.altro)[0] + " " + (r.from_name || ""))),
