@@ -2873,6 +2873,7 @@ SEC.chat = [];
 async function secView() {
   const c = co();
   if (!c.ai_enabled) return [h("h1", {}, "Segretaria"), h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
+  { const oggi = new Date().toLocaleDateString("sv-SE"); if (SEC.day !== oggi) { SEC.chat = []; SEC.day = oggi; } } /* la chat riparte da zero ogni giorno */
   const box = h("div", { style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:#fff;border:1px solid #DDE2E6;border-radius:14px;min-height:0" });
   const bub = (m) => m.file ? h("a", { href: m.file.url, target: "_blank", rel: "noopener", style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;background:#fff;color:#02175A;border:1px solid #02175A;text-decoration:none;word-break:break-all" }, "📎 " + m.file.name) : h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
   const down = () => { box.scrollTop = box.scrollHeight; };
