@@ -2732,7 +2732,6 @@ async function aiCall1(payload) {
 const toB64 = (blob) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
 async function extraView() {
   const c = co(), own = OWNER();
-  const ans = h("div", { class: "card", style: "display:none;white-space:pre-wrap" }), qIn = h("textarea", { rows: "3", placeholder: "Es. Quanti lavori ho aperti? Quali fatture sono scadute?" });
   return [h("h1", {}, "Assistente IA"),
     h("div", { class: "note", style: "margin-top:0" }, h("strong", {}, "Cos'è: "), "un aiuto che legge meglio bolle e fatture e risponde a domande sui tuoi dati. È facoltativo e spento finché il titolare non lo accende.",
       h("br"), h("br"), h("strong", {}, "Cosa comporta: "), "si paga a consumo (circa 1-2 centesimi a documento con Claude; con Gemini c'è un piano gratuito con limiti). I documenti inviati vanno ai server del fornitore scelto. L'IA può sbagliare: i dati letti vanno sempre controllati prima di salvare."),
@@ -2748,11 +2747,8 @@ async function extraView() {
         chk(await sb.rpc("set_company_extra", { p_hourly: numOrNull($("x_hc").value), p_ai: $("x_ai").checked, p_provider: $("x_pv").value, p_pos: $("x_pos").checked }));
         const { data } = await sb.from("profiles").select("*, companies(*)").eq("id", S.p.id).maybeSingle(); if (data) S.p = data; });
         e.target.disabled = false; if (ok) render(); } }, "Salva impostazioni")) : h("p", {}, c.ai_enabled ? "L'assistente è attivo: trovi «Leggi con IA» quando carichi un documento." : "Al momento l'assistente non è attivo."),
-    c.ai_enabled ? [h("h2", {}, "Chiedi all'assistente"), qIn,
-      h("button", { class: "secondary", style: "width:100%;margin-top:10px", onclick: async (e) => { const q = qIn.value.trim(); if (!q) return; e.target.disabled = true; e.target.textContent = "Penso…";
-        await attempt(async () => { const ctx = await aiContext(); const r = await aiCall({ task: "ask", question: q, context: ctx }); ans.style.display = "block"; ans.textContent = r.text || "Nessuna risposta."; });
-        e.target.disabled = false; e.target.textContent = "Chiedi"; } }, "Chiedi"), ans,
-      h("p", { class: "muted" }, "L'assistente vede un riepilogo di lavori e " + (OWNER() ? "fatture" : "attività") + " recenti. Non è un consulente fiscale o legale.")] : null];
+    c.ai_enabled ? [h("h2", {}, "Fare domande"), h("p", { class: "muted", style: "margin:0 0 8px" }, "Le domande sui lavori, sui clienti e sulle fatture ora si fanno nella Segretaria. Su un documento aperto trovi «Chiedi sul documento»."),
+      h("button", { class: "secondary", style: "width:100%", onclick: () => go({ t: "sec" }) }, "🗓️ Vai alla Segretaria")] : null];
 }
 /* Segretaria dell'app = stessa Segretaria di Telegram (manda documenti, registra con conferma, impara regole) */
 async function secChat(q) {
