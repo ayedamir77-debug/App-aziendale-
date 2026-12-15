@@ -211,7 +211,7 @@ const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() ==
 const STATUS = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Non più necessario" };
 /* NAME-START */
 const KINDS = { foto: "Foto", appunto: "Appunto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
-const KIND_FILE = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
+const KIND_FILE = { foto: "Foto", appunto: "Appunto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
 function slugName(s, max, upper) {
   const w = String(s == null ? "" : s).replace(/([A-Za-z])\./g, "$1").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, " e ").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
   return w.map((x) => (upper ? x.toUpperCase() : x[0].toUpperCase() + x.slice(1).toLowerCase())).join("-").slice(0, max).replace(/-+$/, "");
@@ -3331,6 +3331,7 @@ async function render() {
       else if (sub.t === "client") nodes = await clientView(sub.id, sub.focus);
       else if (sub.t === "clientForm") nodes = await clientForm(sub.id);
       else if (sub.t === "docForm") nodes = await docForm(sub.job);
+      else if (sub.t === "docMulti") nodes = await docMulti(sub.job);
       else if (sub.t === "docEdit") nodes = await docEditForm(sub.id);
       else if (NEWROUTES[sub.t]) nodes = await NEWROUTES[sub.t](sub);
       else if (sub.t === "quote") nodes = await quoteView(sub.id);
@@ -3370,7 +3371,7 @@ function quickAct(k) {
   if (k === "rep") go({ t: "reportForm" });
   else if (k === "job") { S.tab = "jobs"; go({ t: "jobForm" }); }
   else if (k === "urg") go({ t: "urgentForm" });
-  else if (k === "doc") go({ t: "docForm" });
+  else if (k === "doc") go({ t: "docMulti" });
   else if (k === "cli") { S.tab = "clients"; go({ t: "clientForm" }); }
   else if (k === "quo") { S.tab = "office"; S.off = "quotes"; go({ t: "quoteForm" }); }
 }
@@ -4086,7 +4087,7 @@ async function docsView() {
       h("div", { style: "height:10px;background:#EAEDEF;border-radius:6px;overflow:hidden;margin-top:6px" }, h("div", { style: "width:" + Math.min(100, Math.round(used / 10485.76)) + "%;height:100%;background:" + (used > 800 * 1048576 ? "#C0392B" : "#02175A") })),
       used > 800 * 1048576 ? h("p", { class: "muted", style: "margin:8px 0 0" }, "Sei vicino al limite del piano gratuito: scarica l'archivio ZIP e togli i file più vecchi.") : null) : null,
       OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
-      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docForm" }) }, "+ Aggiungi (documento, foto o appunto)"), search2] : null,
+      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docMulti" }) }, "+ Aggiungi (documento, foto o appunto)"), search2] : null,
     body,
     !dc && !term ? [h("h2", {}, "Appunti e tecnica"), h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" },
       [["📐", "Appunti e schemi", "sketch"], ["🧰", "Lista materiali", "matai"], ["📚", "Biblioteca", "library"], ["📝", "Rapportini", "reports"]].map(([ic, l, t]) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => go({ t }) }, h("span", { class: "ic" }, ic), h("span", {}, l))))] : null
@@ -4620,6 +4621,103 @@ async function docForm(jobId) {
   ];
   setTimeout(upName, 0);
   return nodes;
+}
+
+/* ---------- Aggiungi: più file insieme, l'IA riconosce ognuno ---------- */
+async function docMulti(jobId) {
+  const [jobs, clients] = await Promise.all([
+    sb.from("jobs").select("id,title,start_at,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300).then(chk),
+    sb.from("clients").select("id,name").order("name").then(chk)
+  ]);
+  const files = [], list = h("div"), say = h("p", { class: "muted" });
+  const ai = !!co().ai_enabled;
+  let reading = false, saving = false;
+  const jp = jobPick("dm_job", jobs, jobId || "", () => {}, clients);
+  const ITEMK = ["bolla", "fattura", "scontrino", "preventivo"];
+  async function readOne(x) {
+    x.st = "read"; draw();
+    try {
+      if (!ai) { x.kind = "altro"; x.st = "ok"; return; }
+      const f = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? x.f : await prepFile(x.f);
+      const r = await aiReadFile(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg"));
+      let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
+      if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
+      x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
+      x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
+      x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "" })) : [];
+      x.st = "ok";
+    } catch (e) { x.kind = x.kind || "altro"; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
+  }
+  async function readAll() {
+    if (reading) return; reading = true;
+    try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); draw(); } } finally { reading = false; draw(); }
+  }
+  function add(fs) {
+    for (const f of fs) files.push({ id: Math.random().toString(36).slice(2), f, st: "wait", kind: "altro", party: "", number: "", date: "", amount: null, items: [], url: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" });
+    draw(); readAll();
+  }
+  const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
+  const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
+  const card = (x) => h("div", { class: "card", style: "display:flex;gap:10px;align-items:flex-start;padding:10px" },
+    x.url ? h("img", { src: x.url, alt: "", style: "width:52px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #DDE2E6;flex:none" }) : h("div", { style: "width:52px;height:60px;border-radius:6px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none" }, "📄"),
+    h("div", { style: "flex:1;min-width:0" },
+      x.st === "wait" || x.st === "read"
+        ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
+        : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px", onchange: (e) => { x.kind = e.target.value; } }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === x.kind }, l))),
+          h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
+          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto")]),
+    h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
+  const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
+  function draw() {
+    list.replaceChildren(...files.map(card));
+    const n = files.filter((x) => x.st === "ok" || x.st === "err").length;
+    saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
+    saveBtn.disabled = saving || reading || !files.length;
+  }
+  async function saveAll() {
+    if (saving || reading || !files.length) return; saving = true; draw();
+    const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
+    const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
+    const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
+    let ok = 0; const bad = [];
+    for (const x of [...files]) {
+      saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + files.length + "…";
+      try {
+        const isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name);
+        const f = isPdf ? x.f : await prepFile(x.f);
+        if (f.size > 10485760) throw new Error("file troppo grande (max 10 MB)");
+        const ext = isPdf ? "pdf" : (f.type.startsWith("image/") && f.type !== "image/gif" ? "jpg" : ((x.f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin").slice(0, 5));
+        const party = (x.kind === "foto" ? ((jb && jb.title) || x.party) : (x.party.trim() || (x.kind === "bolla" ? "" : defParty)));
+        const m = { kind: x.kind, date: x.date || isoDay(new Date()), party, number: x.number, amount: x.amount, time: hhmm(new Date()) };
+        const name = await uniqueName(stdName(m, ext));
+        const path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
+        const up = await sb.storage.from("docs").upload(path, f, { contentType: f.type || "application/octet-stream" });
+        if (up.error) throw up.error;
+        const chosen = x.items.filter((i) => i.desc).map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit || "" }));
+        const row = { company_id: S.p.company_id, job_id: jid, kind: m.kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount, doc_date: m.date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id };
+        let ins = await sb.from("documents").insert(chosen.length ? { ...row, items: chosen } : row).select("id").single();
+        if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();
+        if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
+        ok++; const i = files.indexOf(x); if (i >= 0) files.splice(i, 1);
+      } catch (e) { bad.push(x); x.st = "err"; x.err = translate((e && e.message) || String(e)); }
+    }
+    saving = false; draw();
+    if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); back(); }
+    else say.textContent = "Salvati " + ok + ". Non sono riuscito a salvarne " + bad.length + ": restano qui sotto, riprova.";
+  }
+  draw();
+  return [
+    h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: () => back() }, "‹ Documenti"),
+    h("h1", { style: "margin-top:0" }, "Aggiungi"),
+    h("label", {}, "Per quale lavoro o cliente? (facoltativo)"), jp,
+    h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px" },
+      h("button", { class: "secondary", onclick: () => cam.click() }, "📷 Scatta"),
+      h("button", { class: "secondary", onclick: () => gal.click() }, "🖼️ Scegli più file")),
+    cam, gal,
+    h("p", { class: "muted", style: "margin:10px 0 0" }, ai ? "Ogni file diventa un documento: l'app legge cosa è e lo mette a posto. Prima di salvare puoi correggere il tipo." : "Ogni file diventa un documento. Scegli il tipo di ognuno prima di salvare."),
+    list, say, saveBtn,
+    h("p", { class: "muted", style: "margin-top:10px" }, "Per un documento di più pagine da unire in un solo PDF usa la scansione.", h("button", { class: "ghost", style: "padding:0 0 0 6px", onclick: () => go({ t: "docForm", job: jobId }) }, "Apri la scansione"))
+  ];
 }
 
 /* ---------- ore ---------- */
