@@ -526,7 +526,7 @@ function menuGroups() {
     ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Altro", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
@@ -2653,29 +2653,33 @@ async function radioView() {
 }
 
 /* ---------- cerca ovunque ---------- */
+async function searchNodes(raw) {
+  const t = clean(raw);
+  const sec = (title, arr) => arr.length ? [h("h2", {}, title), arr] : null;
+  const item = (t2, sub, fn, addr) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: fn }, h("strong", {}, t2), sub ? h("div", { class: "muted" }, sub) : null, addr ? addrLink(addr) : null);
+  const lk2 = (cols) => cols.map((c) => c + ".ilike.*" + t + "*").join(",");
+  const q = async (tbl, sel, cols, lim) => { try { return chk(await sb.from(tbl).select(sel).or(lk2(cols)).limit(lim || 6)); } catch { return []; } };
+  const [jobs, cl, docs, lib, stock, assets, reps, posts] = await Promise.all([
+    q("jobs", "id,title,address", ["title", "address", "description"]), q("clients", "id,name,phone,address", ["name", "phone", "address", "email"]),
+    q("documents", "id,title,file_name,file_path,counterparty,kind", ["title", "file_name", "counterparty", "ocr_text", "doc_number"]), q("library", "id,title,brand,model,file_path,url", ["title", "brand", "model", "note", "ocr_text"]),
+    q("stock", "id,description,code,quantity,unit", ["description", "code", "location"]), q("assets", "id,title", ["title", "notes", "address_url"]), q("reports", "id,day,summary", ["summary"]), q("posts", "id,body", ["body"])]);
+  return [
+    sec("Lavori", jobs.map((j) => item(j.title, null, () => go({ t: "job", id: j.id }), j.address))), sec("Clienti", cl.map((c) => item(c.name, c.phone, () => go({ t: "client", id: c.id }), c.address))),
+    sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
+    sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
+    sec("Magazzino", stock.map((s2) => item(s2.description, (s2.code ? s2.code + " · " : "") + Number(s2.quantity) + (s2.unit ? " " + s2.unit : ""), () => go({ t: "stockForm", id: s2.id })))), sec("Impianti", assets.map((a2) => item(a2.title, "", () => go({ t: "assetForm", id: a2.id })))),
+    sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" }))))
+  ].filter(Boolean).flat(Infinity);
+}
 async function searchView() {
   const out = h("div"), inp = h("input", { placeholder: "Cerca lavori, clienti, documenti, manuali…", value: S.gq || "" });
-  const sec = (title, arr) => arr.length ? [h("h2", {}, title), arr] : null;
-  const item = (t, sub, fn, addr) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: fn }, h("strong", {}, t), sub ? h("div", { class: "muted" }, sub) : null, addr ? addrLink(addr) : null);
   const run = async () => {
     const t = clean(inp.value); S.gq = inp.value; if (t.length < 2) { out.replaceChildren(h("p", { class: "muted" }, "Scrivi almeno 2 lettere.")); return; }
     out.replaceChildren(h("p", { class: "muted" }, "Cerco…"));
-    const lk2 = (cols) => cols.map((c) => c + ".ilike.*" + t + "*").join(",");
-    const q = async (tbl, sel, cols, lim) => { try { return chk(await sb.from(tbl).select(sel).or(lk2(cols)).limit(lim || 8)); } catch { return []; } };
-    const [jobs, cl, docs, lib, stock, assets, reps, posts] = await Promise.all([
-      q("jobs", "id,title,address", ["title", "address", "description"]), q("clients", "id,name,phone,address", ["name", "phone", "address", "email"]),
-      q("documents", "id,title,file_name,file_path,counterparty,kind", ["title", "file_name", "counterparty", "ocr_text", "doc_number"]), q("library", "id,title,brand,model,file_path,url", ["title", "brand", "model", "note", "ocr_text"]),
-      q("stock", "id,description,code,quantity,unit", ["description", "code", "location"]), q("assets", "id,title", ["title", "notes", "address_url"]), q("reports", "id,day,summary", ["summary"]), q("posts", "id,body", ["body"])]);
-    const nodes = [
-      sec("Lavori", jobs.map((j) => item(j.title, null, () => go({ t: "job", id: j.id }), j.address))), sec("Clienti", cl.map((c) => item(c.name, c.phone, () => go({ t: "client", id: c.id }), c.address))),
-      sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
-      sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
-      sec("Magazzino", stock.map((s) => item(s.description, (s.code ? s.code + " · " : "") + Number(s.quantity) + (s.unit ? " " + s.unit : ""), () => go({ t: "stockForm", id: s.id })))), sec("Impianti", assets.map((a) => item(a.title, "", () => go({ t: "assetForm", id: a.id })))),
-      sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" }))))
-    ].filter(Boolean);
-    out.replaceChildren(...(nodes.length ? nodes.flat(Infinity) : [h("p", {}, "Niente trovato.")]));
+    const nodes = await searchNodes(inp.value);
+    out.replaceChildren(...(nodes.length ? nodes : [h("p", {}, "Niente trovato.")]));
   };
-  inp.addEventListener("input", () => { clearTimeout(inp._t); inp._t = setTimeout(() => run().catch(() => {}), 350); });
+  inp.addEventListener("input", () => { clearTimeout(inp._t); inp._t = setTimeout(() => run().catch(() => {}), 250); });
   setTimeout(() => { if (inp.value) run().catch(() => {}); }, 0);
   return [h("h1", {}, "Cerca ovunque"), inp, h("div", { style: "margin-top:8px" }, out)];
 }
@@ -2906,7 +2910,7 @@ async function secContext() {
 SEC.chat = [];
 async function secView() {
   const c = co();
-  if (!c.ai_enabled) return [h("h1", {}, "Segretaria"), h("div", { class: "card" }, "L'assistente IA non è attivo. Il titolare lo accende da Altro › Assistente IA.")];
+  if (!c.ai_enabled) return searchView();
   { const oggi = new Date().toLocaleDateString("sv-SE"); if (SEC.day !== oggi) { SEC.chat = []; SEC.day = oggi; } } /* la chat riparte da zero ogni giorno */
   const box = h("div", { style: "flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:12px;background:#fff;border:1px solid #DDE2E6;border-radius:14px;min-height:0" });
   const bub = (m) => m.file ? h("a", { href: m.file.url, target: "_blank", rel: "noopener", style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;background:#fff;color:#02175A;border:1px solid #02175A;text-decoration:none;word-break:break-all" }, "📎 " + m.file.name) : h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
@@ -2914,17 +2918,30 @@ async function secView() {
   const add = (m) => { SEC.chat.push(m); box.appendChild(bub(m)); down(); };
   if (!SEC.chat.length) SEC.chat.push({ t: "Ciao, sono la Segretaria. Chiedimi di lavori, clienti, ore, materiale, ferie o magazzino. Posso anche mandarti bolle e documenti, segnare cose (ti chiedo sempre conferma) e ricordarti le cose." + (OWNER() ? " Posso anche dirti quali fatture sono da saldare." : ""), me: false });
   SEC.chat.forEach((m) => box.appendChild(bub(m)));
-  const inp = h("input", { type: "text", placeholder: "Scrivi una domanda", style: "flex:1;min-width:0;margin:0;height:46px;border-radius:23px;padding:0 16px;font-size:16px" });
+  const inp = h("input", { type: "text", placeholder: "Cerca o chiedi qualcosa", style: "flex:1;min-width:0;margin:0;height:46px;border-radius:23px;padding:0 16px;font-size:16px" });
   let busy = false;
+  const res = h("div", { style: "flex:1;overflow-y:auto;display:none;padding:4px 2px;min-height:0" });
+  const showChat = () => { res.style.display = "none"; box.style.display = "flex"; };
   const ask = async (q0) => {
     const q = String(q0 || "").trim(); if (!q || busy) return;
-    busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
+    showChat(); busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
     const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); down();
     try { const ms = await secChat(q); w.remove(); if (!ms.length) add({ t: "Nessuna risposta.", me: false }); for (const m of ms) add(m.file ? { file: m.file, me: false } : { t: m.t, me: false }); }
     catch (e) { w.remove(); add({ t: String((e && e.message) || e), me: false }); }
     busy = false;
   };
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ask(inp.value); } });
+  inp.addEventListener("input", () => {
+    clearTimeout(inp._t); const v = inp.value;
+    if (clean(v).length < 2) { showChat(); return; }
+    inp._t = setTimeout(async () => {
+      try {
+        const nodes = await searchNodes(v); if (inp.value !== v) return;
+        res.replaceChildren(h("button", { class: "secondary", style: "width:100%;margin:0 0 6px;text-align:left", onclick: () => ask(inp.value) }, "💬 Chiedi alla Segretaria: «" + (v.length > 40 ? v.slice(0, 38) + "…" : v) + "»"), ...(nodes.length ? nodes : [h("p", { class: "muted" }, "Niente trovato: prova a chiederlo alla Segretaria.")]));
+        box.style.display = "none"; res.style.display = "block";
+      } catch { /* resta la chat */ }
+    }, 250);
+  });
   const chip = (label, q) => h("button", { type: "button", style: "flex:none;width:auto;margin:0;height:34px;padding:0 12px;font-size:13px;border-radius:17px;background:#fff;color:#02175A;border:1px solid #02175A;white-space:nowrap", onclick: () => ask(q) }, label);
   const chips = h("div", { style: "display:flex;gap:6px;overflow-x:auto;padding:8px 0 2px" },
     ...SECQ.filter((x) => OWNER() || !x[1].startsWith("Quali fatture")).map((x) => chip(x[0], x[1])),
@@ -2952,7 +2969,7 @@ async function secView() {
   };
   setTimeout(down, 50);
   return h("div", { style: "display:flex;flex-direction:column;height:calc(100dvh - 170px);min-height:380px" },
-    h("h1", { style: "margin:0 0 8px" }, "Segretaria"), box, chips,
+    h("h1", { style: "margin:0 0 8px" }, "Segretaria"), box, res, chips,
     h("div", { style: "display:flex;gap:8px;padding-top:8px" }, inp, mic, send));
 }
 async function aiContext() {
@@ -3360,7 +3377,7 @@ function topbar(isSub) {
     ["home", "jobs", "cal", "more"].includes(S.tab)
       ? h("span", { class: "muted", style: "display:flex;align-items:center;gap:8px" }, logoBox(28), S.p.companies?.name || "")
       : h("button", { class: "ghost tm", onclick: () => setTab("more") }, "← Menu"),
-    h("span", {}, h("button", { class: "ghost", "aria-label": "Cerca", style: "margin-right:10px", onclick: () => { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } }, "🔎"), h("button", { class: "ghost", id: "bell", "aria-label": "Novità", style: "margin-right:14px", onclick: () => go({ t: "news" }) }, "🔔"), h("button", { class: "ghost", onclick: logout }, "Esci")));
+    h("span", {}, h("button", { class: "ghost", id: "bell", "aria-label": "Novità", style: "margin-right:14px", onclick: () => go({ t: "news" }) }, "🔔"), h("button", { class: "ghost", onclick: logout }, "Esci")));
 }
 /* azioni rapide: tre pulsanti in Home e foglio col + della barra */
 function quickAct(k) {
