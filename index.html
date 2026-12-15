@@ -99,6 +99,12 @@ button:disabled{opacity:.6}
 
 .sq{height:auto;min-height:96px;aspect-ratio:1/0.95;background:#fff;border:1px solid #DDE2E6;border-radius:14px;color:#14202B;font-size:13px;font-weight:600;line-height:1.2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:8px 4px;text-align:center}
 .sq .ic{font-size:28px;line-height:30px}
+.mrow{display:flex;justify-content:space-between;align-items:center;width:100%;margin:0 0 8px;padding:13px 14px;min-height:48px;background:#fff;border:1px solid #DDE2E6;border-radius:12px;color:#14202B;font-size:15px;font-weight:600;text-align:left;list-style:none;cursor:pointer}
+.mrow::-webkit-details-marker{display:none}
+.mdet[open]>.mrow .chev{transform:rotate(90deg)}
+.mdet{margin-bottom:8px}
+.mdet>.mrow{margin-bottom:0}
+
 .sq:active{background:#E8ECF8}
 hr{border:0;border-top:1px solid #EAEDEF;margin:12px 0}
 #app h1{padding-bottom:13px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='8' viewBox='0 0 220 8'%3E%3Cpath d='M0 4H220' fill='none' stroke='%23F2B705' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat left bottom;background-size:220px 8px}
@@ -522,17 +528,23 @@ function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
   const A = (a) => a.filter(Boolean);
   return [
-    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
-    ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
-    ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
+    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), T("🔧", "Lavori", "jobs"), G("📝", "Rapportini", "reports"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), T("🗂️", "Documenti", "docs")])],
+    ["Andamento e ufficio", A([G("📈", "Andamento", "trend"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
+    ["Magazzino e materiali", A([G("📦", "Magazzino", "stock"), G("🧰", "Lista materiali", "matai")])],
+    ["Tecnica", A([G("📐", "Appunti e schemi", "sketch"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Impostazioni", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
-  return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
+  const gs = menuGroups(), main = gs[0], rest = gs.slice(1).filter(([, it]) => it.length);
+  return [h("h1", {}, "Menu"), h("div", { class: "grid" }, main[1].map(sq)),
+    h("h2", {}, "Altro"),
+    ...rest.map(([t, it]) => it.length === 1
+      ? h("button", { class: "mrow", onclick: menuGo(it[0]) }, h("span", {}, it[0].ic + " " + it[0].l), h("span", {}, "›"))
+      : h("details", { class: "mdet" }, h("summary", { class: "mrow" }, h("span", {}, t), h("span", { class: "chev" }, "›")), h("div", { class: "grid", style: "margin-top:8px" }, it.map(sq))))];
 }
 
 /* ---------- andamento (resoconto che si aggiorna da solo) ---------- */
