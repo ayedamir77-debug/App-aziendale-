@@ -2077,9 +2077,24 @@ async function sketchView() {
   const say = h("p", { class: "muted", style: "margin:8px 0 0" });
   const thumbs = h("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:10px" });
   const drawThumbs = () => thumbs.replaceChildren(...imgs.map((im, i) => h("div", { style: "position:relative" }, h("img", { src: im.url, alt: "", style: "width:84px;height:84px;object-fit:cover;border-radius:10px;border:1px solid #DDE2E6" }), h("button", { class: "ghost", "aria-label": "Togli", style: "position:absolute;top:-8px;right:-8px;width:28px;height:28px;padding:0;border-radius:50%;background:#fff;border:1px solid #ccc", onclick: () => { imgs.splice(i, 1); drawThumbs(); } }, "✕"))));
-  const addFiles = async (files) => { for (const f of [...files]) { if (imgs.length >= 3) { say.textContent = "Al massimo 3 foto."; break; } try { const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85)); imgs.push({ blob, url: URL.createObjectURL(blob) }); } catch { say.textContent = "Una foto non si è aperta."; } } drawThumbs(); };
+  const pdfs = [], pdfBox = h("div");
+  const qIn = h("textarea", { rows: "2", placeholder: "Chiedi sul PDF (es. «che materiale serve?», «che sezione cavo?»)" }), qAns = h("div", { class: "card", style: "display:none;white-space:pre-wrap" });
+  const drawPdfs = () => {
+    pdfBox.replaceChildren(...(pdfs.length ? [h("div", { style: "margin-top:10px" }, ...pdfs.map((x, i) => h("div", { class: "card", style: "padding:8px 12px;display:flex;justify-content:space-between;align-items:center" }, h("span", {}, "📄 " + x.name), h("button", { class: "ghost", "aria-label": "Togli", onclick: () => { pdfs.splice(i, 1); drawPdfs(); } }, "✕")))),
+      h("div", { class: "card" }, h("h2", { style: "margin-top:0" }, "Chiedi sul PDF"), qIn,
+        h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px" },
+          h("button", { class: "secondary", onclick: (e) => askPdf("Riassumi il documento e dimmi cosa serve fare. Poi elenca il materiale con le quantità, una riga per voce.", e.target) }, "✨ Riassumi"),
+          h("button", { class: "primary", onclick: (e) => { const q = qIn.value.trim(); if (!q) { say.textContent = "Scrivi la domanda."; return; } askPdf(q, e.target); } }, "Chiedi")), qAns)] : []));
+  };
+  async function askPdf(q, btn) {
+    const old = btn.textContent; btn.disabled = true; btn.textContent = "Penso…"; qAns.style.display = "none";
+    try { const ctx = pdfs.map((x) => "DOCUMENTO «" + x.name + "»:\n" + x.text.slice(0, 14000)).join("\n\n"); const r = await aiCall({ task: "ask", question: q + "\nRispondi solo in base ai documenti qui sotto; se non c'è, dillo.", context: ctx }); qAns.textContent = r.text || "Nessuna risposta."; qAns.style.display = "block"; }
+    catch (er) { say.textContent = "Non riesco: " + (er.message || er); }
+    btn.disabled = false; btn.textContent = old;
+  }
+  const addFiles = async (files) => { for (const f of [...files]) { if (f.type === "application/pdf" || /\.pdf$/i.test(f.name)) { say.textContent = "Leggo il PDF «" + f.name + "»…"; try { const t = await pdfRead(f, (m) => { say.textContent = m; }); pdfs.push({ name: f.name, text: t }); say.textContent = "PDF letto. Fai pure le domande qui sotto."; } catch (er) { say.textContent = "Non riesco a leggere il PDF: " + (er.message || er); } drawPdfs(); continue; } if (imgs.length >= 3) { say.textContent = "Al massimo 3 foto."; break; } try { const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85)); imgs.push({ blob, url: URL.createObjectURL(blob) }); } catch { say.textContent = "Una foto non si è aperta."; } } drawThumbs(); };
   const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
-  const gal = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
+  const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { addFiles(e.target.files); e.target.value = ""; } });
   const out = h("div");
   const jp = jobPick("sk_job", jobs, "", null, null), msg = h("p", { class: "muted", style: "margin:8px 0 0" });
   let svgInfo = null, unif = null;
@@ -2129,8 +2144,8 @@ async function sketchView() {
     run.disabled = false;
   };
   return [h("h1", {}, "📐 Appunti e schemi"),
-    h("div", { class: "note", style: "margin-top:0" }, "Fotografa un appunto scritto a mano: leggo la lista del materiale e rifaccio lo schizzo in uno schema in ordine. Poi metti tutto nel lavoro."),
-    h("div", { class: "card" }, h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px" }, h("button", { class: "secondary", onclick: () => cam.click() }, "📷 Scatta foto"), h("button", { class: "secondary", onclick: () => gal.click() }, "🖼️ Scegli foto")), cam, gal, thumbs, h("div", { style: "margin-top:10px" }, ta), run, say),
+    h("div", { class: "note", style: "margin-top:0" }, "Fotografa un appunto scritto a mano: leggo la lista del materiale e rifaccio lo schizzo in uno schema in ordine. Oppure carica un PDF: lo leggo e puoi farmi domande. Poi metti tutto nel lavoro."),
+    h("div", { class: "card" }, h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px" }, h("button", { class: "secondary", onclick: () => cam.click() }, "📷 Scatta foto"), h("button", { class: "secondary", onclick: () => gal.click() }, "🖼️ Foto o PDF")), cam, gal, thumbs, pdfBox, h("div", { style: "margin-top:10px" }, ta), run, say),
     out];
 }
 
