@@ -4558,14 +4558,14 @@ async function docForm(jobId) {
     sb.from("jobs").select("id,title,start_at,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300).then(chk),
     sb.from("clients").select("id,name").order("name").then(chk)
   ]);
-  const pages = []; let filt = "doc", analyzed = false, ocrText = "", rate = null, issued = false, items = [];
+  const pages = []; let filt = "orig", analyzed = false, ocrText = "", rate = null, issued = false, items = [];
   const box = h("div"), say = h("div", { class: "note", style: "display:none" });
   const setSay = (t, err) => { say.style.display = t ? "block" : "none"; say.textContent = t || ""; say.style.borderColor = err ? "#C0392B" : ""; };
   async function addFiles(files) {
     for (const f of files) { try { const bmp = await createImageBitmap(f); let quad = null; try { quad = detectDoc(bmp); } catch { /* resta tutta la foto */ } pages.push({ bmp, rot: 0, quad, auto: !!quad }); } catch { alert("Immagine non valida."); } }
     analyzed = false; drawScan(); upName();
     const askCrop = (list, k) => { if (k >= list.length) return; const p = list[k]; p.asked = true; cropEditor(p.bmp, null, (nq) => { p.quad = nq; p.auto = false; analyzed = false; drawScan(); askCrop(list, k + 1); }); };
-    const miss = pages.filter((p) => !p.quad && !p.asked); if (miss.length) askCrop(miss, 0);
+    
   }
   const camIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => { await addFiles([...e.target.files]); e.target.value = ""; } });
   const galIn = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none", onchange: async (e) => { await addFiles([...e.target.files]); e.target.value = ""; } });
@@ -4583,10 +4583,7 @@ async function docForm(jobId) {
     box.replaceChildren(...[
       thumbs,
       pages.length ? h("p", { class: "muted" }, pages.length + (pages.length === 1 ? " pagina" : " pagine") + " · diventeranno un unico PDF") : null,
-      h("div", { class: "btns" }, h("button", { class: "ok", onclick: () => camIn.click() }, "📷 " + (pages.length ? "Altra pagina" : "Scatta pagina")), h("button", { class: "secondary", onclick: () => galIn.click() }, "🖼️ Dalla galleria")),
-      h("label", { for: "sf" }, "Aspetto della scansione"),
-      h("select", { id: "sf", onchange: (e) => { filt = e.target.value; drawScan(); } },
-        [["doc", "Documento (consigliato)"], ["bw", "Bianco e nero"], ["orig", "Originale a colori"]].map(([k, l]) => h("option", { value: k, selected: k === filt }, l)))
+      h("div", { class: "btns" }, h("button", { class: "ok", onclick: () => camIn.click() }, "📷 " + (pages.length ? "Altra pagina" : "Scatta pagina")), h("button", { class: "secondary", onclick: () => galIn.click() }, "🖼️ Dalla galleria"))
     ].flat().filter((n) => n != null));
   }
   drawScan();
@@ -4689,7 +4686,7 @@ async function docForm(jobId) {
     say,
     h("h2", {}, "Dati del documento"),
     h("label", { for: "dk" }, "Tipo"),
-    h("select", { id: "dk", onchange: () => { if ($("dk").value === "foto" && filt !== "orig") { filt = "orig"; drawScan(); } upName(); drawItems(); } }, h("option", { value: "auto", selected: true }, "Riconosci da solo"), Object.entries(KINDS).map(([k, l]) => h("option", { value: k }, l))),
+    h("select", { id: "dk", onchange: () => { upName(); drawItems(); } }, h("option", { value: "auto", selected: true }, "Riconosci da solo"), Object.entries(KINDS).map(([k, l]) => h("option", { value: k }, l))),
     h("label", { for: "dp" }, "Cliente / fornitore"), h("input", { id: "dp", list: "dl_dp", oninput: () => { $("dp").dataset.auto = "0"; upName(); }, placeholder: "Es. Elettroforniture Rossi" }), h("datalist", { id: "dl_dp" }, clients.map((c) => h("option", { value: c.name }))),
     h("label", { for: "dn" }, "Numero documento"), h("input", { id: "dn", oninput: upName, placeholder: "Es. 1245/2026" }),
     h("label", { for: "dd" }, "Data del documento"), h("input", { id: "dd", type: "date", value: isoDay(new Date()), onchange: upName }),
