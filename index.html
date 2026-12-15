@@ -526,7 +526,7 @@ function menuGroups() {
     ["Documenti e soldi", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Tecnica", A([G("🧰", "Lista materiali", "matai"), G("📐", "Appunti e schemi", "sketch"), G("📦", "Magazzino", "stock"), G("📚", "Biblioteca", "library"), G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("📧", "Caselle mail", "mail"), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Altro", A([G("🔎", "Cerca", "search"), G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("🛠️", "Garanzie e manutenzioni", "warr"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
@@ -2954,73 +2954,10 @@ async function posArgs() {
 async function clockIn(job) { const p = await posArgs(); chk(p ? await sb.rpc("clock_in_pos", { p_job: job || null, p_lat: p.lat, p_lng: p.lng }) : await sb.rpc("clock_in", { p_job: job || null })); }
 async function clockOut() { const p = await posArgs(); chk(p ? await sb.rpc("clock_out_pos", { p_lat: p.lat, p_lng: p.lng }) : await sb.rpc("clock_out")); }
 
-/* ---------- caselle mail (la segretaria legge la posta) ---------- */
-const MAIL_PROV = [["gmail", "Gmail"], ["pec_aruba", "PEC Aruba"], ["pec_legalmail", "PEC Legalmail"], ["altro", "Altra posta"]];
-const MAIL_ICO = { gmail: "📧", pec_aruba: "📨", pec_legalmail: "📨", altro: "✉️" };
-async function mailFn(body) {
-  const { data, error } = await sb.functions.invoke("mail-accounts", { body });
-  if (error) { let m = data && data.error; if (!m && error.context && error.context.json) { try { m = (await error.context.json()).error; } catch { /* nessun dettaglio */ } } throw new Error(m || "Non riesco adesso, riprova tra poco."); }
-  if (data && data.error) throw new Error(data.error);
-  return data;
-}
-function mailAgo(iso) {
-  if (!iso) return "";
-  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
-  return m < 1 ? "adesso" : m < 60 ? m + " minuti fa" : m < 1440 ? Math.round(m / 60) + " ore fa" : fDate(iso);
-}
-async function mailAccView() {
-  const box = h("div", {});
-  async function draw() {
-    const rows = chk(await sb.from("mail_accounts").select("id,provider,email,last_ok,last_error,created_at").order("created_at"));
-    box.replaceChildren(...(rows.length ? rows.map((a) => {
-      const bad = !!a.last_error;
-      return h("div", { class: "card" },
-        h("div", { class: "row" }, h("strong", {}, (MAIL_ICO[a.provider] || "✉️") + " " + (MAIL_PROV.find((x) => x[0] === a.provider) || [0, "Posta"])[1]),
-          h("span", { class: "when", style: bad ? "color:#A32121" : "color:#14683A" }, bad ? "Problema" : a.last_ok ? "Attiva" : "In attesa")),
-        h("div", { class: "muted" }, a.email),
-        h("div", { class: "muted", style: bad ? "color:#A32121" : "" }, bad ? a.last_error : a.last_ok ? "Ultima lettura " + mailAgo(a.last_ok) : "Prima lettura tra pochi minuti"),
-        h("div", { class: "btns" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async (e) => {
-          if (!confirm("Scollego " + a.email + "? La segretaria non leggerà più questa posta. Le mail già smistate restano.")) return;
-          e.target.disabled = true;
-          if (await attempt(async () => { await mailFn({ action: "remove", id: a.id }); })) draw(); else e.target.disabled = false;
-        } }, "Scollega")));
-    }) : [h("p", { class: "muted" }, "Nessuna casella collegata. Aggiungine una qui sotto: la segretaria la legge da sola, anche di notte.")]));
-  }
-  await draw();
-  const hostRow = h("div", { style: "display:none" }, h("label", { for: "m_h" }, "Server della posta"), h("input", { id: "m_h", placeholder: "imap.tuodominio.it", autocapitalize: "none", autocomplete: "off" }));
-  const hint = h("p", { class: "muted", style: "margin:6px 0 12px" });
-  const setHint = () => {
-    const v = $("m_p").value;
-    hostRow.style.display = v === "altro" ? "block" : "none";
-    hint.textContent = v === "gmail" ? "Per Gmail serve una «password per app» (si crea nell'account Google, con la verifica in due passaggi attiva), non la password normale." : "Per la PEC usa la password della casella PEC.";
-  };
-  const sel = h("select", { id: "m_p", onchange: setHint }, MAIL_PROV.map(([k, l]) => h("option", { value: k }, l)));
-  const btn = h("button", { class: "primary", onclick: async (e) => {
-    e.target.disabled = true; e.target.textContent = "Provo la casella…";
-    const ok = await attempt(async () => {
-      const r = await mailFn({ action: "add", provider: $("m_p").value, email: $("m_e").value, password: $("m_w").value, host: $("m_h").value });
-      $("m_e").value = ""; $("m_w").value = ""; $("m_h").value = "";
-      toast("Casella collegata: la segretaria comincia a leggerla");
-      await draw();
-      return r;
-    });
-    e.target.disabled = false; e.target.textContent = "Collega casella";
-  } }, "Collega casella");
-  setTimeout(setHint, 0);
-  return [h("h1", {}, "Caselle mail"),
-    h("p", {}, "La segretaria legge queste caselle ogni 5 minuti, divide le mail utili da quelle inutili, archivia le bolle e avvisa su Telegram per fisco, scadenze e clienti."),
-    box,
-    h("h2", {}, "Aggiungi una casella"),
-    h("label", { for: "m_p" }, "Tipo di posta"), sel,
-    h("label", { for: "m_e" }, "Indirizzo mail"), h("input", { id: "m_e", type: "email", placeholder: "nome@azienda.it", autocapitalize: "none", autocomplete: "off" }),
-    h("label", { for: "m_w" }, "Password per app"), h("input", { id: "m_w", type: "password", placeholder: "Incolla la password", autocomplete: "new-password" }),
-    hostRow, hint, btn];
-}
-
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
