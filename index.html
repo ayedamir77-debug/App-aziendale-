@@ -3009,9 +3009,27 @@ async function mailAccView() {
     e.target.disabled = false; e.target.textContent = "Collega casella";
   } }, "Collega casella");
   setTimeout(setHint, 0);
+  const CAT = { bolla: ["📦", "Bolle"], fisco: ["🏛️", "Fisco"], cliente: ["👤", "Clienti"], altro: ["📩", "Altro"], inutile: ["🗑️", "Inutili"] };
+  const inbox = h("div", {});
+  let catF = "";
+  async function drawInbox() {
+    let q = sb.from("mail_inbox").select("id,account,from_name,from_addr,subject,received_at,category,important,summary,deadline,deadline_note,attachments,extra").order("received_at", { ascending: false }).limit(40);
+    if (catF) q = q.eq("category", catF);
+    const rows = chk(await q);
+    const chips = h("div", { class: "btns" }, [["", "Tutte"], ...Object.entries(CAT).map(([k, v]) => [k, v[0] + " " + v[1]])].map(([k, l]) => h("button", { class: catF === k ? "primary" : "ghost", onclick: () => { catF = k; drawInbox(); } }, l)));
+    inbox.replaceChildren(chips, ...(rows.length ? rows.map((r) => h("div", { class: "card" },
+      h("div", { class: "row" }, h("strong", {}, (CAT[r.category] || CAT.altro)[0] + " " + (r.from_name || r.from_addr || "?")), h("span", { class: "when" }, mailAgo(r.received_at))),
+      h("div", {}, r.subject || "(senza oggetto)"),
+      r.summary ? h("div", { class: "muted" }, r.summary) : null,
+      r.deadline ? h("div", { style: "color:#A32121;font-weight:600" }, "Scadenza " + fDate(r.deadline) + (r.deadline_note ? " · " + r.deadline_note : "")) : null,
+      r.extra && r.extra.items ? h("div", { class: "muted" }, "Bolla " + (r.extra.supplier || "") + (r.extra.doc_number ? " n° " + r.extra.doc_number : "") + " · " + r.extra.items.length + " righe" + (r.extra.amount != null ? " · " + Number(r.extra.amount).toFixed(2).replace(".", ",") + " €" : "")) : null,
+      ...(r.attachments || []).map((f) => h("button", { class: "ghost", onclick: async () => { const { data, error } = await sb.storage.from("docs").createSignedUrl(f.path, 300); if (error || !data) return toast("Non riesco ad aprire il file"); window.open(data.signedUrl, "_blank"); } }, "📎 " + f.name)))) : [h("p", { class: "muted" }, "Ancora nessuna mail smistata.")]));
+  }
+  await drawInbox();
   return [h("h1", {}, "Caselle mail"),
     h("p", {}, "La segretaria legge queste caselle ogni 5 minuti, divide le mail utili da quelle inutili, archivia le bolle e avvisa su Telegram per fisco, scadenze e clienti."),
     box,
+    h("h2", {}, "Mail smistate"), h("p", { class: "muted" }, "Modalità prova: le vedi solo tu e non entrano in nessun'altra parte dell'app."), inbox,
     h("h2", {}, "Aggiungi una casella"),
     h("label", { for: "m_p" }, "Tipo di posta"), sel,
     h("label", { for: "m_e" }, "Indirizzo mail"), h("input", { id: "m_e", type: "email", placeholder: "nome@azienda.it", autocapitalize: "none", autocomplete: "off" }),
