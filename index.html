@@ -210,7 +210,7 @@ const monthStart = () => { const d = new Date(); d.setDate(1); d.setHours(0, 0, 
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const STATUS = { todo: "Da fare", doing: "In corso", done: "Completato", void: "Non più necessario" };
 /* NAME-START */
-const KINDS = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
+const KINDS = { foto: "Foto", appunto: "Appunto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformità", contratto: "Contratto", firma: "Firma", rapporto: "Rapporto", schema: "Schema", altro: "Altro" };
 const KIND_FILE = { foto: "Foto", bolla: "Bolla", fattura: "Fattura", preventivo: "Preventivo", scontrino: "Scontrino", conformita: "Conformita", contratto: "Contratto", altro: "Documento", schema: "Schema" };
 function slugName(s, max, upper) {
   const w = String(s == null ? "" : s).replace(/([A-Za-z])\./g, "$1").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/&/g, " e ").replace(/[^A-Za-z0-9]+/g, " ").trim().split(/\s+/).filter(Boolean);
@@ -4021,8 +4021,8 @@ async function docsView() {
         status.textContent = ""; e.target.disabled = false;
       } }, "Scarica ZIP")),
     status) : null;
-  const SUPK = ["bolla", "scontrino"], KIC = { bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
-  const KPL = { bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
+  const SUPK = ["bolla", "scontrino"], KIC = { appunto: "🗒️", bolla: "🧾", fattura: "📄", preventivo: "🧮", foto: "📷", scontrino: "🧾", conformita: "✅", contratto: "📑", firma: "✍️", rapporto: "📋", schema: "📐", altro: "📎" };
+  const KPL = { appunto: "Appunti", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", foto: "Foto", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", schema: "Schemi", altro: "Altro" };
   const nD = (n) => n + (n === 1 ? " documento" : " documenti");
   const supKey = (d) => String(d.counterparty || "").toLowerCase().replace(/s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?/g, " ").replace(/[^a-z0-9à-ù]+/g, " ").trim() || "senza";
   const back = (fn, l) => h("button", { class: "ghost", style: "padding:0;margin:0 0 4px", onclick: fn }, "‹ " + l);
@@ -4086,8 +4086,7 @@ async function docsView() {
       h("div", { style: "height:10px;background:#EAEDEF;border-radius:6px;overflow:hidden;margin-top:6px" }, h("div", { style: "width:" + Math.min(100, Math.round(used / 10485.76)) + "%;height:100%;background:" + (used > 800 * 1048576 ? "#C0392B" : "#02175A") })),
       used > 800 * 1048576 ? h("p", { class: "muted", style: "margin:8px 0 0" }, "Sei vicino al limite del piano gratuito: scarica l'archivio ZIP e togli i file più vecchi.") : null) : null,
       OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
-      h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => go({ t: "docForm" }) }, "+ Scansiona o carica documento"),
-      h("button", { class: "secondary", style: "width:100%;margin:0 0 14px", onclick: () => go({ t: "sketch" }) }, "+ Appunto, foto o schema"), search2] : null,
+      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docForm" }) }, "+ Aggiungi (documento, foto o appunto)"), search2] : null,
     body,
     !dc && !term ? [h("h2", {}, "Appunti e tecnica"), h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" },
       [["📐", "Appunti e schemi", "sketch"], ["🧰", "Lista materiali", "matai"], ["📚", "Biblioteca", "library"], ["📝", "Rapportini", "reports"]].map(([ic, l, t]) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => go({ t }) }, h("span", { class: "ic" }, ic), h("span", {}, l))))] : null
@@ -4536,7 +4535,8 @@ async function docForm(jobId) {
         blob = await new Promise((res) => cv.toBlob(res, "image/jpeg", 0.85)); mime = "image/jpeg";
       }
       const r = await aiReadFile(blob, mime);
-      const kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
+      let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
+      if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
       if ($("dk").value === "auto" || $("dk").value === "altro") $("dk").value = kind;
       if (r.party) $("dp").value = String(r.party);
       if (r.number) $("dn").value = String(r.number);
@@ -4582,7 +4582,7 @@ async function docForm(jobId) {
       h("p", { class: "muted", style: "margin:8px 0 0" }, "Servono controparte e importo totale.")) : null,
     h("button", { class: "primary", onclick: async (e) => {
       const btn = e.target;
-      if (!analyzed && $("dk").value === "auto" && hasSrc()) { btn.disabled = true; btn.textContent = "Leggo il documento…"; await analyze(); btn.disabled = false; btn.textContent = "Carica"; alert("Controlla i dati letti e premi di nuovo «Carica»."); return; }
+      if (!analyzed && $("dk").value === "auto" && hasSrc()) { btn.disabled = true; btn.textContent = "Leggo il documento…"; const okAI = co().ai_enabled ? await aiAnalyze() : false; if (!okAI) { await analyze(); btn.disabled = false; btn.textContent = "Carica"; alert("Controlla i dati letti e premi di nuovo «Carica»."); return; } btn.textContent = "Salvo…"; }
       btn.disabled = true; btn.textContent = "Caricamento…";
       const ok = await attempt(async () => {
         let f, ext;
