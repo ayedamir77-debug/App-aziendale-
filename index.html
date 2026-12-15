@@ -3384,15 +3384,15 @@ function quickSheet() {
   document.body.append(ov);
 }
 function navbar() {
-  const items = [["search", "🔎", "Cerca"], ["home", "🏠", "Home"], ["sec", "🗓️", "Segretaria"], ["more", "☰", "Menu"]];
-  const cur = S.sub && S.sub.t === "search" ? "search" : S.sub && S.sub.t === "sec" ? "sec" : S.tab === "home" && !S.sub ? "home" : "more";
+  const items = [["search", "🔎", "Cerca"], ["home", "🏠", "Home"], ["sec", "🗓️", "Segretaria"], ["chat", "💬", "Chat"], ["more", "☰", "Menu"]];
+  const cur = S.sub && S.sub.t === "search" ? "search" : S.sub && S.sub.t === "sec" ? "sec" : S.sub && S.sub.t === "chat" ? "chat" : S.tab === "home" && !S.sub ? "home" : "more";
   if (window.innerWidth >= 900) {
     /* schermo largo: nel menu a sinistra ci sono tutte le sezioni */
     const top = h("button", { class: S.tab === "home" && !S.sub ? "on" : "", onclick: () => setTab("home") }, h("span", {}, "🏠"), "Home");
     const on = (x) => (x.tab ? S.tab === x.tab && !S.sub : !!S.sub && S.sub.t === x.sub);
     return h("div", { class: "nav side" }, top, ...menuGroups().map(([t, it]) => [h("div", { class: "ntl" }, t), ...it.map((x) => h("button", { class: on(x) ? "on" : "", onclick: menuGo(x) }, h("span", {}, x.ic), x.l))]));
   }
-  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else if (k === "sec") { if (!(S.sub && S.sub.t === "sec")) go({ t: "sec" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
+  return h("div", { class: "nav" }, items.map(([k, ic, l]) => h("button", { class: cur === k ? "on" : "", onclick: () => { if (k === "search") { if (!(S.sub && S.sub.t === "search")) go({ t: "search" }); } else if (k === "sec") { if (!(S.sub && S.sub.t === "sec")) go({ t: "sec" }); } else if (k === "chat") { if (!(S.sub && S.sub.t === "chat")) go({ t: "chat" }); } else setTab(k); } }, h("span", { style: "display:block;font-size:22px;line-height:24px" }, ic), l)));
 }
 const badge = (s) => h("span", { class: "badge b-" + s }, STATUS[s]);
 
@@ -5468,8 +5468,10 @@ async function homeView() {
   const giorn = h("div", { class: "card" },
     h("div", { class: "row", style: "margin-bottom:10px" }, h("strong", { style: "font-size:17px" }, isOwner ? "La giornata della ditta" : "La tua giornata"), chip(nrep + " su " + ntot + (ntot === 1 ? " rapportino" : " rapportini"), nrep === ntot && ntot > 0)),
     isOwner ? null : h("div", { style: "display:flex;gap:8px;margin-bottom:6px" }, tile("Ore oggi", dur(totMin * 60000)), tile("Lavori", String(today.length))),
-    ...people.map(person));
-  const lavori = h("div", { class: "card" }, h("strong", { style: "font-size:17px;display:block;margin-bottom:4px" }, "Lavori di oggi"), today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
+    ...(isOwner ? people.map(person) : []),
+    h("div", { style: "font-weight:600;font-size:14px;margin:" + (isOwner ? "12px" : "4px") + " 0 2px;color:#44506B" }, "Lavori di oggi"),
+    today.length ? today.map(jobRow) : h("p", { class: "muted", style: "margin:6px 0 0" }, "Nessun lavoro in programma oggi."));
+  const lavori = null;
   const lm = lastMsg[0];
   const chat = h("div", { class: "card", style: "padding:10px 14px" }, h("div", { class: "row", style: "margin-bottom:6px" }, h("strong", {}, "💬 Chat"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(3, false));
   const chl = chat.lastChild && chat.lastChild.firstChild; if (chl && chl.style) chl.style.maxHeight = "130px";
@@ -5478,7 +5480,7 @@ async function homeView() {
     updBanner(),
     weatherCard(),
     !isOwner ? h("div", { class: "btns", style: "margin:0 0 12px" }, h("button", { class: "ok", onclick: () => newRep() }, "📋 Rapportino"), h("button", { class: "secondary", onclick: () => setTab("docs") }, "📄 Documento")) : null,
-    giorn, lavori, chat];
+    giorn];
   return nodes;
 }
 
