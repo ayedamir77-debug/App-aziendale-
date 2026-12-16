@@ -4833,7 +4833,7 @@ async function docMulti(jobId) {
       const f = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? x.f : await prepFile(x.f);
       const r = await aiReadFile(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg"));
       let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
-      if (kind === "altro") { const k2 = await smartKind(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg")); if (k2) kind = k2; }
+      if (kind === "altro") { const isP = f.type === "application/pdf" || /\.pdf$/i.test(x.f.name); const k2 = await smartKind(f, isP ? "application/pdf" : (f.type || "image/jpeg")); if (k2) kind = k2; else if (!isP) kind = "foto"; }
       if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
