@@ -554,9 +554,12 @@ async function lunchView() {
     try {
       pos = await getPos(); msg.textContent = "Cerco i posti qui intorno…";
       const q = "[out:json][timeout:20];nwr(around:2000," + pos.lat + "," + pos.lng + ")[amenity~\"^(restaurant|fast_food|cafe|pub|bar)$\"][name];out center tags 80;";
-      const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
-      if (!r.ok) throw new Error("Il servizio di ricerca non risponde, riprova tra poco.");
-      const j = await r.json(), KN = { restaurant: "Ristorante/trattoria", fast_food: "Fast food", cafe: "Bar/caffè", pub: "Pub", bar: "Bar" };
+      let j = null;
+      for (const base of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
+        try { const ac = new AbortController(), tm = setTimeout(() => ac.abort(), 12000); const r = await fetch(base + "?data=" + encodeURIComponent(q), { signal: ac.signal }); clearTimeout(tm); if (r.ok) { j = await r.json(); break; } } catch { /* provo il prossimo */ }
+      }
+      if (!j) { msg.textContent = ""; window.open(mapQ("menu operai", pos.lat, pos.lng), "_blank", "noopener"); throw new Error("L'elenco automatico non risponde: ti ho aperto Google Maps con «menu operai» vicino a te."); }
+      const KN = { restaurant: "Ristorante/trattoria", fast_food: "Fast food", cafe: "Bar/caffè", pub: "Pub", bar: "Bar" };
       near = (j.elements || []).map((x) => { const t = x.tags || {}, la = x.lat ?? (x.center && x.center.lat), ln = x.lon ?? (x.center && x.center.lon); if (la == null) return null;
         return { name: t.name, lat: la, lng: ln, d: distM(pos.lat, pos.lng, la, ln), kind: KN[t.amenity] || "", addr: [t["addr:street"], t["addr:housenumber"], t["addr:city"]].filter(Boolean).join(" "), hours: t.opening_hours || "", phone: t.phone || t["contact:phone"] || "" }; })
         .filter(Boolean).sort((a, b) => (a.kind === "Ristorante/trattoria" ? 0 : 1) - (b.kind === "Ristorante/trattoria" ? 0 : 1) || a.d - b.d).slice(0, 25);
