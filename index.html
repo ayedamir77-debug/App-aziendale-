@@ -532,13 +532,23 @@ async function lunchView() {
     const price = pr.trim() ? Number(pr.replace(",", ".")) : null;
     if (await attempt(async () => { chk(await sb.from("lunch_spots").insert({ company_id: S.p.company_id, name: p.name, address: p.addr || null, lat: p.lat, lng: p.lng, price: price != null && isFinite(price) ? price : null, note: note || null })); })) render();
   };
+  const addOwn = async () => {
+    const name = (prompt("Nome del posto:", "") || "").trim(); if (!name) return;
+    const pr = prompt("Prezzo del menu lavoratori in euro (vuoto se non lo sai):", ""); if (pr === null) return;
+    const note = prompt("Nota (es. primo+secondo+caffè, chiuso il sabato):", "") || "";
+    let la = null, ln = null;
+    if (confirm("Sei lì adesso? OK = salvo anche la posizione di dove ti trovi, Annulla = salvo solo il nome.")) { try { const p = await getPos(); la = p.lat; ln = p.lng; } catch (er) { alert((er && er.message) || er); } }
+    const price = pr.trim() ? Number(pr.replace(",", ".")) : null;
+    if (await attempt(async () => { chk(await sb.from("lunch_spots").insert({ company_id: S.p.company_id, name, lat: la, lng: ln, price: price != null && isFinite(price) ? price : null, note: note || null })); })) render();
+  };
   const draw = () => {
     const withD = (r) => ({ ...r, d: pos && r.lat != null ? distM(pos.lat, pos.lng, r.lat, r.lng) : null });
     const mine = saved.map(withD).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
     const kids = [h("h2", { style: "margin-top:4px" }, "⭐ Posti nostri"),
       ...(mine.length ? mine.map((r) => h("div", { class: "card" }, h("div", { class: "row" }, h("strong", { style: "flex:1" }, r.name), r.price != null ? h("span", { class: "badge" }, "€ " + String(r.price).replace(".", ",")) : null),
         h("div", { class: "muted" }, [r.d != null ? fDist(r.d) : "", r.address || "", r.note || ""].filter(Boolean).join(" · ")),
-        h("div", { style: "display:flex;gap:8px;margin-top:8px" }, h("a", { class: "link", href: mapQ(r.name + " " + (r.address || ""), r.lat, r.lng), target: "_blank", rel: "noopener" }, "🗺️ Portami lì"), h("button", { class: "ghost", style: "margin-left:auto", onclick: () => del(r) }, "Togli")))) : [h("p", { class: "muted" }, "Ancora nessun posto. Quando ne trovi uno buono, salvalo qui sotto col prezzo del menu.")])];
+        h("div", { style: "display:flex;gap:8px;margin-top:8px" }, h("a", { class: "link", href: mapQ(r.name + " " + (r.address || ""), r.lat, r.lng), target: "_blank", rel: "noopener" }, "🗺️ Portami lì"), h("button", { class: "ghost", style: "margin-left:auto", onclick: () => del(r) }, "Togli")))) : [h("p", { class: "muted" }, "Ancora nessun posto. Aggiungi i tuoi con il tasto qui sotto, oppure salva uno trovato vicino a te.")]),
+      h("button", { class: "secondary", style: "width:100%;margin-top:4px", onclick: addOwn }, "➕ Aggiungi un mio posto")];
     kids.push(h("h2", {}, "📍 Trovati vicino a te"));
     if (!pos) kids.push(h("p", { class: "muted" }, "Premi il tasto per vedere bar, trattorie e ristoranti intorno a dove sei."));
     else if (!near.length) kids.push(h("p", { class: "muted" }, "Non trovo niente nel raggio di 2 km."));
