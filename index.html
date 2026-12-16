@@ -517,6 +517,58 @@ async function commentsFor(type, ids) {
   const m = {}; for (const r of rows) (m[r.ref_id] = m[r.ref_id] || []).push(r); return m;
 }
 
+/* ---------- Dove mangio: posti salvati dalla ditta + posti trovati intorno a te ---------- */
+function distM(a, b, c, d) { const R = 6371000, r = Math.PI / 180, dl = (c - a) * r, dn = (d - b) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dn / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(x))); }
+const fDist = (m) => m < 1000 ? m + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km";
+const mapQ = (q, la, ln) => "https://www.google.com/maps/search/" + encodeURIComponent(q) + (la != null ? "/@" + la + "," + ln + ",16z" : "");
+function getPos() { return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error("Il telefono non fornisce la posizione.")); navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => rej(new Error("Non riesco a prendere la posizione: attivala nelle impostazioni del telefono e consenti l'accesso all'app.")), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); }); }
+async function lunchView() {
+  const saved = chk(await sb.from("lunch_spots").select("*").order("name"));
+  const box = h("div"), msg = h("p", { class: "muted" }); let pos = null, near = [];
+  const del = async (r) => { if (!confirm("Togliere «" + r.name + "» dall'elenco?")) return; if (await attempt(async () => { chk(await sb.from("lunch_spots").delete().eq("id", r.id)); })) render(); };
+  const save = async (p) => {
+    const pr = prompt("Prezzo del menu lavoratori in euro (lascia vuoto se non lo sai):", ""); if (pr === null) return;
+    const note = prompt("Nota (es. primo+secondo+caffè, chiuso il sabato):", "") || "";
+    const price = pr.trim() ? Number(pr.replace(",", ".")) : null;
+    if (await attempt(async () => { chk(await sb.from("lunch_spots").insert({ company_id: S.p.company_id, name: p.name, address: p.addr || null, lat: p.lat, lng: p.lng, price: price != null && isFinite(price) ? price : null, note: note || null })); })) render();
+  };
+  const draw = () => {
+    const withD = (r) => ({ ...r, d: pos && r.lat != null ? distM(pos.lat, pos.lng, r.lat, r.lng) : null });
+    const mine = saved.map(withD).sort((a, b) => (a.d ?? 1e9) - (b.d ?? 1e9));
+    const kids = [h("h2", { style: "margin-top:4px" }, "⭐ Posti nostri"),
+      ...(mine.length ? mine.map((r) => h("div", { class: "card" }, h("div", { class: "row" }, h("strong", { style: "flex:1" }, r.name), r.price != null ? h("span", { class: "badge" }, "€ " + String(r.price).replace(".", ",")) : null),
+        h("div", { class: "muted" }, [r.d != null ? fDist(r.d) : "", r.address || "", r.note || ""].filter(Boolean).join(" · ")),
+        h("div", { style: "display:flex;gap:8px;margin-top:8px" }, h("a", { class: "link", href: mapQ(r.name + " " + (r.address || ""), r.lat, r.lng), target: "_blank", rel: "noopener" }, "🗺️ Portami lì"), h("button", { class: "ghost", style: "margin-left:auto", onclick: () => del(r) }, "Togli")))) : [h("p", { class: "muted" }, "Ancora nessun posto. Quando ne trovi uno buono, salvalo qui sotto col prezzo del menu.")])];
+    kids.push(h("h2", {}, "📍 Trovati vicino a te"));
+    if (!pos) kids.push(h("p", { class: "muted" }, "Premi il tasto per vedere bar, trattorie e ristoranti intorno a dove sei."));
+    else if (!near.length) kids.push(h("p", { class: "muted" }, "Non trovo niente nel raggio di 2 km."));
+    else near.forEach((p) => kids.push(h("div", { class: "card" }, h("strong", {}, p.name), h("div", { class: "muted" }, [fDist(p.d), p.kind, p.addr, p.hours ? "orari: " + p.hours : ""].filter(Boolean).join(" · ")),
+      h("div", { style: "display:flex;gap:8px;margin-top:8px;flex-wrap:wrap" },
+        h("a", { class: "link", href: mapQ("menu operai " + p.name, p.lat, p.lng), target: "_blank", rel: "noopener" }, "🍽️ Menu operai"),
+        p.phone ? h("a", { class: "link", href: telUrl(p.phone) }, "📞 Chiama") : null,
+        h("button", { class: "ghost", style: "margin-left:auto", onclick: () => save(p) }, "⭐ Salva")))));
+    box.replaceChildren(...kids);
+  };
+  const find = async (e) => {
+    const b = e.target; b.disabled = true; msg.textContent = "Cerco la tua posizione…";
+    try {
+      pos = await getPos(); msg.textContent = "Cerco i posti qui intorno…";
+      const q = "[out:json][timeout:20];nwr(around:2000," + pos.lat + "," + pos.lng + ")[amenity~\"^(restaurant|fast_food|cafe|pub|bar)$\"][name];out center tags 80;";
+      const r = await fetch("https://overpass-api.de/api/interpreter", { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+      if (!r.ok) throw new Error("Il servizio di ricerca non risponde, riprova tra poco.");
+      const j = await r.json(), KN = { restaurant: "Ristorante/trattoria", fast_food: "Fast food", cafe: "Bar/caffè", pub: "Pub", bar: "Bar" };
+      near = (j.elements || []).map((x) => { const t = x.tags || {}, la = x.lat ?? (x.center && x.center.lat), ln = x.lon ?? (x.center && x.center.lon); if (la == null) return null;
+        return { name: t.name, lat: la, lng: ln, d: distM(pos.lat, pos.lng, la, ln), kind: KN[t.amenity] || "", addr: [t["addr:street"], t["addr:housenumber"], t["addr:city"]].filter(Boolean).join(" "), hours: t.opening_hours || "", phone: t.phone || t["contact:phone"] || "" }; })
+        .filter(Boolean).sort((a, b) => (a.kind === "Ristorante/trattoria" ? 0 : 1) - (b.kind === "Ristorante/trattoria" ? 0 : 1) || a.d - b.d).slice(0, 25);
+      msg.textContent = "Trovati " + near.length + ". Il menu e il prezzo non sono nei dati: tocca «Menu operai» per vederli su Google Maps.";
+      draw();
+    } catch (er) { msg.textContent = (er && er.message) || String(er); }
+    b.disabled = false;
+  };
+  draw();
+  return [h("h1", {}, "🍝 Dove mangio"), h("button", { class: "primary", style: "width:100%", onclick: find }, "📍 Cerca vicino a dove sono"), msg, box,
+    h("p", { class: "muted", style: "margin-top:12px" }, "Le distanze sono in linea d'aria. I posti che salvi li vedono tutti i colleghi.")];
+}
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
@@ -525,6 +577,7 @@ function menuGroups() {
     ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
     ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
+    ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
     ["Altro", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
@@ -3126,7 +3179,7 @@ async function mailAccView() {
 }
 
 /* ---------- elenco delle nuove pagine ---------- */
-const NEWROUTES = { export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
+const NEWROUTES = { lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
   sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
