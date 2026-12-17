@@ -66,6 +66,7 @@ button:disabled{opacity:.6}
 .cal button.sel{background:#02175A;color:#fff;border-color:#02175A}
 .cal button.today{border:2px solid #02175A}
 .cal button i{position:absolute;bottom:4px;left:50%;width:6px;height:6px;margin-left:-3px;border-radius:3px;background:#E08A00}
+.cal button i.ap{background:#7A3FF2}.cal button i.both{margin-left:-9px}.cal button i.ap.both{margin-left:3px}
 .cal button.sel i{background:#fff}
 .sp{display:flex;gap:8px}.sp>*{flex:1}
 .big{height:76px;font-size:19px;margin-top:8px}
@@ -2262,7 +2263,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "ferie") go({ t: "leave" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "agenda") setTab("cal"); else if (n === "ferie") go({ t: "leave" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
@@ -2737,7 +2738,9 @@ async function searchNodes(raw) {
     q("jobs", "id,title,address", ["title", "address", "description"]), q("clients", "id,name,phone,address", ["name", "phone", "address", "email"]),
     q("documents", "id,title,file_name,file_path,counterparty,kind", ["title", "file_name", "counterparty", "ocr_text", "doc_number"]), q("library", "id,title,brand,model,file_path,url", ["title", "brand", "model", "note", "ocr_text"]),
     q("stock", "id,description,code,quantity,unit", ["description", "code", "location"]), q("assets", "id,title", ["title", "notes", "address_url"]), q("reports", "id,day,summary", ["summary"]), q("posts", "id,body", ["body"])]);
+  const apps = await q("appointments", "id,title,notes,start_at", ["title", "notes"], 5);
   return [
+    sec("🔔 Miei appuntamenti", apps.map((a) => item(a.title, new Date(a.start_at).toLocaleString("it-IT", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), () => go({ t: "apptForm", id: a.id })))),
     sec("Lavori", jobs.map((j) => item(j.title, null, () => go({ t: "job", id: j.id }), j.address))), sec("Clienti", cl.map((c) => item(c.name, c.phone, () => go({ t: "client", id: c.id }), c.address))),
     sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
     sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
@@ -3000,6 +3003,21 @@ async function secView() {
     const q = String(q0 || "").trim(); if (!q || busy) return;
     showChat(); busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
     const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); down();
+    if (APPT_NEW.test(q) || APPT_ASK.test(q)) {
+      try {
+        const ap = APPT_NEW.test(q) ? await apptFromText(q) : null;
+        if (ap && !isNaN(ap.start)) {
+          w.remove(); busy = false;
+          const lab = ap.start.toLocaleString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }), remT = APREM.filter((x) => ap.remind.includes(x[0])).map((x) => x[1].replace(/^☀️ /, "")).join(", ") || "nessun avviso";
+          const cardEl = h("div", { class: "card", style: "align-self:stretch;border-left:5px solid #7A3FF2;margin:0" }, h("strong", {}, "🔔 Segno questo appuntamento?"), h("div", { style: "margin-top:4px" }, ap.title), h("div", { class: "muted" }, lab + " · avvisi: " + remT),
+            h("div", { style: "display:flex;gap:8px;margin-top:10px" },
+              h("button", { class: "primary", style: "flex:1;margin:0", onclick: async (e) => { e.target.disabled = true; try { chk(await sb.from("appointments").insert({ company_id: S.p.company_id, title: ap.title, start_at: ap.start.toISOString(), remind: ap.remind, sent: [] })); cardEl.replaceWith(bub({ t: "✅ Segnato: " + ap.title + ", " + lab + ". Lo vedi in Agenda (pallino viola) e ti avviso: " + remT + ".", me: false })); SEC.chat.push({ t: "✅ Segnato: " + ap.title + ", " + lab + ".", me: false }); } catch (er) { e.target.disabled = false; alert(String((er && er.message) || er)); } } }, "Sì, segna"),
+              h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => cardEl.remove() }, "No")));
+          box.appendChild(cardEl); down(); return;
+        }
+        if (APPT_ASK.test(q)) { const t = await apptAnswer(q); w.remove(); add({ t: t || "Non trovo appuntamenti.", me: false }); busy = false; return; }
+      } catch (e) { /* ripiego: risponde la Segretaria normale */ }
+    }
     try { const ms = await secChat(q); w.remove(); if (!ms.length) add({ t: "Nessuna risposta.", me: false }); for (const m of ms) add(m.file ? { file: m.file, me: false } : { t: m.t, me: false }); }
     catch (e) { w.remove(); add({ t: String((e && e.message) || e), me: false }); }
     busy = false;
@@ -3187,7 +3205,7 @@ async function mailAccView() {
 }
 
 /* ---------- elenco delle nuove pagine ---------- */
-const NEWROUTES = { lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
+const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
   sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
@@ -3761,6 +3779,8 @@ async function calView() {
   const jobs = chk(await sb.from("jobs").select("*, clients(name)").gte("start_at", first.toISOString()).lt("start_at", next.toISOString()).order("start_at"));
   const reps = chk(await sb.from("reports").select("*, jobs(title, clients(name))").gte("day", isoDay(first)).lt("day", isoDay(next)).order("created_at"));
   await loadTeam();
+  let appts = [], nextAp = [];
+  try { appts = chk(await sb.from("appointments").select("*").gte("start_at", first.toISOString()).lt("start_at", next.toISOString()).order("start_at")); nextAp = chk(await sb.from("appointments").select("*").gte("start_at", new Date().toISOString()).order("start_at").limit(6)); } catch { /* senza appuntamenti */ }
   const today = new Date();
   const offset = (first.getDay() + 6) % 7;
   const days = new Date(y, m + 1, 0).getDate();
@@ -3769,8 +3789,8 @@ async function calView() {
   for (let i = 0; i < offset; i++) cells.push(h("div"));
   for (let d = 1; d <= days; d++) {
     const date = new Date(y, m, d);
-    const has = jobs.some((j) => sameDay(D(j.start_at), date)) || reps.some((r) => r.day === isoDay(date));
-    cells.push(h("button", { class: (sameDay(date, S.day) ? "sel " : "") + (sameDay(date, today) ? "today" : ""), "aria-label": d + "", onclick: () => { S.day = date; render(); } }, String(d), has ? h("i") : null));
+    const has = jobs.some((j) => sameDay(D(j.start_at), date)) || reps.some((r) => r.day === isoDay(date)), hasAp = appts.some((a) => sameDay(D(a.start_at), date));
+    cells.push(h("button", { class: (sameDay(date, S.day) ? "sel " : "") + (sameDay(date, today) ? "today" : ""), "aria-label": d + "", onclick: () => { S.day = date; render(); } }, String(d), has ? h("i", { class: hasAp ? "both" : "" }) : null, hasAp ? h("i", { class: "ap" + (has ? " both" : "") }) : null));
   }
   const list = jobs.filter((j) => sameDay(D(j.start_at), S.day)), doneList = reps.filter((r) => r.day === isoDay(S.day));
   const title = first.toLocaleDateString("it-IT", { month: "long", year: "numeric" });
@@ -3780,6 +3800,9 @@ async function calView() {
       h("button", { class: "secondary", "aria-label": "Mese successivo", onclick: () => { S.month = new Date(y, m + 1, 1); S.day = new Date(y, m + 1, 1); render(); } }, "›")),
     h("div", { class: "cal", style: "margin-top:14px" }, cells),
     h("h2", {}, S.day.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })),
+    h("h3", { style: "margin:14px 0 6px;color:#5B2FC9" }, "🔔 I miei appuntamenti (solo tuoi)"),
+    ...(appts.filter((a) => sameDay(D(a.start_at), S.day)).map(apptCard)), appts.some((a) => sameDay(D(a.start_at), S.day)) ? null : h("p", { class: "muted" }, "Nessun appuntamento in questo giorno."),
+    h("button", { class: "secondary", style: "width:100%;margin:0 0 6px;border-color:#7A3FF2;color:#5B2FC9", onclick: () => go({ t: "apptForm", day: isoDay(S.day) }) }, "➕ Nuovo appuntamento"),
     h("h3", { style: "margin:14px 0 6px" }, "✅ Fatto (rapportini)"),
     doneList.length ? doneList.map((r) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "reports" }) },
       h("div", { class: "row" }, h("strong", {}, who(r.user_id)), h("span", { class: "muted" }, r.minutes != null ? dur(r.minutes * 60000) : "")),
@@ -3787,8 +3810,63 @@ async function calView() {
       r.with_ids && new Set([r.user_id, ...r.with_ids]).size > 1 ? h("div", { class: "muted" }, "Insieme a: " + r.with_ids.map(who).join(", ")) : null,
       r.summary ? h("div", { style: "margin-top:6px;white-space:pre-wrap" }, r.summary.length > 160 ? r.summary.slice(0, 160) + "…" : r.summary) : null)) : h("p", { class: "muted" }, "Nessun rapportino in questo giorno."),
     h("h3", { style: "margin:14px 0 6px" }, "📅 Programmato"),
-    list.length ? list.map(jobCard) : h("p", { class: "muted" }, "Nessun lavoro programmato in questo giorno.")
+    list.length ? list.map(jobCard) : h("p", { class: "muted" }, "Nessun lavoro programmato in questo giorno."),
+    nextAp.length ? [h("h2", { style: "margin-top:22px;color:#5B2FC9" }, "🗓️ Prossimi appuntamenti"), ...nextAp.map((a) => apptCard(a, true))] : null
   ];
+}
+/* ---------- appuntamenti personali: li vede solo chi li crea, con promemoria sul telefono ---------- */
+const APREM = [["morning", "☀️ Al mattino (8:00)"], ["60", "1 ora prima"], ["30", "30 min prima"], ["15", "15 min prima"], ["0", "All'ora"]];
+const aDay = (d) => d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
+function apptCard(a, withDay) {
+  const d = new Date(a.start_at), rem = (a.remind || []).length ? "🔔 " + APREM.filter((x) => a.remind.includes(x[0])).map((x) => x[1].replace(/^☀️ /, "")).join(", ") : "";
+  return h("div", { class: "card tap", role: "button", tabindex: "0", style: "border-left:5px solid #7A3FF2", onclick: () => go({ t: "apptForm", id: a.id }) },
+    h("div", { class: "row" }, h("strong", { style: "color:#5B2FC9" }, (withDay ? aDay(d) + " · " : "") + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })), h("span", { class: "muted", style: "font-size:12px" }, rem)),
+    h("div", { style: "margin-top:2px;font-weight:600" }, a.title), a.notes ? h("div", { class: "muted", style: "white-space:pre-wrap" }, a.notes) : null);
+}
+async function apptForm(sub) {
+  const a = sub.id ? chk(await sb.from("appointments").select("*").eq("id", sub.id).single()) : null;
+  const d0 = a ? new Date(a.start_at) : (() => { const x = new Date(); x.setMinutes(0, 0, 0); x.setHours(x.getHours() + 1); return x; })();
+  const dayV = a ? isoDay(d0) : (sub.day || isoDay(d0)), timeV = String(d0.getHours()).padStart(2, "0") + ":" + String(d0.getMinutes()).padStart(2, "0");
+  const sel = new Set(a ? a.remind : ["morning", "30", "0"]);
+  const ti = h("textarea", { id: "ap_t", rows: "2", placeholder: "Cosa devi ricordare? (es. «Dentista», «Chiamare il geometra»)" }, a ? a.title : "");
+  const mic = micButton(ti, () => {});
+  const chips = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px" });
+  const drawChips = () => chips.replaceChildren(...APREM.map(([k, l]) => h("button", { type: "button", style: "width:auto;margin:0;height:40px;padding:0 14px;border-radius:20px;font-size:14px;" + (sel.has(k) ? "background:#7A3FF2;color:#fff;border:1px solid #7A3FF2" : "background:#fff;color:#02175A;border:1px solid #02175A"), onclick: () => { sel.has(k) ? sel.delete(k) : sel.add(k); drawChips(); } }, (sel.has(k) ? "✓ " : "") + l)));
+  drawChips();
+  return [
+    h("h1", {}, a ? "Appuntamento" : "Nuovo appuntamento"),
+    h("p", { class: "muted", style: "margin-top:-6px" }, "Lo vedi solo tu. I colleghi e il titolare non lo vedono."),
+    h("label", { for: "ap_t" }, "Cosa"), ti, mic.btn ? h("div", { style: "display:flex;gap:8px;margin-top:8px" }, mic.btn) : null, mic.st,
+    h("div", { class: "sp" }, h("div", {}, h("label", { for: "ap_d" }, "Giorno"), h("input", { id: "ap_d", type: "date", value: dayV })), h("div", {}, h("label", { for: "ap_h" }, "Ora"), h("input", { id: "ap_h", type: "time", value: timeV }))),
+    h("label", { for: "ap_n" }, "Note (facoltative)"), h("textarea", { id: "ap_n", rows: "2" }, a && a.notes ? a.notes : ""),
+    h("label", {}, "Quando ti avviso"), chips,
+    h("p", { class: "muted" }, "Il promemoria arriva come notifica sul telefono. Puoi sceglierne più di uno."),
+    h("button", { class: "primary", style: "margin-top:14px", onclick: async (e) => {
+      const title = $("ap_t").value.trim(), dv = $("ap_d").value, hv = $("ap_h").value; if (!title || !dv || !hv) { alert("Scrivi cosa, giorno e ora."); return; }
+      const start = new Date(dv + "T" + hv); if (isNaN(start)) { alert("Data o ora non valide."); return; }
+      e.target.disabled = true; const row = { title, notes: $("ap_n").value.trim() || null, start_at: start.toISOString(), remind: [...sel], sent: [] };
+      const ok = await attempt(async () => { chk(a ? await sb.from("appointments").update(row).eq("id", a.id) : await sb.from("appointments").insert({ ...row, company_id: S.p.company_id })); });
+      if (ok) { S.day = start; S.month = new Date(start.getFullYear(), start.getMonth(), 1); back(); } else e.target.disabled = false; } }, "Salva"),
+    a ? h("button", { class: "danger", onclick: async () => { if (!confirm("Eliminare questo appuntamento?")) return; if (await attempt(async () => { chk(await sb.from("appointments").delete().eq("id", a.id)); })) back(); } }, "Elimina") : null
+  ];
+}
+const APPT_NEW = /(ricordami|ricorda\s|segna|fissa|metti\s+(in\s+agenda|un\s+promemoria)|aggiungi\s+(un\s+)?(appuntamento|promemoria)|prendi\s+(un\s+)?appuntamento|ho\s+(un\s+)?appuntamento|promemoria\s+per|avvisami)/i;
+const APPT_ASK = /(appuntament|promemoria)/i;
+async function apptFromText(q) {
+  const now = new Date(), ctx = "Adesso è " + now.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ", ore " + now.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + " (data di oggi " + isoDay(now) + ").";
+  const r = await aiCall({ task: "ask", question: "L'utente ha detto: «" + q + "»\nSe vuole segnare un appuntamento o un promemoria, rispondi SOLO con JSON: {\"title\":\"cosa ricordare, breve\",\"date\":\"AAAA-MM-GG\",\"time\":\"HH:MM\",\"remind\":[...]}. remind può contenere: \"morning\" (al mattino alle 8), \"60\", \"30\", \"15\" (minuti prima), \"0\" (all'ora). Se non specifica, usa [\"morning\",\"30\",\"0\"]. Se manca l'ora, usa 09:00. Calcola la data da parole come domani, lunedì prossimo, il 20. Se NON è una richiesta di segnare un appuntamento, rispondi solo {\"none\":true}.", context: ctx });
+  const m = String(r.text || "").match(/\{[\s\S]*\}/); if (!m) return null;
+  let j; try { j = JSON.parse(m[0]); } catch { return null; }
+  if (j.none || !j.title || !/^\d{4}-\d{2}-\d{2}$/.test(j.date || "") || !/^\d{1,2}:\d{2}$/.test(j.time || "")) return null;
+  const rem = (Array.isArray(j.remind) ? j.remind.map(String) : ["morning", "30", "0"]).filter((x) => APREM.some((p) => p[0] === x));
+  return { title: String(j.title).slice(0, 120), start: new Date(j.date + "T" + j.time.padStart(5, "0")), remind: rem };
+}
+async function apptAnswer(q) {
+  const rows = chk(await sb.from("appointments").select("title,notes,start_at").gte("start_at", new Date(Date.now() - 86400000 * 30).toISOString()).order("start_at").limit(80));
+  const now = new Date();
+  const ctx = "Oggi è " + now.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ", ore " + now.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ".\nAPPUNTAMENTI PERSONALI DELL'UTENTE:\n" + (rows.length ? rows.map((a) => "- " + new Date(a.start_at).toLocaleString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) + ": " + a.title + (a.notes ? " (" + a.notes + ")" : "")).join("\n") : "(nessuno)");
+  const r = await aiCall({ task: "ask", question: q + "\nRispondi in italiano, breve, usando solo questi appuntamenti.", context: ctx });
+  return String(r.text || "").trim();
 }
 
 /* ---------- clienti (datore) ---------- */
