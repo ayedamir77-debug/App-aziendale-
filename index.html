@@ -584,7 +584,7 @@ function menuGroups() {
   const A = (a) => a.filter(Boolean);
   return [
     ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
-    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null])],
+    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
@@ -2263,7 +2263,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "agenda") setTab("cal"); else if (n === "ferie") go({ t: "leave" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "agenda") setTab("cal"); else if (n === "ferie") go({ t: "leave" }); else if (n === "richieste") go({ t: "requests" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
@@ -3207,7 +3207,7 @@ async function mailAccView() {
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
@@ -3355,6 +3355,27 @@ function chatBox(limit, tall) {
   return box;
 }
 function chatCard() { return h("div", { class: "card" }, h("div", { class: "row", style: "margin-bottom:8px" }, h("strong", {}, "💬 Chat dell'azienda"), h("button", { class: "ghost", style: "padding:0", onclick: () => go({ t: "chat" }) }, "Apri ›")), chatBox(15, false)); }
+/* ---------- richieste dei clienti (dalla pagina pubblica richiesta.html) ---------- */
+async function requestsView() {
+  const rows = chk(await sb.from("client_requests").select("*").order("created_at", { ascending: false }).limit(200));
+  const L = { preventivo: "Preventivo", intervento: "Intervento", informazione: "Informazione" };
+  const link = location.origin + location.pathname.replace(/[^/]*$/, "") + "richiesta.html";
+  const nNew = rows.filter((r) => r.status === "new").length;
+  const card = (r) => h("div", { class: "card", style: r.status === "done" ? "opacity:.65" : "" },
+    h("div", { class: "row", style: "margin-bottom:4px" }, h("strong", {}, r.name), h("span", { class: "badge b-" + (r.status === "done" ? "done" : "doing") }, r.status === "done" ? "Gestita" : L[r.kind])),
+    h("div", { class: "muted", style: "font-size:13px" }, fDT(r.created_at) + (r.status === "done" ? " · " + L[r.kind] : "")),
+    h("div", { style: "margin:8px 0;white-space:pre-wrap" }, r.message),
+    h("div", { class: "btns" },
+      h("a", { class: "btn", href: "tel:" + r.phone.replace(/[^\d+]/g, ""), style: "text-decoration:none" }, "📞 " + r.phone),
+      h("button", { class: "secondary", style: "height:38px", onclick: async () => { if (await attempt(async () => { chk(await sb.from("client_requests").update({ status: r.status === "done" ? "new" : "done" }).eq("id", r.id)); })) render(); } }, r.status === "done" ? "Rimetti da gestire" : "Segna gestita"),
+      h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare la richiesta?") && await attempt(async () => { chk(await sb.from("client_requests").delete().eq("id", r.id)); })) render(); } }, "Elimina")));
+  return [h("h1", {}, "📩 Richieste clienti"),
+    h("div", { class: "card" }, h("p", { style: "margin:0 0 8px" }, "Manda questo link ai clienti (o mettilo su un QR code). Aprono la pagina, scrivono cosa serve e la richiesta arriva qui."),
+      h("input", { value: link, readonly: "readonly", onclick: (e) => e.target.select() }),
+      h("button", { class: "secondary", style: "margin-top:8px", onclick: async () => { try { await navigator.clipboard.writeText(link); alert("Link copiato"); } catch { alert(link); } } }, "Copia il link")),
+    h("h2", {}, nNew ? "Da gestire (" + nNew + ")" : "Nessuna richiesta da gestire"),
+    rows.length ? rows.map(card) : h("p", { class: "muted" }, "Quando un cliente scrive dalla pagina, la vedi qui.")];
+}
 async function ideasView() {
   const rows = chk(await sb.from("app_ideas").select("*").order("created_at", { ascending: false }).limit(300));
   await loadTeam().catch(() => {});

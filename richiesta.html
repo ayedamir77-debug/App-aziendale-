@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#02175A">
+<meta name="robots" content="noindex">
+<title>Light Project Elettro Soluzioni - Richiedi</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#F2F5FA;color:#12203A}
+header{background:#02175A;color:#fff;padding:18px 16px;text-align:center}
+header img{height:44px;display:block;margin:0 auto 6px}
+header h1{font-size:18px;margin:0;font-weight:600}
+main{max-width:480px;margin:0 auto;padding:16px}
+.card{background:#fff;border-radius:14px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+h2{font-size:16px;margin:0 0 10px}
+.kinds{display:grid;grid-template-columns:1fr;gap:8px;margin-bottom:6px}
+.kind{border:2px solid #D5DCEA;background:#fff;border-radius:12px;padding:12px;font-size:16px;text-align:left;cursor:pointer}
+.kind small{display:block;color:#5B6880;font-size:13px;margin-top:2px}
+.kind.on{border-color:#02175A;background:#E8EEFB}
+label{display:block;font-size:14px;margin:14px 0 4px;color:#33415C}
+input,textarea{width:100%;font:inherit;padding:12px;border:1px solid #C5CEE0;border-radius:10px;background:#fff}
+textarea{min-height:110px;resize:vertical}
+.hp{position:absolute;left:-9999px;height:0;overflow:hidden}
+button.send{width:100%;margin-top:18px;padding:14px;font-size:17px;font-weight:600;color:#fff;background:#02175A;border:0;border-radius:12px;cursor:pointer}
+button.send:disabled{opacity:.6}
+.err{color:#A32121;font-size:14px;margin-top:10px;min-height:18px}
+.ok{text-align:center;padding:10px 0}
+.ok b{font-size:20px;display:block;margin-bottom:8px}
+.note{font-size:12px;color:#5B6880;margin-top:14px;text-align:center}
+</style>
+</head>
+<body>
+<header><img src="logo-wide.png" alt="" onerror="this.style.display='none'"><h1>Light Project Elettro Soluzioni</h1></header>
+<main>
+  <div class="card" id="form">
+    <h2>Di cosa hai bisogno?</h2>
+    <div class="kinds" id="kinds">
+      <button type="button" class="kind" data-k="preventivo">Un preventivo<small>Impianto nuovo o lavoro da valutare</small></button>
+      <button type="button" class="kind" data-k="intervento">Un intervento<small>Guasto o problema da sistemare</small></button>
+      <button type="button" class="kind" data-k="informazione">Un'informazione<small>Una domanda per noi</small></button>
+    </div>
+    <label for="msg">Scrivi due righe</label>
+    <textarea id="msg" maxlength="1500" placeholder="Es. Non funziona la luce del box, vorrei anche una presa in più in cucina."></textarea>
+    <label for="nm">Il tuo nome</label>
+    <input id="nm" maxlength="80" autocomplete="name">
+    <label for="ph">Il tuo telefono</label>
+    <input id="ph" type="tel" maxlength="30" autocomplete="tel" inputmode="tel">
+    <div class="hp" aria-hidden="true"><label for="sito">Non compilare</label><input id="sito" tabindex="-1" autocomplete="off"></div>
+    <div class="err" id="err" role="alert"></div>
+    <button class="send" id="send" type="button">Invia la richiesta</button>
+    <p class="note">Ti richiamiamo noi appena possibile. Usiamo i tuoi dati solo per risponderti.</p>
+  </div>
+  <div class="card ok" id="done" hidden><b>Richiesta inviata</b>Grazie! Ti contatteremo al più presto al numero che ci hai lasciato.</div>
+</main>
+<script>
+const URL_FN = "https://umnofttnykxbxfrnbwtw.supabase.co/functions/v1/richiesta-cliente";
+let kind = "";
+const $ = (i) => document.getElementById(i);
+$("kinds").addEventListener("click", (e) => {
+  const b = e.target.closest(".kind"); if (!b) return;
+  kind = b.dataset.k; document.querySelectorAll(".kind").forEach((x) => x.classList.toggle("on", x === b));
+});
+$("send").addEventListener("click", async () => {
+  const err = $("err"), btn = $("send"); err.textContent = "";
+  if (!kind) { err.textContent = "Scegli cosa ti serve."; return; }
+  btn.disabled = true; btn.textContent = "Invio…";
+  try {
+    const r = await fetch(URL_FN, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, name: $("nm").value, phone: $("ph").value, message: $("msg").value, sito: $("sito").value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || j.error) throw new Error(j.error || "Non è andata a buon fine. Riprova.");
+    $("form").hidden = true; $("done").hidden = false; window.scrollTo(0, 0);
+  } catch (e) { err.textContent = e.message || "Non è andata a buon fine. Riprova."; btn.disabled = false; btn.textContent = "Invia la richiesta"; }
+});
+</script>
+</body>
+</html>
