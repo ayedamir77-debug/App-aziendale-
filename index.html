@@ -2288,6 +2288,7 @@ async function matListView(sub) {
   let jq = sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(400);
   if (cid) jq = jq.eq("client_id", cid);
   const jobs = chk(await jq);
+  const clients = chk(await sb.from("clients").select("id,name").order("name")).filter((c) => !/^\s*magazzino\s*$/i.test(c.name || ""));
   let cname = ""; if (cid) { try { cname = chk(await sb.from("clients").select("name").eq("id", cid).single()).name || ""; } catch { /* senza nome */ } }
   const knownBrands = new Set(["Bticino", "Vimar", "Gewiss", "Schneider", "ABB", "Legrand", "Siemens", "Hager", "Ave", "Eaton", "Fronius", "SolarEdge", "Huawei"]);
   try { for (const r of (await sb.from("library").select("brand").limit(500)).data || []) if (r.brand && r.brand.trim()) knownBrands.add(r.brand.trim()); } catch { /* senza libreria */ }
@@ -2334,14 +2335,15 @@ async function matListView(sub) {
   } });
   const photoBtn = h("button", { class: "secondary", style: "flex:1", onclick: () => photoIn.click() }, "📷 Foto della lista");
   const sendMsg = h("p", { class: "muted", style: "margin:8px 0 0" });
-  const jp = jobPick("mai_job", jobs, cid && jobs[0] ? jobs[0].id : "", null, null);
+  const jp = jobPick("mai_job", jobs, cid && jobs[0] ? jobs[0].id : "", null, clients);
   const put = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, "➕ Metti nel lavoro");
   put.onclick = async () => {
-    const jid = $("mai_job").value, rows = items.filter((x) => x.desc.trim());
-    if (!jid) { sendMsg.textContent = "Scegli prima il lavoro."; return; }
+    let jid = $("mai_job").value; const rows = items.filter((x) => x.desc.trim());
+    if (!jid) { sendMsg.textContent = "Scegli prima il lavoro o il cliente."; return; }
     if (!rows.length) { sendMsg.textContent = "L'elenco è vuoto."; return; }
     put.disabled = true;
     try {
+      if (jid.startsWith("client:")) { const cl = clients.find((c) => "client:" + c.id === jid); const nj = chk(await sb.from("jobs").insert({ company_id: S.p.company_id, client_id: jid.slice(7), title: "Materiali", status: "todo", created_by: S.p.id }).select("id,title").single()); nj.clients = { name: cl ? cl.name : "" }; jobs.push(nj); jid = nj.id; }
       chk(await sb.from("job_materials").insert(rows.map((x) => ({ job_id: jid, company_id: S.p.company_id, description: ((x.brand || "").trim() ? x.brand.trim() + " · " : "") + x.desc.trim(), quantity: x.qty, unit: (x.unit || "").trim() || null, added_by: S.p.id }))));
       const j = jobs.find((x) => x.id === jid), n = rows.length;
       items = []; ta.value = ""; drawItems(); say.textContent = "";
@@ -2349,7 +2351,7 @@ async function matListView(sub) {
     } catch (e) { sendMsg.textContent = "Non salvato: " + (e.message || e); }
     put.disabled = false;
   };
-  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp, put);
+  const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro o cliente?"), jp, put);
   drawItems();
   return [h("h1", {}, "🧰 Lista materiali" + (cname ? " · " + cname : "")),
     h("div", { class: "note", style: "margin-top:0" }, "Scrivi prima la marca, poi i componenti di quella marca (scrivi, detta o fotografa, una riga per materiale). Per un'altra marca cambia il nome e aggiungi altri componenti. Controlli l'elenco e lo metti nel lavoro."),
