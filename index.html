@@ -2287,30 +2287,43 @@ function cartBox(j, buy) {
   const box = h("div", { class: "card", style: "margin:0 0 12px" });
   const brands = [...new Set(buy.map((m) => (m.description.includes(" · ") ? m.description.split(" · ")[0] : "").trim()).filter(Boolean))];
   const lk = (t) => String(t || "").split(/(https?:\/\/[^\s)]+)/).map((x) => /^https?:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener", style: "word-break:break-all" }, x) : x);
+  const hhmm = (r) => new Date(r.created_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
   const draw = async () => {
-    let last = null;
-    try { last = ((await sb.from("cart_requests").select("*").eq("job_id", j.id).order("created_at", { ascending: false }).limit(1)).data || [])[0] || null; } catch { /* senza richieste */ }
-    const wait = last && (last.status === "pending" || last.status === "working");
+    let rows = [];
+    try { rows = (await sb.from("cart_requests").select("*").eq("job_id", j.id).order("created_at", { ascending: false }).limit(12)).data || []; } catch { /* senza richieste */ }
+    const isP = (r) => String(r.details || "").startsWith("PREZZI");
+    const prices = rows.find(isP) || null, pc = rows.find((r) => !isP(r)) || null;
+    const wait = pc && (pc.status === "pending" || pc.status === "working");
     const ins = brands.map((b) => h("input", { placeholder: "Serie, colore e misura di " + b + " (es. Idea bianco, placche 4 posti)", "aria-label": b, style: "margin-top:8px" }));
     const notes = h("input", { placeholder: "Altro (es. entro venerdì, solo spedizione gratis)", style: "margin-top:8px" });
     const say = h("div", { class: "muted", style: "margin-top:8px" });
-    const send = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, last ? "🛒 Rifai il carrello" : "🛒 Fai il carrello");
-    send.onclick = async () => {
-      if (brands.some((b, i) => !ins[i].value.trim()) && !confirm("Manca serie o colore di qualche marca: il carrello può sbagliare prodotto. Mando lo stesso?")) return;
-      send.disabled = true;
-      try {
-        const details = brands.map((b, i) => b + ": " + ins[i].value.trim()).concat(notes.value.trim() ? ["Altro: " + notes.value.trim()] : []).join("\n");
-        chk(await sb.from("cart_requests").insert({ company_id: j.company_id, job_id: j.id, details, items: buy.map((m) => ({ desc: m.description, qty: m.quantity, unit: m.unit })) }));
-        await draw();
-      } catch (e) { say.textContent = "Non inviata: " + (e.message || e); send.disabled = false; }
+    const mk = () => {
+      if (brands.some((b, i) => !ins[i].value.trim()) && !confirm("Manca serie o colore di qualche marca: il risultato può sbagliare prodotto. Vado avanti lo stesso?")) return null;
+      return { details: brands.map((b, i) => b + ": " + ins[i].value.trim()).concat(notes.value.trim() ? ["Altro: " + notes.value.trim()] : []).join("\n"), items: buy.map((m) => ({ desc: m.description, qty: m.quantity, unit: m.unit })) };
     };
-    box.replaceChildren(h("div", { style: "font-weight:700" }, "🛒 Carrello"),
-      last ? h("div", { style: "margin-top:6px" },
-        last.status === "done" ? ["✅ Pronto. ", h("div", { style: "white-space:pre-wrap;margin-top:6px" }, lk(last.result))]
-        : last.status === "error" ? ["⚠️ Non riuscito: ", h("div", { style: "white-space:pre-wrap" }, lk(last.result))]
-        : [last.status === "working" ? "⏳ Sto preparando il carrello sul PC…" : "📨 Richiesta inviata: il PC la prende in carico a breve.", h("div", { class: "muted", style: "margin-top:4px" }, "Richiesta delle " + new Date(last.created_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Torna qui più tardi."),
+    const find = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, prices ? "🔎 Cerca di nuovo i prezzi" : "🔎 Cerca i prezzi (subito)");
+    find.onclick = async () => {
+      const q = mk(); if (!q) return;
+      find.disabled = true; say.textContent = "Cerco online… può servire fino a un minuto.";
+      try {
+        const { data, error } = await sb.functions.invoke("cart-search", { body: { job_id: j.id, details: q.details, items: q.items } });
+        if (error || (data && data.error)) { let m = data && data.error; if (!m && error && error.context && error.context.json) { try { m = (await error.context.json()).error; } catch { /* niente */ } } throw new Error(m || (error && error.message) || "errore"); }
+        await draw();
+      } catch (e) { say.textContent = "Non riuscita: " + (e.message || e); find.disabled = false; }
+    };
+    const send = h("button", { class: "secondary", style: "width:100%;margin-top:8px" }, pc ? "🛒 Rifai i carrelli sul PC" : "🛒 Riempi i carrelli sul PC");
+    send.onclick = async () => {
+      const q = mk(); if (!q) return; send.disabled = true;
+      try { chk(await sb.from("cart_requests").insert({ company_id: j.company_id, job_id: j.id, details: q.details, items: q.items })); await draw(); } catch (e) { say.textContent = "Non inviata: " + (e.message || e); send.disabled = false; }
+    };
+    box.replaceChildren(h("div", { style: "font-weight:700" }, "🛒 Prezzi e carrello"),
+      prices ? h("div", { style: "margin-top:8px" }, h("div", { class: "muted" }, "Prezzi cercati alle " + hhmm(prices)), h("div", { style: "white-space:pre-wrap;margin-top:4px;font-size:14px" }, lk(prices.result))) : null,
+      pc ? h("div", { style: "margin-top:10px;padding-top:8px;border-top:1px solid #EAEDEF" },
+        pc.status === "done" ? ["✅ Carrelli pronti sul PC. ", h("div", { style: "white-space:pre-wrap;margin-top:6px" }, lk(pc.result))]
+        : pc.status === "error" ? ["⚠️ Carrelli non riusciti: ", h("div", { style: "white-space:pre-wrap" }, lk(pc.result))]
+        : [pc.status === "working" ? "⏳ Sto riempiendo i carrelli sul PC…" : "📨 Richiesta carrelli inviata: il PC la prende in carico a breve (alle " + hhmm(pc) + ").",
           h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: draw }, "Aggiorna")]) : null,
-      wait ? null : [h("div", { class: "muted", style: "margin-top:8px" }, "Cerco il prezzo più basso con spedizione compresa, prima dove hai i vantaggi, e riempio i carrelli. Il pagamento lo fai tu."), ...ins, notes, send, say]);
+      wait ? null : [h("div", { class: "muted", style: "margin-top:10px" }, "Serie e colore per marca (servono per trovare il prodotto giusto). Il pagamento lo fai sempre tu."), ...ins, notes, find, send, say]);
   };
   draw();
   return box;
