@@ -668,6 +668,10 @@ async function planView(sub) {
   const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [] }; save(); draw(); };
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
   return [h("h1", {}, (FREE ? "🖊️ " : "📐 ") + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, cv, counts,
+    FREE ? h("button", { class: "primary ai", style: "width:100%;margin:0 0 8px", onclick: async () => {
+      const oc = document.createElement("canvas"); oc.width = 1080; oc.height = Math.round(1080 * PLAN_H / PLAN_W); const og = oc.getContext("2d"); og.fillStyle = "#fff"; og.fillRect(0, 0, oc.width, oc.height); og.drawImage(cv, 0, 0, oc.width, oc.height);
+      const blob = await new Promise((ok) => oc.toBlob(ok, "image/jpeg", 0.85)); go({ t: "sketch", auto: [{ blob, url: URL.createObjectURL(blob) }] });
+    } }, "✨ Metti in ordine con l'IA") : null,
     !FREE && OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => {
       const n = (t) => data.items.filter((x) => x.t === t).length, its = [["luce", "Punto luce"], ["presa", "Presa"], ["int", "Interruttore"]].filter(([k]) => n(k)).map(([k, d]) => ({ d, q: n(k), u: "pz", p: "", s: "f" }));
       S.draft.quoteFrom = { lock: true, client_id: row.client_id || null, title: row.title, job_id: null, items: its.length ? its : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" });
@@ -680,35 +684,34 @@ async function planView(sub) {
 /* ---------- Appunti: un posto solo per scritti, foto e piante ---------- */
 async function notesView() {
   const rows = chk(await sb.from("floor_plans").select("id,title,kind,body,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(300));
-  const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"], disegno: ["🖊️", "Disegno"], foto: ["📷", "Foto"] };
+  const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"], disegno: ["🖊️", "Disegno"], foto: ["📷", "Foto"], ordinato: ["📋", "In ordine"] };
   const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); } });
   const addPhoto = async (f) => {
-    let id = null;
-    if (await attempt(async () => {
+    try {
       const bmp = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82)), path = S.p.company_id + "/appunti/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "" + Math.random().toString(36).slice(2)) + ".jpg";
-      const up = await sb.storage.from("docs").upload(path, blob, { contentType: "image/jpeg" }); if (up.error) throw up.error;
-      id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Foto appunto", kind: "foto", data: { path }, created_by: S.p.id }).select("id").single()).id;
-    })) go({ t: "note", id });
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+      go({ t: "sketch", auto: [{ blob, url: URL.createObjectURL(blob) }] });
+    } catch (er) { alert("Non riesco a leggere la foto: " + ((er && er.message) || er)); }
   };
   const newDraw = async () => { let id = null; if (await attempt(async () => { id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Disegno", kind: "disegno", created_by: S.p.id }).select("id").single()).id; })) go({ t: "plan", id }); };
   const tile = (ic, t, sub, fn) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "text-align:center;margin:0", onclick: fn }, h("div", { style: "font-size:26px" }, ic), h("strong", {}, t), h("div", { class: "muted", style: "font-size:12px" }, sub));
   const newText = async () => { let id = null; if (await attempt(async () => { id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Appunto", kind: "scritto", body: "", created_by: S.p.id }).select("id").single()).id; })) go({ t: "note", id }); };
-  const sum = (r) => r.kind === "disegno" || r.kind === "foto" ? "" : r.kind === "pianta" ? "luci " + ((r.data && r.data.items) || []).filter((x) => x.t === "luce").length + " · prese " + ((r.data && r.data.items) || []).filter((x) => x.t === "presa").length : String(r.body || "").replace(/\s+/g, " ").slice(0, 70);
+  const sum = (r) => r.kind === "disegno" || r.kind === "foto" ? "" : r.kind === "ordinato" ? ((r.data && r.data.items) || []).length + " voci di materiale" : r.kind === "pianta" ? "luci " + ((r.data && r.data.items) || []).filter((x) => x.t === "luce").length + " · prese " + ((r.data && r.data.items) || []).filter((x) => x.t === "presa").length : String(r.body || "").replace(/\s+/g, " ").slice(0, 70);
   return [h("h1", {}, "📒 Appunti"), h("p", { class: "muted" }, "Scrivi, fotografa o disegna. Tutto in un posto."),
     h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px" },
       tile("✍️", "Scrivi", "un appunto di testo", newText),
-      tile("📷", "Foto", "foglio scritto a penna", () => photoIn.click()),
+      tile("📷", "Foto", "foglio o lista: lo metto in ordine", () => photoIn.click()),
       tile("🖊️", "Disegna", "a mano libera", newDraw),
       tile("🏠", "Pianta casa", "muri, luci, prese", () => go({ t: "plans" }))), photoIn,
     h("h2", {}, rows.length ? "I tuoi appunti" : "Ancora nessun appunto"),
-    ...rows.map((r) => { const k = K[r.kind] || K.pianta; return h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: r.kind === "scritto" || r.kind === "foto" ? "note" : "plan", id: r.id }) },
+    ...rows.map((r) => { const k = K[r.kind] || K.pianta; return h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: r.kind === "scritto" || r.kind === "foto" || r.kind === "ordinato" ? "note" : "plan", id: r.id }) },
       h("div", { class: "row" }, h("strong", { style: "flex:1" }, k[0] + " " + r.title), h("span", { class: "badge" }, k[1])),
       h("div", { class: "muted", style: "font-size:13px" }, [(r.clients && r.clients.name) || "", sum(r), fDT(r.updated_at)].filter(Boolean).join(" · "))); })];
 }
 async function noteView(sub) {
   const row = chk(await sb.from("floor_plans").select("*").eq("id", sub.id).single());
-  const FOTO = row.kind === "foto";
+  const FOTO = row.kind === "foto", ORD = row.kind === "ordinato";
+  if (ORD) return ordinatoView(row);
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato"); let timer = null;
   const t = h("input", { value: row.title, placeholder: "Titolo", maxlength: "120" });
   const b = h("textarea", { rows: FOTO ? "4" : "14", placeholder: FOTO ? "Una nota sulla foto (facoltativa)…" : "Scrivi qui il tuo appunto…", style: "margin-top:8px" }); b.value = row.body || "";
@@ -738,6 +741,24 @@ async function noteView(sub) {
   return [h("h1", {}, FOTO ? "📷 Foto" : "✍️ Appunto"), h("div", { class: "row" }, h("span", { class: "muted" }, "Si salva da solo"), status), t, img, b, mic,
     FOTO ? h("button", { class: "secondary ai", style: "width:100%;margin-top:8px", onclick: () => go({ t: "sketch" }) }, "✨ Leggi e riordina con l'IA (materiale e schema)") : null,
     h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { if (FOTO && row.data && row.data.path) await sb.storage.from("docs").remove([row.data.path]).catch(() => {}); chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina"))];
+}
+
+function ordinatoView(row) {
+  const d = row.data || {}, items = Array.isArray(d.items) ? d.items : [], notes = String(row.body || "").split("\n").filter(Boolean);
+  const kids = [h("h1", {}, "📋 " + row.title), h("div", { class: "muted", style: "font-size:13px" }, "Messo in ordine dall'IA · " + fDT(row.updated_at))];
+  if (d.svg) { const bx = h("div", { class: "card", style: "padding:8px;overflow:auto" }); const dv = h("div"); dv.innerHTML = String(d.svg).replace(/width="\d+" height="\d+"/, 'style="width:100%;height:auto"'); bx.append(dv); kids.push(h("h2", {}, "Schema"), bx); }
+  if (items.length) kids.push(h("h2", {}, "Materiale (" + items.length + ")"), ...items.map((it) => h("div", { class: "card", style: "padding:10px 12px" }, h("strong", {}, it.desc), h("div", { class: "muted" }, [it.qty != null ? it.qty : "", it.unit || ""].filter((x) => x !== "").join(" ")))));
+  if (notes.length) kids.push(h("h2", {}, "Note"), h("div", { class: "card" }, h("ul", { style: "margin:0 0 0 18px;padding:0" }, notes.map((n) => h("li", {}, n)))));
+  if ((d.unclear || []).length) kids.push(h("div", { class: "note" }, h("strong", {}, "Da controllare: "), d.unclear.join(" · ")));
+  if (items.length) {
+    const jsel = h("select", {}, h("option", { value: "" }, "Scegli il lavoro…")), msg = h("p", { class: "muted", style: "margin:8px 0 0" });
+    sb.from("jobs").select("id,title").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(300).then((r) => { (r.data || []).forEach((j) => jsel.append(h("option", { value: j.id }, j.title))); });
+    kids.push(h("div", { class: "card" }, h("label", { style: "margin-top:0" }, "Metti il materiale in un lavoro"), jsel, h("button", { class: "primary", style: "width:100%;margin-top:10px", onclick: async (e) => {
+      if (!jsel.value) { msg.textContent = "Scegli prima il lavoro."; return; } e.target.disabled = true;
+      try { chk(await sb.from("job_materials").insert(items.filter((x) => x.desc).map((x) => ({ job_id: jsel.value, company_id: S.p.company_id, description: x.desc, quantity: x.qty, unit: x.unit || null, added_by: S.p.id })))); msg.textContent = "✅ Materiale messo nel lavoro."; } catch (er) { msg.textContent = "Non salvato: " + (er.message || er); } e.target.disabled = false; } }, "➕ Metti il materiale nel lavoro"), msg));
+  }
+  kids.push(h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina")));
+  return kids;
 }
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
@@ -2304,7 +2325,7 @@ function unifSvg(u, gl) {
   });
   return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="Roboto,Arial,sans-serif"><rect width="100%" height="100%" fill="#fff"/>${g}</svg>`, w: W, h: H };
 }
-async function sketchView() {
+async function sketchView(sub) {
   if (!co().ai_enabled) return [h("h1", {}, "📐 Appunti e schemi"), h("div", { class: "note" }, "Serve l'assistente IA: il titolare lo accende dalle impostazioni.")];
   const jobs = chk(await sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(400));
   let imgs = [], res = null, items = []; const gl = { ...GL_DEF };
@@ -2355,6 +2376,14 @@ async function sketchView() {
       svgInfo ? h("button", { class: "ghost", style: "width:100%;margin-top:6px", onclick: async () => { const b = await svgBlob(), a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = "schema.png"; a.click(); } }, "⬇️ No, solo scaricalo") : null, msg));
     out.replaceChildren(...kids);
   };
+  let savedId = null;
+  const saveOrd = async () => {
+    try {
+      const row = { title: String((res && res.title) || "Appunto in ordine").slice(0, 120), body: ((res && res.notes) || []).map(String).join("\n"), data: { items, svg: svgInfo ? svgInfo.svg : null, unclear: ((res && res.unclear) || []).map(String) }, updated_at: new Date().toISOString() };
+      if (savedId) chk(await sb.from("floor_plans").update(row).eq("id", savedId)); else savedId = chk(await sb.from("floor_plans").insert({ ...row, company_id: S.p.company_id, kind: "ordinato", created_by: S.p.id }).select("id").single()).id;
+      say.textContent += " Salvato negli Appunti.";
+    } catch { /* il risultato resta comunque qui sotto */ }
+  };
   const run = h("button", { class: "primary ai", style: "width:100%;margin-top:12px" }, "✨ Leggi e riordina");
   run.onclick = async () => {
     if (!imgs.length) { say.textContent = "Aggiungi prima la foto dell'appunto."; return; }
@@ -2375,10 +2404,11 @@ async function sketchView() {
         } catch { /* resta la sola lista */ }
       }
       unif = pk.u; svgInfo = pk.s;
-      say.textContent = svgInfo ? "Fatto. Controlla qui sotto." : "Ho trovato solo la lista del materiale: nel foglio non vedo collegamenti da disegnare. Scrivi qui sopra cosa collegare a cosa e premi di nuovo."; run.textContent = "🔁 Rifai con la correzione"; draw();
+      say.textContent = svgInfo ? "Fatto. Controlla qui sotto." : "Ho trovato solo la lista del materiale: nel foglio non vedo collegamenti da disegnare. Scrivi qui sopra cosa collegare a cosa e premi di nuovo."; run.textContent = "🔁 Rifai con la correzione"; draw(); if (svgInfo || items.length) await saveOrd();
     } catch (e) { say.textContent = "Non riesco: " + (/non valida/i.test(String(e.message)) ? "la funzione IA su Supabase non è ancora aggiornata." : (e.message || e)); }
     run.disabled = false;
   };
+  if (sub && Array.isArray(sub.auto) && sub.auto.length) { imgs = sub.auto.slice(); thumbs.style.display = "none"; setTimeout(() => run.onclick(), 0); }
   return [h("h1", {}, "📐 Appunti e schemi"),
     h("div", { class: "note", style: "margin-top:0" }, "Fotografa un appunto scritto a mano: leggo la lista del materiale e rifaccio lo schizzo in uno schema in ordine. Oppure carica un PDF: lo leggo e puoi farmi domande. Poi metti tutto nel lavoro."),
     h("div", { class: "card" }, h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px" }, h("button", { class: "secondary", onclick: () => cam.click() }, "📷 Scatta foto"), h("button", { class: "secondary", onclick: () => gal.click() }, "🖼️ Foto o PDF")), cam, gal, thumbs, pdfBox, h("div", { style: "margin-top:10px" }, ta), run, say),
