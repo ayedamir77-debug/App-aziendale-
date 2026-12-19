@@ -2721,13 +2721,14 @@ function buildXlsx(sheets) {
 async function jobSummaryView(sub) {
   const id = sub.id;
   if (S.autoDl && S.autoDl.id === id) { const a = S.autoDl; S.autoDl = null; setTimeout(() => { const b = document.getElementById(a.fmt === "zip" ? "js_zip" : a.fmt === "pdf" ? "js_pdf" : "js_xlsx"); if (b) b.click(); }, 900); }
-  const [j, mats, docs, reps, te] = await Promise.all([
+  const [j, mats0, docs, reps, te] = await Promise.all([
     sb.from("jobs").select("*, clients(*), job_assignments(user_id)").eq("id", id).single().then(chk),
-    sb.from("job_materials").select("*").eq("job_id", id).eq("to_buy", false).then(chk),
+    sb.from("job_materials").select("*").eq("job_id", id).then(chk),
     sb.from("documents").select("*").eq("job_id", id).order("created_at", { ascending: false }).then(chk),
     sb.from("reports").select("*").eq("job_id", id).order("day", { ascending: false }).then(chk),
     sb.from("time_entries").select("user_id,started_at,ended_at").eq("job_id", id).then(chk).catch(() => [])
   ]);
+  const mats = mats0.filter((m) => !m.to_buy);
   if (/^\s*📦\s*Magazzino/i.test(j.title || "")) return jobView(id);
   await loadTeam();
   const own = OWNER(), D2 = (m) => dur(m * 60000), nm = (u) => (u === S.p.id ? S.p.full_name : nameOf(u)) || "?";
@@ -2840,7 +2841,7 @@ async function jobSummaryView(sub) {
     h("div", { class: "row" }, h("strong", {}, jobIcon(j.title) + " " + j.title), badge(j.status)),
     h("button", { class: "secondary", style: "width:100%;margin:8px 0", onclick: () => go({ t: "jobForm", id: j.id }) }, "✏️ Cambia nome o dati del lavoro"),
     h("p", { class: "muted", style: "margin:4px 0 12px" }, [j.clients ? j.clients.name : null, j.address, j.start_at ? "Dal " + fDate(j.start_at) : null].filter(Boolean).join(" · ") + " · aggiornato a oggi"),
-    h("div", { class: "chips", style: "margin:4px 0 10px" }, [["rep", "📝 Rapportini"], ["mat", "🧰 Materiale"], ["sch", "📐 Schemi"], ["doc", "📎 Foto e documenti"], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
+    h("div", { class: "chips", style: "margin:4px 0 10px" }, [["rep", "📝 Rapportini"], ["mat", "🧰 Materiale" + (mats0.length ? " (" + mats0.length + ")" : "")], ["sch", "📐 Schemi" + (docs.filter((d) => d.kind === "schema").length ? " (" + docs.filter((d) => d.kind === "schema").length + ")" : "")], ["doc", "📎 Foto e documenti" + (docs.length ? " (" + docs.length + ")" : "")], ["stato", "⚙️ Gestione"]].map(([k, l]) => h("button", { class: "chip", onclick: () => { S.jobTabFor = id; S.jobTab = k; go({ t: "jobFull", id }); } }, l))),
     ret != null ? h("div", { class: "note" }, "↩️ Da tornare" + (ret ? ": " + ret : "")) : null,
     /🛒 MANCA/.test(j.description || "") ? h("div", { class: "note" }, "🛒 Materiale che manca: " + (((j.description || "").match(/🛒 MANCA:?\s*(.*)/) || [])[1] || "")) : null,
     sec("⏱ Ore lavorate", line("Totale", D2(tot), true), tot ? line("Giorni di lavoro", String(days || "—")) : null,
