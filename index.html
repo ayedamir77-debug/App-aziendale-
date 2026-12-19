@@ -3427,9 +3427,10 @@ async function mailAccView() {
   let catF = "";
   async function drawInbox() {
     let q = sb.from("mail_inbox").select("id,account,from_name,from_addr,subject,received_at,category,important,summary,deadline,deadline_note,attachments,extra,status").order("received_at", { ascending: false }).limit(40);
+    q = q.not("category", "in", "(inutile,personale)");
     if (catF) q = q.eq("category", catF);
     const rows = chk(await q);
-    const chips = h("div", { class: "btns" }, [["", "Tutte"], ...Object.entries(CAT).map(([k, v]) => [k, v[0] + " " + v[1]])].map(([k, l]) => h("button", { class: catF === k ? "primary" : "ghost", onclick: () => { catF = k; drawInbox(); } }, l)));
+    const chips = h("div", { class: "btns" }, [["", "Tutte"], ...Object.entries(CAT).filter(([k]) => k !== "inutile" && k !== "personale").map(([k, v]) => [k, v[0] + " " + v[1]])].map(([k, l]) => h("button", { class: catF === k ? "primary" : "ghost", onclick: () => { catF = k; drawInbox(); } }, l)));
     inbox.replaceChildren(chips, ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("strong", {}, (CAT[r.category] || CAT.altro)[0] + " " + (r.from_name || r.from_addr || "?")), h("span", { class: "when" }, mailAgo(r.received_at))),
       h("div", {}, r.subject || "(senza oggetto)"),
