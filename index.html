@@ -2283,29 +2283,41 @@ async function jobChecklists(j) {
     sel];
 }
 /* ---------- lista materiali: scrivi o detta, controlli l'elenco, poi lo metti nel lavoro ---------- */
-async function matListView() {
-  const jobs = chk(await sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(400));
+async function matListView(sub) {
+  const cid = sub && sub.client_id;
+  let jq = sb.from("jobs").select("id,title,status,clients(name)").neq("status", "done").neq("status", "void").order("created_at", { ascending: false }).limit(400);
+  if (cid) jq = jq.eq("client_id", cid);
+  const jobs = chk(await jq);
+  let cname = ""; if (cid) { try { cname = chk(await sb.from("clients").select("name").eq("id", cid).single()).name || ""; } catch { /* senza nome */ } }
+  const knownBrands = new Set(["Bticino", "Vimar", "Gewiss", "Schneider", "ABB", "Legrand", "Siemens", "Hager", "Ave", "Eaton", "Fronius", "SolarEdge", "Huawei"]);
+  try { for (const r of (await sb.from("library").select("brand").limit(500)).data || []) if (r.brand && r.brand.trim()) knownBrands.add(r.brand.trim()); } catch { /* senza libreria */ }
+  const brandList = h("datalist", { id: "mai_brands" }, [...knownBrands].sort((a, b) => a.localeCompare(b)).map((b) => h("option", { value: b })));
+  const brandIn = h("input", { list: "mai_brands", placeholder: "Marca (es. Bticino, Vimar, Schneider)", "aria-label": "Marca", style: "margin-bottom:8px" });
   let items = [];
   const ta = h("textarea", { rows: "5", placeholder: "Una riga per ogni materiale. Es.\n50 m cavo 3x1,5\n4 pz prese bticino\ncentralino 12 moduli" });
   const mic = micButton({ get value() { return ta.value; }, set value(v) { ta.value = v; } }, () => {});
   const say = h("p", { class: "muted", style: "margin:8px 0 0" });
   const listBox = h("div");
+  const itemCard = (it) => h("div", { class: "card", style: "padding:10px 12px;margin-bottom:8px" },
+    h("input", { value: it.desc, "aria-label": "Materiale", oninput: (e) => { it.desc = e.target.value; } }),
+    h("div", { style: "display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:8px" },
+      h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Quantità", value: it.qty == null ? "" : it.qty, oninput: (e) => { it.qty = e.target.value === "" ? null : Number(e.target.value); } }),
+      h("input", { placeholder: "Unità (m, pz…)", value: it.unit || "", oninput: (e) => { it.unit = e.target.value; } }),
+      h("button", { class: "ghost", "aria-label": "Elimina", onclick: () => { items.splice(items.indexOf(it), 1); drawItems(); } }, "✕")));
   const drawItems = () => {
-    listBox.replaceChildren(...(items.length ? [h("h2", {}, "Elenco (" + items.length + ")"), h("p", { class: "muted", style: "margin:0 0 8px" }, "Controlla e correggi quello che serve.")] : []),
-      ...items.map((it, i) => h("div", { class: "card", style: "padding:10px 12px" },
-        h("input", { value: it.desc, "aria-label": "Materiale", oninput: (e) => { it.desc = e.target.value; } }),
-        h("div", { style: "display:grid;grid-template-columns:1fr 1fr auto;gap:8px;margin-top:8px" },
-          h("input", { type: "number", inputmode: "decimal", step: "any", placeholder: "Quantità", value: it.qty == null ? "" : it.qty, oninput: (e) => { it.qty = e.target.value === "" ? null : Number(e.target.value); } }),
-          h("input", { placeholder: "Unità (m, pz…)", value: it.unit || "", oninput: (e) => { it.unit = e.target.value; } }),
-          h("button", { class: "ghost", "aria-label": "Elimina", onclick: () => { items.splice(i, 1); drawItems(); } }, "✕")))),
-      ...(items.length ? [h("button", { class: "secondary", style: "width:100%", onclick: () => { items.push({ desc: "", qty: null, unit: "" }); drawItems(); } }, "+ Aggiungi riga")] : []));
+    const gs = []; for (const it of items) { let g = gs.find((y) => y.b === (it.brand || "")); if (!g) { g = { b: it.brand || "", l: [] }; gs.push(g); } g.l.push(it); }
+    listBox.replaceChildren(...(items.length ? [h("h2", {}, "Elenco (" + items.length + ")"), h("p", { class: "muted", style: "margin:0 0 8px" }, "Divisi per marca. Controlla e correggi quello che serve.")] : []),
+      ...gs.flatMap((g) => [
+        h("input", { value: g.b, placeholder: "Senza marca", "aria-label": "Marca", style: "font-weight:700;margin:12px 0 6px", onchange: (e) => { const v = e.target.value.trim(); g.l.forEach((it) => { it.brand = v; }); drawItems(); } }),
+        ...g.l.map(itemCard),
+        h("button", { class: "secondary", style: "width:100%;margin-bottom:6px", onclick: () => { items.splice(items.indexOf(g.l[g.l.length - 1]) + 1, 0, { desc: "", qty: null, unit: "", brand: g.b }); drawItems(); } }, "+ Aggiungi riga" + (g.b ? " " + g.b : ""))]));
     sendBox.style.display = items.length ? "" : "none";
   };
   const localList = (t) => t.split(/\n|;/).map((l) => l.trim().replace(/^[-•*\d.)\s]+(?=\D)/, "").trim()).filter(Boolean).map((l) => { const m = l.match(/^(\d+(?:[.,]\d+)?)\s*(m|mt|metri|pz|pezzi|kg|cm|rotoli|rotolo|scatole|scatola)?\s+(.+)$/i); return m ? { desc: m[3], qty: Number(m[1].replace(",", ".")), unit: m[2] || "" } : { desc: l, qty: null, unit: "" }; });
   const go1 = h("button", { class: "primary", style: "width:100%;margin-top:12px" }, "📋 Fai l'elenco");
   go1.onclick = () => {
     const raw = ta.value.trim(); if (!raw) { say.textContent = "Scrivi o detta qualcosa."; return; }
-    const got = localList(raw); items = items.concat(got); ta.value = ""; say.textContent = "Fatto: " + got.length + (got.length === 1 ? " voce." : " voci."); drawItems();
+    const got = localList(raw).map((x) => ({ ...x, brand: brandIn.value.trim() })); items = items.concat(got); ta.value = ""; say.textContent = "Fatto: " + got.length + (got.length === 1 ? " voce." : " voci."); drawItems();
   };
   const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -2315,14 +2327,14 @@ async function matListView() {
       const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
       const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85));
       const res = await aiCall({ task: "sketch", text: "Questa è SOLO una lista di materiale scritta a mano. Leggi ogni riga e compila \"items\" (desc, qty, unit). NON disegnare nessuno schema: diagram e unifilare devono essere null.", images: [{ mime: "image/jpeg", b64: await toB64(blob) }], glossary: "" });
-      const got = (Array.isArray(res.items) ? res.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" }));
+      const got = (Array.isArray(res.items) ? res.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "", brand: brandIn.value.trim() }));
       items = items.concat(got); say.textContent = got.length ? "Letto: " + got.length + (got.length === 1 ? " voce" : " voci") + ". Controlla e correggi sotto." : "Non ho trovato righe nella foto: riprova con più luce o più vicino."; drawItems();
     } catch (er) { say.textContent = "Non riesco a leggere la foto: " + (er.message || er); }
     photoBtn.disabled = false;
   } });
   const photoBtn = h("button", { class: "secondary", style: "flex:1", onclick: () => photoIn.click() }, "📷 Foto della lista");
   const sendMsg = h("p", { class: "muted", style: "margin:8px 0 0" });
-  const jp = jobPick("mai_job", jobs, "", null, null);
+  const jp = jobPick("mai_job", jobs, cid && jobs[0] ? jobs[0].id : "", null, null);
   const put = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, "➕ Metti nel lavoro");
   put.onclick = async () => {
     const jid = $("mai_job").value, rows = items.filter((x) => x.desc.trim());
@@ -2330,7 +2342,7 @@ async function matListView() {
     if (!rows.length) { sendMsg.textContent = "L'elenco è vuoto."; return; }
     put.disabled = true;
     try {
-      chk(await sb.from("job_materials").insert(rows.map((x) => ({ job_id: jid, company_id: S.p.company_id, description: x.desc.trim(), quantity: x.qty, unit: (x.unit || "").trim() || null, added_by: S.p.id }))));
+      chk(await sb.from("job_materials").insert(rows.map((x) => ({ job_id: jid, company_id: S.p.company_id, description: ((x.brand || "").trim() ? x.brand.trim() + " · " : "") + x.desc.trim(), quantity: x.qty, unit: (x.unit || "").trim() || null, added_by: S.p.id }))));
       const j = jobs.find((x) => x.id === jid), n = rows.length;
       items = []; ta.value = ""; drawItems(); say.textContent = "";
       sendMsg.replaceChildren("✅ Messi " + n + (n === 1 ? " materiale" : " materiali") + " nel lavoro «" + (j ? j.title : "") + "». ", h("a", { href: "#", onclick: (e) => { e.preventDefault(); go({ t: "job", id: jid }); } }, "Apri il lavoro"));
@@ -2339,9 +2351,9 @@ async function matListView() {
   };
   const sendBox = h("div", { class: "card", style: "display:none" }, h("label", { style: "margin-top:0" }, "In quale lavoro?"), jp, put);
   drawItems();
-  return [h("h1", {}, "🧰 Lista materiali"),
-    h("div", { class: "note", style: "margin-top:0" }, "Scrivi, detta o fotografa la lista a biro, una riga per ogni materiale. Controlli l'elenco e lo metti nel lavoro."),
-    h("div", { class: "card" }, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn, photoBtn, photoIn), mic.st,
+  return [h("h1", {}, "🧰 Lista materiali" + (cname ? " · " + cname : "")),
+    h("div", { class: "note", style: "margin-top:0" }, "Scrivi prima la marca, poi i componenti di quella marca (scrivi, detta o fotografa, una riga per materiale). Per un'altra marca cambia il nome e aggiungi altri componenti. Controlli l'elenco e lo metti nel lavoro."),
+    h("div", { class: "card" }, brandList, brandIn, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn, photoBtn, photoIn), mic.st,
       go1, say),
     listBox, sendBox, sendMsg];
 }
@@ -4268,6 +4280,7 @@ async function clientView(id, focus) {
         assets.length ? "Impianti: " + assets.map((x) => x.title).join(", ") : "", jobs.length ? "Lavori:\n" + jobs.map((x) => "- " + x.title + " (" + (x.status || "") + ", " + brDay(x.start_at) + ")").join("\n") : "Nessun lavoro.",
         reps.length ? "Ultimi rapportini:\n" + reps.map((r) => "- " + r.day + ": " + String(r.summary || "").slice(0, 250)).join("\n") : ""].filter(Boolean).join("\n"); },
       "Riassumi la storia di questo cliente in massimo 3 righe: che lavori abbiamo fatto, quali impianti ha, cosa è in corso o in sospeso.", "Chiedi sul cliente (es. «quando siamo stati l'ultima volta?»)"),
+    h("button", { class: "secondary", style: "width:100%;margin:0 0 12px", onclick: () => go({ t: "matai", client_id: id }) }, "🧰 Lista materiali per questo cliente"),
     h("h2", {}, "🏠 Impianti"),
     ...(assets.length ? assets.map((x) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "assetForm", id: x.id, lock: true }) }, h("strong", {}, x.title), x.address_url ? h("div", { class: "muted" }, x.address_url) : null)) : [h("p", { class: "muted" }, "Nessun impianto collegato.")]),
     h("button", { class: "secondary", style: "width:100%;margin:0 0 12px", onclick: () => go({ t: "assetForm", client_id: id, lock: true }) }, "+ Nuovo impianto per questo cliente"),
