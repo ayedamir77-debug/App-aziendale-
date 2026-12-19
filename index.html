@@ -2294,6 +2294,8 @@ async function matListView(sub) {
   try { for (const r of (await sb.from("library").select("brand").limit(500)).data || []) if (r.brand && r.brand.trim()) knownBrands.add(r.brand.trim()); } catch { /* senza libreria */ }
   const brandList = h("datalist", { id: "mai_brands" }, [...knownBrands].sort((a, b) => a.localeCompare(b)).map((b) => h("option", { value: b })));
   const brandIn = h("input", { list: "mai_brands", placeholder: "Marca (es. Bticino, Vimar, Schneider)", "aria-label": "Marca", style: "margin-bottom:8px" });
+  const serieIn = h("input", { placeholder: "Serie e colore (es. Idea bianco, Living Now nero)", "aria-label": "Serie e colore", style: "margin-bottom:8px" });
+  const curBrand = () => [brandIn.value.trim(), serieIn.value.trim()].filter(Boolean).join(" ");
   let items = [];
   const ta = h("textarea", { rows: "5", placeholder: "Una riga per ogni materiale. Es.\n50 m cavo 3x1,5\n4 pz prese bticino\ncentralino 12 moduli" });
   const mic = micButton({ get value() { return ta.value; }, set value(v) { ta.value = v; } }, () => {});
@@ -2318,7 +2320,7 @@ async function matListView(sub) {
   const go1 = h("button", { class: "primary", style: "width:100%;margin-top:12px" }, "📋 Fai l'elenco");
   go1.onclick = () => {
     const raw = ta.value.trim(); if (!raw) { say.textContent = "Scrivi o detta qualcosa."; return; }
-    const got = localList(raw).map((x) => ({ ...x, brand: brandIn.value.trim() })); items = items.concat(got); ta.value = ""; say.textContent = "Fatto: " + got.length + (got.length === 1 ? " voce." : " voci."); drawItems();
+    const got = localList(raw).map((x) => ({ ...x, brand: curBrand() })); items = items.concat(got); ta.value = ""; say.textContent = "Fatto: " + got.length + (got.length === 1 ? " voce." : " voci.") + (brandIn.value.trim() && !serieIn.value.trim() ? " Attenzione: manca serie e colore, per comprare giusto servono." : ""); drawItems();
   };
   const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => {
     const f = e.target.files[0]; e.target.value = ""; if (!f) return;
@@ -2328,7 +2330,7 @@ async function matListView(sub) {
       const bmp = await createImageBitmap(f), r = Math.min(1, 1800 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
       const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.85));
       const res = await aiCall({ task: "sketch", text: "Questa è SOLO una lista di materiale scritta a mano. Leggi ogni riga e compila \"items\" (desc, qty, unit). NON disegnare nessuno schema: diagram e unifilare devono essere null.", images: [{ mime: "image/jpeg", b64: await toB64(blob) }], glossary: "" });
-      const got = (Array.isArray(res.items) ? res.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "", brand: brandIn.value.trim() }));
+      const got = (Array.isArray(res.items) ? res.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "", brand: curBrand() }));
       items = items.concat(got); say.textContent = got.length ? "Letto: " + got.length + (got.length === 1 ? " voce" : " voci") + ". Controlla e correggi sotto." : "Non ho trovato righe nella foto: riprova con più luce o più vicino."; drawItems();
     } catch (er) { say.textContent = "Non riesco a leggere la foto: " + (er.message || er); }
     photoBtn.disabled = false;
@@ -2355,7 +2357,7 @@ async function matListView(sub) {
   drawItems();
   return [h("h1", {}, "🧰 Lista materiali" + (cname ? " · " + cname : "")),
     h("div", { class: "note", style: "margin-top:0" }, "Scrivi prima la marca, poi i componenti di quella marca (scrivi, detta o fotografa, una riga per materiale). Per un'altra marca cambia il nome e aggiungi altri componenti. Controlli l'elenco e lo metti nel lavoro."),
-    h("div", { class: "card" }, brandList, brandIn, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn, photoBtn, photoIn), mic.st,
+    h("div", { class: "card" }, brandList, brandIn, serieIn, ta, h("div", { style: "display:flex;gap:10px;margin-top:8px" }, mic.btn, photoBtn, photoIn), mic.st,
       go1, say),
     listBox, sendBox, sendMsg];
 }
