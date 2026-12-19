@@ -693,7 +693,7 @@ async function planView(sub) {
       S.draft.quoteFrom = { lock: true, client_id: row.client_id || null, title: row.title, job_id: null, items: its.length ? its : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" });
     } }, "📄 Crea il preventivo da questo disegno") : null,
     h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
-      h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "plans" }); } } }, "Elimina il disegno")),
+      h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { back(); } } }, "Elimina il disegno")),
     h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Gomma: tocca il tratto da togliere." : "Muro: trascina il dito (le linee vanno dritte). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
 }
 
@@ -779,7 +779,7 @@ async function noteView(sub) {
   };
   return [h("h1", {}, FOTO ? "📷 Foto" : "✍️ Appunto"), h("div", { class: "row" }, h("span", { class: "muted" }, "Si salva da solo"), status), t, img, b, mic,
     FOTO ? h("button", { class: "secondary ai", style: "width:100%;margin-top:8px", onclick: () => go({ t: "sketch" }) }, "✨ Leggi e riordina con l'IA (materiale e schema)") : null,
-    h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { if (FOTO && row.data && row.data.path) await sb.storage.from("docs").remove([row.data.path]).catch(() => {}); chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina"))];
+    h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { if (FOTO && row.data && row.data.path) await sb.storage.from("docs").remove([row.data.path]).catch(() => {}); chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { back(); } } }, "Elimina"))];
 }
 
 function ordinatoView(row) {
@@ -796,7 +796,7 @@ function ordinatoView(row) {
       if (!jsel.value) { msg.textContent = "Scegli prima il lavoro."; return; } e.target.disabled = true;
       try { chk(await sb.from("job_materials").insert(items.filter((x) => x.desc).map((x) => ({ job_id: jsel.value, company_id: S.p.company_id, description: x.desc, quantity: x.qty, unit: x.unit || null, added_by: S.p.id })))); msg.textContent = "✅ Materiale messo nel lavoro."; } catch (er) { msg.textContent = "Non salvato: " + (er.message || er); } e.target.disabled = false; } }, "➕ Metti il materiale nel lavoro"), msg));
   }
-  kids.push(h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina")));
+  kids.push(h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { back(); } } }, "Elimina")));
   return kids;
 }
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
