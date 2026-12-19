@@ -522,7 +522,18 @@ async function commentsFor(type, ids) {
 function distM(a, b, c, d) { const R = 6371000, r = Math.PI / 180, dl = (c - a) * r, dn = (d - b) * r, x = Math.sin(dl / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(dn / 2) ** 2; return Math.round(2 * R * Math.asin(Math.sqrt(x))); }
 const fDist = (m) => m < 1000 ? m + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km";
 const mapQ = (q, la, ln) => "https://www.google.com/maps/search/" + encodeURIComponent(q) + (la != null ? "/@" + la + "," + ln + ",16z" : "");
-function getPos() { return new Promise((res, rej) => { if (!navigator.geolocation) return rej(new Error("Il telefono non fornisce la posizione.")); navigator.geolocation.getCurrentPosition((p) => res({ lat: p.coords.latitude, lng: p.coords.longitude }), () => rej(new Error("Non riesco a prendere la posizione: attivala nelle impostazioni del telefono e consenti l'accesso all'app.")), { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }); }); }
+function getPos(onTick) { return new Promise((res, rej) => {
+  if (!navigator.geolocation) return rej(new Error("Il telefono non fornisce la posizione."));
+  let best = null, done = false, wid = null, tm = null;
+  const fin = () => { if (done) return; done = true; if (wid != null) navigator.geolocation.clearWatch(wid); clearTimeout(tm); best ? res(best) : rej(new Error("Non riesco a prendere la posizione: attivala nelle impostazioni del telefono e consenti l'accesso all'app.")); };
+  wid = navigator.geolocation.watchPosition((p) => {
+    const c = { lat: p.coords.latitude, lng: p.coords.longitude, acc: Math.round(p.coords.accuracy || 9999) };
+    if (!best || c.acc < best.acc) best = c;
+    if (onTick) onTick(best.acc);
+    if (best.acc <= 30) fin();
+  }, () => fin(), { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
+  tm = setTimeout(fin, 14000);
+}); }
 async function lunchView() {
   const saved = chk(await sb.from("lunch_spots").select("*").order("name"));
   const box = h("div"), msg = h("p", { class: "muted" }); let pos = null, near = [];
@@ -563,13 +574,13 @@ async function lunchView() {
   const find = async (e) => {
     const b = e.target; b.disabled = true; msg.textContent = "Cerco la tua posizione…";
     try {
-      pos = await getPos(); msg.textContent = "Cerco i posti qui intorno…";
+      pos = await getPos((a) => { msg.textContent = "Cerco la tua posizione… precisione ±" + a + " m"; }); msg.textContent = "Posizione trovata (precisione ±" + pos.acc + " m). Cerco i posti qui intorno…";
       const { data, error } = await sb.functions.invoke("lunch-near", { body: { lat: pos.lat, lng: pos.lng, radius: 2500 } });
       if (error) { let m = "Il servizio non risponde, riprova tra poco."; try { const jj = await error.context.json(); if (jj && jj.error) m = jj.error; } catch { /* messaggio generico */ } throw new Error(m); }
       if (data && data.error) throw new Error(data.error);
       near = (data.places || []).map((x) => ({ ...x, d: distM(pos.lat, pos.lng, x.lat, x.lng) }))
         .sort((a, b) => (a.kind === "Ristorante/trattoria" ? 0 : 1) - (b.kind === "Ristorante/trattoria" ? 0 : 1) || a.d - b.d).slice(0, 30);
-      msg.textContent = "Trovati " + near.length + ". Il menu e il prezzo non sono nei dati: scegli tu, e se vuoi controllarlo tocca «Menu operai».";
+      msg.textContent = "Trovati " + near.length + " (posizione precisa ±" + pos.acc + " m" + (pos.acc > 100 ? ", poco precisa: esci all'aperto e riprova" : "") + "). Il menu e il prezzo non sono nei dati: scegli tu, e se vuoi controllarlo tocca «Menu operai».";
       draw();
     } catch (er) { msg.textContent = (er && er.message) || String(er); }
     b.disabled = false;
