@@ -22,7 +22,7 @@ async function askClaude(content: unknown[], system: string, maxTokens: number) 
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: Deno.env.get("CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: maxTokens, system, messages: [{ role: "user", content }] }),
+    body: JSON.stringify({ model: Deno.env.get("CLAUDE_MODEL") || "claude-opus-5-5", max_tokens: maxTokens, system, messages: [{ role: "user", content }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error?.message || "Errore Claude");
@@ -31,7 +31,7 @@ async function askClaude(content: unknown[], system: string, maxTokens: number) 
 async function askGemini(parts: unknown[], system: string, asJson: boolean) {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) throw new Error("Chiave Gemini non configurata su Supabase");
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-2.5-flash";
+  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
   const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
     method: "POST",
     headers: { "content-type": "application/json" },

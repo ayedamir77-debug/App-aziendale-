@@ -76,7 +76,7 @@ async function sha(s: string) {
 
 async function gemini(key: string, prompt: string, sys: string): Promise<string> {
   const own = Deno.env.get("SEC_GEMINI_MODEL");
-  const models = [...(own ? [own] : []), "gemini-3.5-flash-lite", "gemini-3.5-flash"];
+  const models = [...(own ? [own] : []), "gemini-3.8-flash", "gemini-3.5-flash"];
   let last = "Errore Gemini";
   for (const model of models) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -92,7 +92,7 @@ async function gemini(key: string, prompt: string, sys: string): Promise<string>
 async function claude(key: string, prompt: string, sys: string): Promise<string> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: Deno.env.get("SEC_CLAUDE_MODEL") || "claude-haiku-5-5", max_tokens: 3000, system: sys, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }),
+    body: JSON.stringify({ model: Deno.env.get("SEC_CLAUDE_MODEL") || "claude-opus-5-5", max_tokens: 3000, system: sys, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error?.message || "Errore Claude");
