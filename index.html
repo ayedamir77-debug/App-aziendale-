@@ -590,6 +590,18 @@ async function lunchView() {
     h("p", { class: "muted", style: "margin-top:12px" }, "Le distanze sono in linea d'aria. I posti che salvi li vedono tutti i colleghi.")];
 }
 
+/* finestra per scrivere un testo con la tastiera (al posto di prompt(), che nell'app può non comparire) */
+function askText(title, ph) {
+  return new Promise((ok) => {
+    const inp = h("input", { placeholder: ph || "", maxlength: "60", style: "font-size:16px" });
+    const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:70px 16px 16px" });
+    const close = (v) => { ov.remove(); ok(v); }, go2 = () => close(inp.value.trim() || null);
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") go2(); });
+    ov.append(h("div", { class: "card", style: "max-width:420px;width:100%;margin:0" }, h("strong", {}, title), h("div", { style: "height:8px" }), inp,
+      h("div", { class: "btns", style: "margin-top:12px" }, h("button", { class: "primary", onclick: go2 }, "Metti"), h("button", { class: "ghost", onclick: () => close(null) }, "Annulla"))));
+    document.body.append(ov); setTimeout(() => inp.focus(), 50);
+  });
+}
 /* ---------- Disegni casa: muri, punti luce, prese, interruttori ---------- */
 const PLAN_W = 360, PLAN_H = 480, PLAN_G = 10;
 const PLAN_T = { luce: { n: "Luce", l: "Punto luce", s: "L", c: "#B7791F", f: "#FBE7B5" }, int: { n: "Interr.", l: "Interruttore", s: "I", c: "#3B6D11", f: "#D4EBB8" }, presa: { n: "Presa", l: "Presa", s: "P", c: "#185FA5", f: "#CFE3F7" }, rj45: { n: "Rete", l: "Presa di rete RJ45", s: "R", c: "#0F6E56", f: "#BDEBDD" }, tv: { n: "TV", l: "Presa TV", s: "TV", c: "#534AB7", f: "#DAD6F7" }, tapp: { n: "Tapparella", l: "Tapparella", s: "T", c: "#993C1D", f: "#F5D3C6" }, all: { n: "Allarme", l: "Allarme", s: "A", c: "#A32D2D", f: "#F7C9C9" }, cam: { n: "Camera", l: "Telecamera", s: "C", c: "#444444", f: "#DADADA" }, fin: { n: "Finestra", l: "Finestra", s: "F", c: "#378ADD", f: "#E6F1FB" }, porta: { n: "Porta", l: "Porta", s: "D", c: "#854F0B", f: "#EBD9BF" }, clima: { n: "Clima", l: "Climatizzatore", s: "CL", c: "#185FA5", f: "#D6EAFB" }, term: { n: "Termost.", l: "Termostato", s: "TE", c: "#854F0B", f: "#F6E3C2" }, cit: { n: "Citofono", l: "Citofono", s: "CI", c: "#3C3489", f: "#DDD9F5" }, quadro: { n: "Quadro", l: "Quadro elettrico", s: "Q", c: "#5E5E5E", f: "#E2E2E2" }, fv: { n: "Fotovolt.", l: "Fotovoltaico / inverter", s: "FV", c: "#B7791F", f: "#FFF0C2" }, wb: { n: "Wallbox", l: "Colonnina / wallbox", s: "WB", c: "#0F6E56", f: "#C9F0E2" }, canc: { n: "Cancello", l: "Cancello / automazione", s: "CA", c: "#712B13", f: "#F2D6CA" }, altro: { n: "Altro", l: "Altro (scrivi tu)", s: "?", c: "#993556", f: "#F4D0DD" } };
@@ -615,13 +627,13 @@ async function plansView() {
 }
 async function planView(sub) {
   const row = chk(await sb.from("floor_plans").select("*,clients(name)").eq("id", sub.id).single());
-  let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : []; data.strokes = Array.isArray(data.strokes) ? data.strokes : [];
+  let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : []; data.strokes = Array.isArray(data.strokes) ? data.strokes : []; data.texts = Array.isArray(data.texts) ? data.texts : [];
   const FREE = row.kind === "disegno";
   let mine = []; try { const lr = (await sb.from("floor_plans").select("data").eq("kind", "pianta").order("updated_at", { ascending: false }).limit(150)).data || [], cl = {}; lr.forEach((x) => ((x.data && x.data.items) || []).forEach((it) => { if (it.t === "altro" && it.l) cl[it.l] = (cl[it.l] || 0) + 1; })); mine = Object.entries(cl).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x[0]); } catch { /* senza voci personali */ }
   await vocLoad();
   mine = [...new Set([...Object.keys(VOC.labels), ...mine])].slice(0, 14);
   PLAN_MINE.length = 0; PLAN_MINE.push(...mine);
-  const resolveLabel = async (l, p) => { const r = vocClassify(l); await vocSave(); return r.t ? { t: r.t, x: p.x, y: p.y } : { t: "altro", l, cat: r.cat, col: r.color, x: p.x, y: p.y }; };
+  const resolveLabel = async (l, p) => { const r = vocClassify(l); await vocSave(); return r.t ? { t: r.t, l, x: p.x, y: p.y } : { t: "altro", l, cat: r.cat, col: r.color, x: p.x, y: p.y }; };
   let curS = null; let tool = FREE ? "penna" : "muro", hist = [], cur = null, timer = null;
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
   const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
@@ -638,10 +650,12 @@ async function planView(sub) {
     for (const wl of data.walls.concat(cur ? [cur] : [])) { g.beginPath(); g.moveTo(wl[0], wl[1]); g.lineTo(wl[2], wl[3]); g.stroke(); }
     g.lineJoin = "round"; g.lineWidth = 2.5; for (const st of data.strokes.concat(curS ? [curS] : [])) { if (!st.length) continue; g.beginPath(); g.moveTo(st[0][0], st[0][1]); for (let i = 1; i < st.length; i++) g.lineTo(st[i][0], st[i][1]); if (st.length === 1) g.lineTo(st[0][0] + 0.1, st[0][1]); g.stroke(); }
     g.lineWidth = 4;
+    g.fillStyle = "#14202B"; g.font = "13px sans-serif"; g.textAlign = "left"; g.textBaseline = "middle"; for (const tx of data.texts) g.fillText(tx.t, tx.x, tx.y);
     for (const it of data.items) {
       const t = it.t === "altro" && it.col ? { c: it.col, f: it.col + "33", s: String(it.cat || it.l || "?").slice(0, 2).toUpperCase() } : PLAN_T[it.t]; if (!t) continue; g.fillStyle = t.f; g.strokeStyle = t.c; g.lineWidth = 1.5; g.beginPath();
       if (it.t === "presa" || it.t === "fin") g.rect(it.x - 8, it.y - 8, 16, 16); else g.arc(it.x, it.y, 8.5, 0, Math.PI * 2);
       g.fill(); g.stroke(); g.fillStyle = t.c; g.font = "bold 9px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(t.s, it.x, it.y + 0.5);
+      if (it.l) { g.fillStyle = "#14202B"; g.font = "10px sans-serif"; g.textAlign = "left"; g.fillText(String(it.l).slice(0, 22), it.x + 12, it.y); }
     }
     const lab = (it) => it.t === "altro" ? (it.cat || it.l || "Altro") : (PLAN_T[it.t] || {}).l, cc = {}; data.items.forEach((it) => { const k = lab(it); if (k) cc[k] = (cc[k] || 0) + 1; });
     counts.textContent = FREE ? "" : Object.entries(cc).map(([k, v]) => k + " " + v).join(" · ") || "Ancora nessun elemento";
@@ -652,6 +666,8 @@ async function planView(sub) {
   const erase = (p) => {
     let bi = -1, bd = 14; data.items.forEach((it, i) => { const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; bi = i; } });
     if (bi >= 0) { snap0(); data.items.splice(bi, 1); save(); return; }
+    let bt = -1; bd = 16; data.texts.forEach((tx, i) => { const d = Math.hypot(tx.x + 12 - p.x, tx.y - p.y); if (d < bd) { bd = d; bt = i; } });
+    if (bt >= 0) { snap0(); data.texts.splice(bt, 1); save(); return; }
     let bs = -1; bd = 9; data.strokes.forEach((st, i) => { for (const q of st) { const d = Math.hypot(q[0] - p.x, q[1] - p.y); if (d < bd) { bd = d; bs = i; } } });
     if (bs >= 0) { snap0(); data.strokes.splice(bs, 1); save(); return; }
     let bw = -1; bd = 10; data.walls.forEach((w, i) => { const d = dseg(p, w); if (d < bd) { bd = d; bw = i; } });
@@ -664,7 +680,8 @@ async function planView(sub) {
     else if (tool === "muro") { start = p; cur = [p.x, p.y, p.x, p.y]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
     else if (tool === "gomma") erase(p);
     else if (tool.startsWith("c:")) { resolveLabel(tool.slice(2), p).then((it) => { if (it) { snap0(); data.items.push(it); save(); draw(); } }); }
-    else if (tool === "altro") { const l = (prompt("Cosa è? (es. cavo di rete, caldaia, pompa…)", "") || "").trim(); if (l) resolveLabel(l, p).then((it) => { if (it) { snap0(); data.items.push(it); save(); draw(); } }); }
+    else if (tool === "altro") { askText("Cosa è?", "es. cavo di rete, caldaia, pompa…").then((l) => { if (l) resolveLabel(l, p).then((it) => { if (it) { snap0(); data.items.push(it); save(); draw(); } }); }); }
+    else if (tool === "testo") { askText("Scrivi il testo", "es. presa, soggiorno…").then((l) => { if (l) { snap0(); data.texts.push({ x: p.x, y: p.y, t: l }); save(); draw(); } }); }
     else { snap0(); data.items.push({ t: tool, x: p.x, y: p.y }); save(); }
     draw();
   });
@@ -677,11 +694,11 @@ async function planView(sub) {
   const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: BASE, onclick: () => setTool(k) }, h("div", { style: "font-size:15px;font-weight:700;line-height:1" }, ic), h("div", { style: "max-width:100%;overflow:hidden;text-overflow:ellipsis" }, l)));
   const ESEL = "margin:0;height:52px;width:100%;min-width:0;font-size:14px;font-weight:600;padding:0 6px;";
   const esel = h("select", { style: ESEL, "aria-label": "Elementi", onchange: (e) => { if (e.target.value) setTool(e.target.value); } }, h("option", { value: "" }, "Elementi ▾"), ...Object.entries(PLAN_T).map(([k, v]) => h("option", { value: k }, v.s + " · " + v.l)));
-  const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("penna", "🖊️", "Penna"), mk("gomma", "⌫", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:6px;margin:8px 0" }, mk("muro", "▬", "Muro"), esel, mk("gomma", "⌫", "Gomma"));
+  const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("penna", "✎", "Penna"), mk("testo", "Aa", "Testo"), mk("gomma", "⌫", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:1fr 1.6fr 1fr;gap:6px;margin:8px 0" }, mk("muro", "▬", "Muro"), esel, mk("gomma", "⌫", "Gomma"));
   const bar2 = !FREE && mine.length ? h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px" }, ...mine.map((l) => { const b = h("button", { class: "ghost", style: "padding:4px 10px;font-size:12px;border:1px solid #D5DCE4;border-radius:14px", onclick: () => { tool = "c:" + l; setTool(tool); } }, l); tbtn["c:" + l] = b; return b; })) : null;
   setTool(FREE ? "penna" : "muro");
   const undo = () => { if (!hist.length) return; data = JSON.parse(hist.pop()); save(); draw(); };
-  const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [] }; save(); draw(); };
+  const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [], texts: [] }; save(); draw(); };
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
   return [h("h1", {}, (FREE ? "🖊️ " : "📐 ") + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, bar2, cv, counts,
     h("button", { class: "primary ai", style: "width:100%;margin:0 0 8px", onclick: async () => {
@@ -694,7 +711,7 @@ async function planView(sub) {
     } }, "📄 Crea il preventivo da questo disegno") : null,
     h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
       h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { back(); } } }, "Elimina il disegno")),
-    h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Gomma: tocca il tratto da togliere." : "Muro: trascina il dito (le linee vanno dritte). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
+    h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Testo: tocca dove scrivere e usa la tastiera. Gomma: tocca il tratto o la scritta da togliere." : "Muro: trascina il dito (le linee vanno dritte). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
 }
 
 /* ---------- voci imparate: l'app riconosce da sola le cose nuove, le mette in una categoria e le dà un colore ---------- */
