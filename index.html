@@ -3607,6 +3607,30 @@ async function requestsView() {
     h("h2", {}, nNew ? "Da gestire (" + nNew + ")" : "Nessuna richiesta da gestire"),
     rows.length ? rows.map(card) : h("p", { class: "muted" }, "Quando un cliente scrive dalla pagina, la vedi qui.")];
 }
+
+/* idee fatte: cosa è stato fatto + dove si trova (con tasto per aprire la sezione) */
+const DONE_RX = /\n?\[\[dove:([^|\]]*)\|([^|\]]*)\|([^\]]*)\]\]\s*$/;
+function parseDone(t) { const m = String(t || "").match(DONE_RX); return m ? { what: String(t).replace(DONE_RX, "").trim(), path: m[1], kind: m[2], key: m[3] } : { what: String(t || "").trim(), path: "", kind: "", key: "" }; }
+function doneBox(t) {
+  const d = parseDone(t), kids = [h("div", { style: "font-weight:600" }, "✅ Cosa è stato fatto"), h("div", {}, d.what || "Fatto.")];
+  if (d.path) { kids.push(h("div", { style: "font-weight:600;margin-top:8px" }, "📍 Dove lo trovi"), h("div", {}, d.path), h("button", { class: "secondary", style: "height:38px;margin-top:8px", onclick: () => (d.kind === "tab" ? setTab(d.key) : go({ t: d.key })) }, "Aprilo")); }
+  return h("div", { style: "margin-top:8px;padding:10px 12px;border-radius:8px;background:#EAF3DE;color:#27500A;white-space:pre-wrap;word-break:break-word" }, ...kids);
+}
+function askDone(r) {
+  return new Promise((ok) => {
+    const what = h("textarea", { rows: "4", placeholder: "Cosa è stato fatto (scrivi in poche parole)…" });
+    const opts = []; menuGroups().forEach(([g, items]) => items.forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
+    const sel = h("select", {}, h("option", { value: "" }, "Dove si trova? (scegli la sezione)"), ...opts.map((o, i) => h("option", { value: i }, o.path)));
+    const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px" });
+    const close = (v) => { ov.remove(); ok(v); };
+    ov.append(h("div", { class: "card", style: "max-width:440px;width:100%;margin:0" }, h("strong", {}, "Segna l'idea come fatta"), h("p", { class: "muted", style: "margin:6px 0 10px" }, "«" + r.body.slice(0, 80) + "»"), what, h("div", { style: "height:8px" }), sel,
+      h("div", { class: "btns", style: "margin-top:12px" }, h("button", { class: "primary", onclick: () => {
+        const w = what.value.trim() || "Fatto."; const o = sel.value === "" ? null : opts[+sel.value];
+        close({ what: w, path: o ? o.path : "", stored: w + (o ? "\n[[dove:" + o.path.replace(/[|\]]/g, " ") + "|" + o.kind + "|" + o.key + "]]" : "") });
+      } }, "Segna fatta"), h("button", { class: "ghost", onclick: () => close(null) }, "Annulla"))));
+    document.body.append(ov);
+  });
+}
 async function ideasView() {
   const rows = chk(await sb.from("app_ideas").select("*").order("created_at", { ascending: false }).limit(300));
   await loadTeam().catch(() => {});
@@ -3615,13 +3639,12 @@ async function ideasView() {
   const card = (r) => h("div", { class: "card", style: r.status === "done" ? "opacity:.85" : "" },
     h("div", { class: "row", style: "margin-bottom:4px" }, h("span", { class: "muted", style: "font-size:13px" }, (r.user_id === S.p.id ? "Tu" : (nameOf(r.user_id) || "Collega")) + " · " + fDT(r.created_at)), h("span", { class: "badge " + (r.status === "done" ? "b-done" : "b-doing") }, r.status === "done" ? "Fatta" : "Da fare")),
     h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
-    r.status === "done" && r.done_note ? h("div", { style: "margin-top:8px;padding:8px 10px;border-radius:8px;background:#EAF3DE;color:#27500A;white-space:pre-wrap;word-break:break-word" }, "✅ Fatto: " + r.done_note) : null,
+    r.status === "done" && r.done_note ? doneBox(r.done_note) : null,
     h("div", { class: "btns", style: "margin-top:8px" },
       h("button", { class: "secondary", style: "height:38px", onclick: async () => {
         if (r.status === "done") { if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "new", done_note: null, done_at: null }).eq("id", r.id)); })) render(); return; }
-        const note = prompt("Cosa è stato fatto e dove si trova? (es. «Menu → Lavoro → Disegni casa»)", "");
-        if (note === null) return; const dn = note.trim() || "Fatto.";
-        if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "done", done_note: dn, done_at: new Date().toISOString() }).eq("id", r.id)); pushNotify(r.user_id === S.p.id ? "tutti" : [r.user_id], "✅ Idea realizzata", "«" + r.body.slice(0, 60) + "» — " + dn.slice(0, 100), "idee"); })) render();
+        const dn = await askDone(r); if (!dn) return;
+        if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "done", done_note: dn.stored, done_at: new Date().toISOString() }).eq("id", r.id)); pushNotify(r.user_id === S.p.id ? "tutti" : [r.user_id], "✅ Idea realizzata", "«" + r.body.slice(0, 60) + "» — " + dn.what.slice(0, 80) + (dn.path ? " · Lo trovi in: " + dn.path : ""), "idee"); })) render();
       } }, r.status === "done" ? "Rimetti da fare" : "✅ Segna fatta"),
       (r.user_id === S.p.id || OWNER()) ? h("button", { class: "deny", style: "height:38px", onclick: async () => { if (confirm("Eliminare questa idea?") && await attempt(async () => { chk(await sb.from("app_ideas").delete().eq("id", r.id)); })) render(); } }, "Elimina") : null));
   return [h("h1", {}, "Idee e modifiche"),
