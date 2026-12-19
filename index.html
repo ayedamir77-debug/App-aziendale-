@@ -2314,7 +2314,7 @@ async function matListView(sub) {
         h("button", { class: "secondary", style: "width:100%;margin-bottom:6px", onclick: () => { items.splice(items.indexOf(g.l[g.l.length - 1]) + 1, 0, { desc: "", qty: null, unit: "", brand: g.b }); drawItems(); } }, "+ Aggiungi riga" + (g.b ? " " + g.b : ""))]));
     sendBox.style.display = items.length ? "" : "none";
   };
-  const localList = (t) => t.split(/\n|;/).map((l) => l.trim().replace(/^[-•*\d.)\s]+(?=\D)/, "").trim()).filter(Boolean).map((l) => { const m = l.match(/^(\d+(?:[.,]\d+)?)\s*(m|mt|metri|pz|pezzi|kg|cm|rotoli|rotolo|scatole|scatola)?\s+(.+)$/i); return m ? { desc: m[3], qty: Number(m[1].replace(",", ".")), unit: m[2] || "" } : { desc: l, qty: null, unit: "" }; });
+  const localList = (t) => t.split(/\n|;/).map((l) => l.trim().replace(/^(?:[-•*]+\s*|\d+[.)]\s+)/, "").trim()).filter(Boolean).map((l) => { const m = l.match(/^(\d+(?:[.,]\d+)?)\s*(m|mt|metri|pz|pezzi|kg|cm|rotoli|rotolo|scatole|scatola)?\s+(.+)$/i); return m ? { desc: m[3], qty: Number(m[1].replace(",", ".")), unit: m[2] || "" } : { desc: l, qty: null, unit: "" }; });
   const go1 = h("button", { class: "primary", style: "width:100%;margin-top:12px" }, "📋 Fai l'elenco");
   go1.onclick = () => {
     const raw = ta.value.trim(); if (!raw) { say.textContent = "Scrivi o detta qualcosa."; return; }
