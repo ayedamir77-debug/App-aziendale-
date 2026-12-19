@@ -3665,6 +3665,24 @@ function doneBox(t) {
   if (d.path) { kids.push(h("div", { style: "font-weight:600;margin-top:8px" }, "📍 Dove lo trovi"), h("div", {}, d.path), h("button", { class: "secondary", style: "height:38px;margin-top:8px", onclick: () => (d.kind === "tab" ? setTab(d.key) : go({ t: d.key })) }, "Aprilo")); }
   return h("div", { style: "margin-top:8px;padding:10px 12px;border-radius:8px;background:#EAF3DE;color:#27500A;white-space:pre-wrap;word-break:break-word" }, ...kids);
 }
+const APP_RECENT = [
+  "Appunti (Menu → Lavoro → Appunti): scrivi, foto di un foglio, disegno a mano e pianta casa; l'IA mette tutto in ordine (schema, lista materiali, note).",
+  "Pianta casa: muri continui, stanza rettangolare, tendine Ambienti, Aperture ed Elementi (luci, prese, RJ45, telecamere, clima…); crea il preventivo dal disegno.",
+  "Dove mangio: posizione GPS più precisa.",
+  "Richieste clienti: link pubblico richiesta.html per i clienti, avviso al titolare.",
+  "Segretaria: più ordini in un solo messaggio."
+];
+async function autoDone(r) {
+  const opts = []; menuGroups().forEach(([g, items]) => items.forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
+  let w = "Fatto.", o = null;
+  try {
+    const ctx = "NOVITÀ RECENTI DELL'APP:\n" + APP_RECENT.join("\n") + "\n\nSEZIONI DELL'APP (numero: percorso):\n" + opts.map((x, i) => i + ": " + x.path).join("\n");
+    const res = await aiCall({ task: "ask", question: "Un'idea per l'app è stata realizzata. IDEA: «" + r.body.slice(0, 600) + "». Rispondi SOLO con un JSON {\"cosa\":\"…\",\"dove\":N} dove cosa = una frase semplice in italiano (max 25 parole) che dice come funziona ora, dove dove = il numero della sezione che meglio la contiene (oppure -1 se non sai). Non inventare.", context: ctx });
+    const m = String(res.text || "").match(/\{[\s\S]*\}/);
+    if (m) { const j = JSON.parse(m[0]); if (j.cosa) w = String(j.cosa).slice(0, 300); if (Number.isInteger(j.dove) && opts[j.dove]) o = opts[j.dove]; }
+  } catch { /* se l'IA non risponde resta "Fatto." */ }
+  return { what: w, path: o ? o.path : "", stored: w + (o ? "\n[[dove:" + o.path.replace(/[|\]]/g, " ") + "|" + o.kind + "|" + o.key + "]]" : "") };
+}
 function askDone(r) {
   return new Promise((ok) => {
     const what = h("textarea", { rows: "4", placeholder: "Cosa è stato fatto (scrivi in poche parole)…" });
@@ -3690,9 +3708,9 @@ async function ideasView() {
     h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
     r.status === "done" && r.done_note ? doneBox(r.done_note) : null,
     h("div", { class: "btns", style: "margin-top:8px" },
-      h("button", { class: "secondary", style: "height:38px", onclick: async () => {
+      h("button", { class: "secondary", style: "height:38px", onclick: async (ev) => {
         if (r.status === "done") { if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "new", done_note: null, done_at: null }).eq("id", r.id)); })) render(); return; }
-        const dn = await askDone(r); if (!dn) return;
+        ev.target.disabled = true; ev.target.textContent = "Scrivo cosa è stato fatto…"; const dn = await autoDone(r);
         if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "done", done_note: dn.stored, done_at: new Date().toISOString() }).eq("id", r.id)); pushNotify(r.user_id === S.p.id ? "tutti" : [r.user_id], "✅ Idea realizzata", "«" + r.body.slice(0, 60) + "» — " + dn.what.slice(0, 80) + (dn.path ? " · Lo trovi in: " + dn.path : ""), "idee"); })) render();
       } }, r.status === "done" ? "Rimetti da fare" : "✅ Segna fatta"),
       (r.user_id === S.p.id || OWNER()) ? h("button", { class: "deny", style: "height:38px", onclick: async () => { if (confirm("Eliminare questa idea?") && await attempt(async () => { chk(await sb.from("app_ideas").delete().eq("id", r.id)); })) render(); } }, "Elimina") : null));
