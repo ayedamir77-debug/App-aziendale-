@@ -5279,6 +5279,13 @@ async function docMulti(jobId) {
   }
   const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
+  const itemsEd = (x) => h("div", { style: "margin-top:8px" },
+    (x.items || []).map((it, n) => h("div", { style: "display:flex;gap:4px;align-items:center;margin-bottom:4px" },
+      h("input", { value: it.qty != null ? String(it.qty) : "", inputmode: "decimal", "aria-label": "Quantità", placeholder: "Q.tà", style: "width:46px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { const v = e.target.value.replace(",", "."); it.qty = v === "" || isNaN(Number(v)) ? null : Number(v); } }),
+      h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "u.m.", style: "width:42px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { it.unit = e.target.value; } }),
+      h("input", { value: it.desc || "", "aria-label": "Materiale", placeholder: "Materiale", style: "flex:1;min-width:0;height:34px;padding:0 6px", oninput: (e) => { it.desc = e.target.value; } }),
+      h("button", { class: "ghost", "aria-label": "Togli riga", style: "flex:none;width:30px;height:34px;padding:0", onclick: () => { x.items.splice(n, 1); draw(); } }, "✕"))),
+    h("button", { class: "ghost", style: "height:34px;font-size:13px;padding:0 10px", onclick: () => { x.items = x.items || []; x.items.push({ desc: "", qty: null, unit: "" }); draw(); } }, "+ riga"));
   const card = (x) => h("div", { class: "card", style: "display:flex;gap:10px;align-items:flex-start;padding:10px" },
     x.url ? h("img", { src: x.url, alt: "", style: "width:52px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #DDE2E6;flex:none" }) : h("div", { style: "width:52px;height:60px;border-radius:6px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none" }, "📄"),
     h("div", { style: "flex:1;min-width:0" },
@@ -5287,7 +5294,7 @@ async function docMulti(jobId) {
         : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px", onchange: (e) => { x.kind = e.target.value; } }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === x.kind }, l))),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
           (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
-          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto")]),
+          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
   function draw() {
