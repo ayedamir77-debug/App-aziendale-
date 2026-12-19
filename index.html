@@ -618,35 +618,10 @@ async function planView(sub) {
   let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : []; data.strokes = Array.isArray(data.strokes) ? data.strokes : [];
   const FREE = row.kind === "disegno";
   let mine = []; try { const lr = (await sb.from("floor_plans").select("data").eq("kind", "pianta").order("updated_at", { ascending: false }).limit(150)).data || [], cl = {}; lr.forEach((x) => ((x.data && x.data.items) || []).forEach((it) => { if (it.t === "altro" && it.l) cl[it.l] = (cl[it.l] || 0) + 1; })); mine = Object.entries(cl).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x[0]); } catch { /* senza voci personali */ }
-  const learn = {}, ccol = {};
-  try { ((await sb.from("plan_types").select("label,cat,color")).data || []).forEach((x) => { learn[x.label] = { cat: x.cat, color: x.color }; if (!x.cat.startsWith("k:") && x.color) ccol[x.cat] = x.color; }); } catch { /* senza voci imparate */ }
-  mine = [...new Set([...Object.keys(learn), ...mine])].slice(0, 14);
+  await vocLoad();
+  mine = [...new Set([...Object.keys(VOC.labels), ...mine])].slice(0, 14);
   PLAN_MINE.length = 0; PLAN_MINE.push(...mine);
-  const AUTOC = ["#C2410C", "#0E7490", "#7C3AED", "#BE185D", "#4D7C0F", "#B45309", "#1D4ED8", "#9D174D", "#047857", "#6D28D9"];
-  const askCat = (label) => new Promise((ok) => {
-    const bi = Object.entries(PLAN_T).filter(([k]) => k !== "altro").map(([k, v]) => ["k:" + k, v.l]), cu = Object.keys(ccol).map((c) => [c, c]);
-    const sel = h("select", {}, h("option", { value: "" }, "Scegli la categoria…"), ...bi.map(([v, l]) => h("option", { value: v }, l)), ...cu.map(([v, l]) => h("option", { value: v }, l)), h("option", { value: "__new" }, "➕ Nuova categoria…"));
-    const nin = h("input", { placeholder: "Nome della nuova categoria", style: "display:none;margin-top:8px" });
-    sel.addEventListener("change", () => { nin.style.display = sel.value === "__new" ? "" : "none"; });
-    const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px" });
-    const close = (v) => { ov.remove(); ok(v); };
-    ov.append(h("div", { class: "card", style: "max-width:420px;width:100%;margin:0" }, h("strong", {}, "Non conosco «" + label + "»"), h("p", { class: "muted", style: "margin:6px 0 10px" }, "A quale categoria lo assegni? Così lo imparo e la prossima volta lo riconosco con il suo colore."), sel, nin,
-      h("div", { class: "btns", style: "margin-top:12px" }, h("button", { class: "primary", onclick: async () => {
-        let cat = sel.value; if (!cat) { alert("Scegli una categoria."); return; }
-        if (cat === "__new") { cat = nin.value.trim(); if (!cat) { alert("Scrivi il nome della categoria."); return; } }
-        let color = null; if (!cat.startsWith("k:")) { color = ccol[cat] || AUTOC.find((c) => !Object.values(ccol).includes(c)) || AUTOC[Object.keys(ccol).length % AUTOC.length]; ccol[cat] = color; }
-        learn[label.toLowerCase()] = { cat, color };
-        try { chk(await sb.from("plan_types").upsert({ company_id: S.p.company_id, label: label.toLowerCase(), cat, color }, { onConflict: "company_id,label" })); } catch { /* resta valido per questo disegno */ }
-        close({ cat, color });
-      } }, "Salva"), h("button", { class: "ghost", onclick: () => close(null) }, "Annulla"))));
-    document.body.append(ov);
-  });
-  const resolveLabel = async (l, p) => {
-    const k = planKind(l); if (k !== "altro") return { t: k, x: p.x, y: p.y };
-    let ln = learn[l.toLowerCase()]; if (!ln) ln = await askCat(l); if (!ln) return null;
-    if (ln.cat.startsWith("k:")) return { t: ln.cat.slice(2), x: p.x, y: p.y };
-    return { t: "altro", l, cat: ln.cat, col: ln.color || ccol[ln.cat], x: p.x, y: p.y };
-  };
+  const resolveLabel = async (l, p) => { const r = vocClassify(l); await vocSave(); return r.t ? { t: r.t, x: p.x, y: p.y } : { t: "altro", l, cat: r.cat, col: r.color, x: p.x, y: p.y }; };
   let curS = null; let tool = FREE ? "penna" : "muro", hist = [], cur = null, timer = null;
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
   const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
@@ -719,9 +694,32 @@ async function planView(sub) {
     h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Gomma: tocca il tratto da togliere." : "Muro: trascina il dito (le linee vanno dritte). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
 }
 
+/* ---------- voci imparate: l'app riconosce da sola le cose nuove, le mette in una categoria e le dà un colore ---------- */
+const VOC = { labels: {}, cats: {}, rowId: null, loaded: false, dirty: false };
+const VOC_COL = ["#C2410C", "#0E7490", "#7C3AED", "#BE185D", "#4D7C0F", "#B45309", "#1D4ED8", "#9D174D", "#047857", "#6D28D9"];
+async function vocLoad() {
+  if (VOC.loaded) return;
+  try { const r = (await sb.from("floor_plans").select("id,data").eq("kind", "voci").limit(1)).data || []; if (r[0]) { VOC.rowId = r[0].id; VOC.labels = (r[0].data && r[0].data.labels) || {}; VOC.cats = (r[0].data && r[0].data.cats) || {}; } VOC.loaded = true; } catch { /* riprova alla prossima */ }
+}
+async function vocSave() {
+  if (!VOC.dirty) return; VOC.dirty = false;
+  try {
+    const data = { labels: VOC.labels, cats: VOC.cats };
+    if (VOC.rowId) chk(await sb.from("floor_plans").update({ data, updated_at: new Date().toISOString() }).eq("id", VOC.rowId));
+    else VOC.rowId = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Voci imparate", kind: "voci", data, created_by: S.p.id }).select("id").single()).id;
+  } catch { VOC.dirty = true; }
+}
+function vocClassify(label) {
+  const raw = String(label || "").trim(), lc = raw.toLowerCase(); if (!lc) return { cat: "Altro", color: "#993556" };
+  const k = planKind(raw); if (k !== "altro") return { t: k };
+  const st = VOC.labels[lc]; if (st) return st.cat.startsWith("k:") ? { t: st.cat.slice(2) } : { cat: st.cat, color: st.color };
+  for (const cat of Object.keys(VOC.cats)) { const cl = cat.toLowerCase(); if (lc.includes(cl) || cl.includes(lc)) { VOC.labels[lc] = { cat, color: VOC.cats[cat] }; VOC.dirty = true; return { cat, color: VOC.cats[cat] }; } }
+  const cat = (raw.charAt(0).toUpperCase() + raw.slice(1)).slice(0, 40), color = VOC_COL.find((c) => !Object.values(VOC.cats).includes(c)) || VOC_COL[Object.keys(VOC.cats).length % VOC_COL.length];
+  VOC.cats[cat] = color; VOC.labels[lc] = { cat, color }; VOC.dirty = true; return { cat, color };
+}
 /* ---------- Appunti: un posto solo per scritti, foto e piante ---------- */
 async function notesView() {
-  const rows = chk(await sb.from("floor_plans").select("id,title,kind,body,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(300));
+  const rows = chk(await sb.from("floor_plans").select("id,title,kind,body,data,updated_at,clients(name)").neq("kind", "voci").order("updated_at", { ascending: false }).limit(300));
   const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"], disegno: ["🖊️", "Disegno"], foto: ["📷", "Foto"], ordinato: ["📋", "In ordine"] };
   const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); } });
   const addPhoto = async (f) => {
@@ -2418,6 +2416,7 @@ async function sketchView(sub) {
   const saveOrd = async () => {
     try {
       const row = { title: String((res && res.title) || "Appunto in ordine").slice(0, 120), body: ((res && res.notes) || []).map(String).join("\n"), data: { items, svg: svgInfo ? svgInfo.svg : null, unclear: ((res && res.unclear) || []).map(String) }, updated_at: new Date().toISOString() };
+      await vocLoad(); items.forEach((it) => vocClassify(String(it.desc || "").split(/\s+[-–]\s+/)[0])); await vocSave();
       if (savedId) chk(await sb.from("floor_plans").update(row).eq("id", savedId)); else savedId = chk(await sb.from("floor_plans").insert({ ...row, company_id: S.p.company_id, kind: "ordinato", created_by: S.p.id }).select("id").single()).id;
       say.textContent += " Salvato negli Appunti.";
     } catch { /* il risultato resta comunque qui sotto */ }
