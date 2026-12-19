@@ -2282,6 +2282,40 @@ async function jobChecklists(j) {
         h("button", { class: "ghost", style: "color:#A32121;font-size:13px", onclick: async () => { if (confirm("Eliminare la checklist?") && await attempt(async () => { chk(await sb.from("job_checklists").delete().eq("id", c.id)); })) render(); } }, "Elimina checklist")); }),
     sel];
 }
+/* ---------- carrello: la richiesta parte dall'app, il PC di Amir fa la ricerca e riempie i carrelli ---------- */
+function cartBox(j, buy) {
+  const box = h("div", { class: "card", style: "margin:0 0 12px" });
+  const brands = [...new Set(buy.map((m) => (m.description.includes(" · ") ? m.description.split(" · ")[0] : "").trim()).filter(Boolean))];
+  const lk = (t) => String(t || "").split(/(https?:\/\/[^\s)]+)/).map((x) => /^https?:\/\//.test(x) ? h("a", { href: x, target: "_blank", rel: "noopener", style: "word-break:break-all" }, x) : x);
+  const draw = async () => {
+    let last = null;
+    try { last = ((await sb.from("cart_requests").select("*").eq("job_id", j.id).order("created_at", { ascending: false }).limit(1)).data || [])[0] || null; } catch { /* senza richieste */ }
+    const wait = last && (last.status === "pending" || last.status === "working");
+    const ins = brands.map((b) => h("input", { placeholder: "Serie, colore e misura di " + b + " (es. Idea bianco, placche 4 posti)", "aria-label": b, style: "margin-top:8px" }));
+    const notes = h("input", { placeholder: "Altro (es. entro venerdì, solo spedizione gratis)", style: "margin-top:8px" });
+    const say = h("div", { class: "muted", style: "margin-top:8px" });
+    const send = h("button", { class: "primary", style: "width:100%;margin-top:10px" }, last ? "🛒 Rifai il carrello" : "🛒 Fai il carrello");
+    send.onclick = async () => {
+      if (brands.some((b, i) => !ins[i].value.trim()) && !confirm("Manca serie o colore di qualche marca: il carrello può sbagliare prodotto. Mando lo stesso?")) return;
+      send.disabled = true;
+      try {
+        const details = brands.map((b, i) => b + ": " + ins[i].value.trim()).concat(notes.value.trim() ? ["Altro: " + notes.value.trim()] : []).join("\n");
+        chk(await sb.from("cart_requests").insert({ company_id: j.company_id, job_id: j.id, details, items: buy.map((m) => ({ desc: m.description, qty: m.quantity, unit: m.unit })) }));
+        await draw();
+      } catch (e) { say.textContent = "Non inviata: " + (e.message || e); send.disabled = false; }
+    };
+    box.replaceChildren(h("div", { style: "font-weight:700" }, "🛒 Carrello"),
+      last ? h("div", { style: "margin-top:6px" },
+        last.status === "done" ? ["✅ Pronto. ", h("div", { style: "white-space:pre-wrap;margin-top:6px" }, lk(last.result))]
+        : last.status === "error" ? ["⚠️ Non riuscito: ", h("div", { style: "white-space:pre-wrap" }, lk(last.result))]
+        : [last.status === "working" ? "⏳ Sto preparando il carrello sul PC…" : "📨 Richiesta inviata: il PC la prende in carico a breve.", h("div", { class: "muted", style: "margin-top:4px" }, "Richiesta delle " + new Date(last.created_at).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" }) + ". Torna qui più tardi."),
+          h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: draw }, "Aggiorna")]) : null,
+      wait ? null : [h("div", { class: "muted", style: "margin-top:8px" }, "Cerco il prezzo più basso con spedizione compresa, prima dove hai i vantaggi, e riempio i carrelli. Il pagamento lo fai tu."), ...ins, notes, send, say]);
+  };
+  draw();
+  return box;
+}
+
 /* ---------- lista materiali: scrivi o detta, controlli l'elenco, poi lo metti nel lavoro ---------- */
 async function matListView(sub) {
   const cid = sub && sub.client_id;
@@ -4024,6 +4058,7 @@ async function jobView(id) {
           h("span", {}, m.description), h("span", { class: "muted", style: "display:flex;align-items:center;gap:8px" }, qt(m),
             h("button", { class: "secondary", style: "height:34px;padding:0 10px;margin:0;font-size:13px", onclick: reloadAfter(async () => { chk(await sb.from("job_materials").update({ to_buy: false }).eq("id", m.id)); }) }, "✓ Preso"),
             (OWNER() || m.added_by === S.p.id) ? h("button", { class: "ghost", "aria-label": "Elimina", style: "margin:0", onclick: reloadAfter(async () => { chk(await sb.from("job_materials").delete().eq("id", m.id)); }) }, "✕") : null)))),
+        cartBox(j, buy),
         h("div", { style: "display:flex;gap:8px;margin:0 0 12px" },
           h("button", { class: "secondary", style: "flex:1;margin:0", onclick: reloadAfter(async () => { chk(await sb.from("job_materials").update({ to_buy: false }).eq("job_id", j.id).eq("to_buy", true)); }) }, "✓ Segna tutto preso"),
           h("button", { class: "secondary", style: "flex:1;margin:0", onclick: async (e) => { const b = e.target; try { await navigator.clipboard.writeText(buy.map((m) => (qt(m) ? qt(m) + " " : "") + m.description).join("\n")); b.textContent = "Copiato"; } catch { b.textContent = "Non riesco a copiare"; } } }, "📋 Copia elenco"))); })(),
