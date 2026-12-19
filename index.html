@@ -2316,14 +2316,14 @@ function cartBox(j, buy) {
       const q = mk(); if (!q) return; send.disabled = true;
       try { chk(await sb.from("cart_requests").insert({ company_id: j.company_id, job_id: j.id, details: q.details, items: q.items })); await draw(); } catch (e) { say.textContent = "Non inviata: " + (e.message || e); send.disabled = false; }
     };
-    box.replaceChildren(h("div", { style: "font-weight:700" }, "🛒 Prezzi e carrello"),
+    box.replaceChildren(...[h("div", { style: "font-weight:700" }, "🛒 Prezzi e carrello"),
       prices ? h("div", { style: "margin-top:8px" }, h("div", { class: "muted" }, "Prezzi cercati alle " + hhmm(prices)), h("div", { style: "white-space:pre-wrap;margin-top:4px;font-size:14px" }, lk(prices.result))) : null,
       pc ? h("div", { style: "margin-top:10px;padding-top:8px;border-top:1px solid #EAEDEF" },
         pc.status === "done" ? ["✅ Carrelli pronti sul PC. ", h("div", { style: "white-space:pre-wrap;margin-top:6px" }, lk(pc.result))]
         : pc.status === "error" ? ["⚠️ Carrelli non riusciti: ", h("div", { style: "white-space:pre-wrap" }, lk(pc.result))]
         : [pc.status === "working" ? "⏳ Sto riempiendo i carrelli sul PC…" : "📨 Richiesta carrelli inviata: il PC la prende in carico a breve (alle " + hhmm(pc) + ").",
           h("button", { class: "secondary", style: "width:100%;margin-top:8px", onclick: draw }, "Aggiorna")]) : null,
-      wait ? null : [h("div", { class: "muted", style: "margin-top:10px" }, "Serie e colore per marca (servono per trovare il prodotto giusto). Il pagamento lo fai sempre tu."), ...ins, notes, find, send, say]);
+      wait ? null : [h("div", { class: "muted", style: "margin-top:10px" }, "Serie e colore per marca (servono per trovare il prodotto giusto). Il pagamento lo fai sempre tu."), ...ins, notes, find, send, say]].flat(Infinity).filter(Boolean));
   };
   draw();
   return box;
