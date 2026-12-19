@@ -594,7 +594,7 @@ async function lunchView() {
 const PLAN_W = 360, PLAN_H = 480, PLAN_G = 10;
 const PLAN_T = { luce: { l: "Punto luce", c: "#B7791F", f: "#FBE7B5" }, presa: { l: "Presa", c: "#185FA5", f: "#CFE3F7" }, int: { l: "Interruttore", c: "#3B6D11", f: "#D4EBB8" } };
 async function plansView() {
-  const [rows, clients] = await Promise.all([sb.from("floor_plans").select("id,title,client_id,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(200).then(chk), sb.from("clients").select("id,name").order("name").limit(1500).then(chk)]);
+  const [rows, clients] = await Promise.all([sb.from("floor_plans").select("id,title,client_id,data,updated_at,clients(name)").eq("kind", "pianta").order("updated_at", { ascending: false }).limit(200).then(chk), sb.from("clients").select("id,name").order("name").limit(1500).then(chk)]);
   const title = h("input", { placeholder: "Nome del disegno (es. Casa Rossi, piano terra)" });
   const sel = h("select", {}, h("option", { value: "" }, "Cliente (se vuoi)"), ...clients.map((c) => h("option", { value: c.id }, c.name)));
   const create = async () => {
@@ -603,7 +603,7 @@ async function plansView() {
     if (await attempt(async () => { const r = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, client_id: sel.value || null, title: t, created_by: S.p.id }).select("id").single()); id = r.id; })) go({ t: "plan", id });
   };
   const cnt = (d, k) => ((d && d.items) || []).filter((x) => x.t === k).length;
-  return [h("h1", {}, "📐 Disegni casa"),
+  return [h("h1", {}, "🏠 Pianta casa"),
     h("div", { class: "card" }, h("p", { style: "margin:0 0 8px" }, "Disegna la pianta con il dito e segna punti luce, prese e interruttori: l'app li conta da sola."), title, h("div", { style: "height:8px" }), sel, h("button", { class: "primary", style: "width:100%;margin-top:8px", onclick: create }, "Nuovo disegno")),
     h("h2", {}, rows.length ? "I tuoi disegni" : "Ancora nessun disegno"),
     ...rows.map((r) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "plan", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted", style: "font-size:13px" }, [(r.clients && r.clients.name) || "", "luci " + cnt(r.data, "luce") + " · prese " + cnt(r.data, "presa") + " · interruttori " + cnt(r.data, "int"), fDT(r.updated_at)].filter(Boolean).join(" · "))))];
@@ -665,12 +665,40 @@ async function planView(sub) {
       h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "plans" }); } } }, "Elimina il disegno")),
     h("p", { class: "muted", style: "font-size:12px" }, "Muro: trascina il dito (le linee vanno dritte). Punto luce, presa, interruttore: tocca dove vanno. Gomma: tocca l'elemento da togliere.")];
 }
+
+/* ---------- Appunti: un posto solo per scritti, foto e piante ---------- */
+async function notesView() {
+  const rows = chk(await sb.from("floor_plans").select("id,title,kind,body,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(300));
+  const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"] };
+  const tile = (ic, t, sub, fn) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "text-align:center;margin:0", onclick: fn }, h("div", { style: "font-size:26px" }, ic), h("strong", {}, t), h("div", { class: "muted", style: "font-size:12px" }, sub));
+  const newText = async () => { let id = null; if (await attempt(async () => { id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Appunto", kind: "scritto", body: "", created_by: S.p.id }).select("id").single()).id; })) go({ t: "note", id }); };
+  const sum = (r) => r.kind === "pianta" ? "luci " + ((r.data && r.data.items) || []).filter((x) => x.t === "luce").length + " · prese " + ((r.data && r.data.items) || []).filter((x) => x.t === "presa").length : String(r.body || "").replace(/\s+/g, " ").slice(0, 70);
+  return [h("h1", {}, "📒 Appunti"), h("p", { class: "muted" }, "Scrivi, fotografa o disegna. Tutto in un posto."),
+    h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px" },
+      tile("✍️", "Scrivi", "un appunto di testo", newText),
+      tile("📷", "Foto", "foglio scritto a penna", () => go({ t: "sketch" })),
+      tile("🏠", "Pianta casa", "muri, luci, prese", () => go({ t: "plans" }))),
+    h("h2", {}, rows.length ? "I tuoi appunti" : "Ancora nessun appunto"),
+    ...rows.map((r) => { const k = K[r.kind] || K.pianta; return h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: r.kind === "scritto" ? "note" : "plan", id: r.id }) },
+      h("div", { class: "row" }, h("strong", { style: "flex:1" }, k[0] + " " + r.title), h("span", { class: "badge" }, k[1])),
+      h("div", { class: "muted", style: "font-size:13px" }, [(r.clients && r.clients.name) || "", sum(r), fDT(r.updated_at)].filter(Boolean).join(" · "))); })];
+}
+async function noteView(sub) {
+  const row = chk(await sb.from("floor_plans").select("*").eq("id", sub.id).single());
+  const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato"); let timer = null;
+  const t = h("input", { value: row.title, placeholder: "Titolo", maxlength: "120" });
+  const b = h("textarea", { rows: "14", placeholder: "Scrivi qui il tuo appunto…", style: "margin-top:8px" }); b.value = row.body || "";
+  const save = () => { status.textContent = "Salvo…"; clearTimeout(timer); timer = setTimeout(async () => { try { chk(await sb.from("floor_plans").update({ title: t.value.trim() || "Appunto", body: b.value, updated_at: new Date().toISOString() }).eq("id", row.id)); status.textContent = "Salvato"; } catch { status.textContent = "Non salvato: riprova"; } }, 700); };
+  t.addEventListener("input", save); b.addEventListener("input", save);
+  return [h("h1", {}, "✍️ Appunto"), h("div", { class: "row" }, h("span", { class: "muted" }, "Si salva da solo"), status), t, b,
+    h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina"))];
+}
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
   const A = (a) => a.filter(Boolean);
   return [
-    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("📐", "Disegni casa", "plans")])],
+    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("📒", "Appunti", "notes")])],
     ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
@@ -2350,7 +2378,7 @@ function pushNotify(to, title, body, type) {
 }
 function deepLink(n) {
   if (!S.p || !n) return;
-  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "agenda") setTab("cal"); else if (n === "ferie") go({ t: "leave" }); else if (n === "richieste") go({ t: "requests" });
+  if (n === "chat") go({ t: "chat" }); else if (n === "lavoro") setTab("jobs"); else if (n === "agenda") setTab("cal"); else if (n === "ferie") go({ t: "leave" }); else if (n === "richieste") go({ t: "requests" }); else if (n === "idee") go({ t: "ideas" });
 }
 try {
   const q0 = new URLSearchParams(location.search).get("n");
@@ -3294,7 +3322,7 @@ async function mailAccView() {
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, notes: notesView, note: noteView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
@@ -3468,11 +3496,17 @@ async function ideasView() {
   await loadTeam().catch(() => {});
   const ta = h("textarea", { id: "idea_t", rows: "4", maxlength: "2000", placeholder: "Scrivi cosa cambieresti o cosa manca nell'app…" });
   const nNew = rows.filter((r) => r.status === "new").length;
-  const card = (r) => h("div", { class: "card", style: r.status === "done" ? "opacity:.65" : "" },
+  const card = (r) => h("div", { class: "card", style: r.status === "done" ? "opacity:.85" : "" },
     h("div", { class: "row", style: "margin-bottom:4px" }, h("span", { class: "muted", style: "font-size:13px" }, (r.user_id === S.p.id ? "Tu" : (nameOf(r.user_id) || "Collega")) + " · " + fDT(r.created_at)), h("span", { class: "badge " + (r.status === "done" ? "b-done" : "b-doing") }, r.status === "done" ? "Fatta" : "Da fare")),
     h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
+    r.status === "done" && r.done_note ? h("div", { style: "margin-top:8px;padding:8px 10px;border-radius:8px;background:#EAF3DE;color:#27500A;white-space:pre-wrap;word-break:break-word" }, "✅ Fatto: " + r.done_note) : null,
     h("div", { class: "btns", style: "margin-top:8px" },
-      h("button", { class: "secondary", style: "height:38px", onclick: async () => { if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: r.status === "done" ? "new" : "done" }).eq("id", r.id)); })) render(); } }, r.status === "done" ? "Rimetti da fare" : "✅ Segna fatta"),
+      h("button", { class: "secondary", style: "height:38px", onclick: async () => {
+        if (r.status === "done") { if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "new", done_note: null, done_at: null }).eq("id", r.id)); })) render(); return; }
+        const note = prompt("Cosa è stato fatto e dove si trova? (es. «Menu → Lavoro → Disegni casa»)", "");
+        if (note === null) return; const dn = note.trim() || "Fatto.";
+        if (await attempt(async () => { chk(await sb.from("app_ideas").update({ status: "done", done_note: dn, done_at: new Date().toISOString() }).eq("id", r.id)); pushNotify(r.user_id === S.p.id ? "tutti" : [r.user_id], "✅ Idea realizzata", "«" + r.body.slice(0, 60) + "» — " + dn.slice(0, 100), "idee"); })) render();
+      } }, r.status === "done" ? "Rimetti da fare" : "✅ Segna fatta"),
       (r.user_id === S.p.id || OWNER()) ? h("button", { class: "deny", style: "height:38px", onclick: async () => { if (confirm("Eliminare questa idea?") && await attempt(async () => { chk(await sb.from("app_ideas").delete().eq("id", r.id)); })) render(); } }, "Elimina") : null));
   return [h("h1", {}, "Idee e modifiche"),
     h("p", { class: "muted" }, "Hai un'idea o qualcosa che non va nell'app? Scrivila qui: la leggono tutti e Amir prova a farla."),
