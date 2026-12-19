@@ -592,10 +592,12 @@ async function lunchView() {
 
 /* ---------- Disegni casa: muri, punti luce, prese, interruttori ---------- */
 const PLAN_W = 360, PLAN_H = 480, PLAN_G = 10;
-const PLAN_T = { luce: { l: "Punto luce", s: "L", c: "#B7791F", f: "#FBE7B5" }, int: { l: "Interruttore", s: "I", c: "#3B6D11", f: "#D4EBB8" }, presa: { l: "Presa", s: "P", c: "#185FA5", f: "#CFE3F7" }, rj45: { l: "Presa di rete RJ45", s: "R", c: "#0F6E56", f: "#BDEBDD" }, tv: { l: "Presa TV", s: "TV", c: "#534AB7", f: "#DAD6F7" }, tapp: { l: "Tapparella", s: "T", c: "#993C1D", f: "#F5D3C6" }, all: { l: "Allarme", s: "A", c: "#A32D2D", f: "#F7C9C9" }, cam: { l: "Telecamera", s: "C", c: "#444444", f: "#DADADA" }, fin: { l: "Finestra", s: "F", c: "#378ADD", f: "#E6F1FB" }, porta: { l: "Porta", s: "D", c: "#854F0B", f: "#EBD9BF" }, altro: { l: "Altro (scrivi tu)", s: "?", c: "#993556", f: "#F4D0DD" } };
-const PLAN_RX = [[/rj\s*-?45|lan\b|ethernet|rete|internet|cavo di rete|dati/i, "rj45"], [/\btv\b|televis|antenna|sat\b/i, "tv"], [/tapparell|avvolgibil|veneziana|tenda/i, "tapp"], [/allarm|sensore|sirena|volumetric|antifurto/i, "all"], [/telecamer|camera\b|videosorv|cctv/i, "cam"], [/finestr|serrament/i, "fin"], [/\bporta\b|portone|ingresso/i, "porta"], [/interrutt|deviator|pulsant/i, "int"], [/\bluce\b|luci|lampad|faretto|applique|plafon/i, "luce"], [/\bpresa\b|prese|\bschuko\b|bipasso/i, "presa"]];
+const PLAN_T = { luce: { l: "Punto luce", s: "L", c: "#B7791F", f: "#FBE7B5" }, int: { l: "Interruttore", s: "I", c: "#3B6D11", f: "#D4EBB8" }, presa: { l: "Presa", s: "P", c: "#185FA5", f: "#CFE3F7" }, rj45: { l: "Presa di rete RJ45", s: "R", c: "#0F6E56", f: "#BDEBDD" }, tv: { l: "Presa TV", s: "TV", c: "#534AB7", f: "#DAD6F7" }, tapp: { l: "Tapparella", s: "T", c: "#993C1D", f: "#F5D3C6" }, all: { l: "Allarme", s: "A", c: "#A32D2D", f: "#F7C9C9" }, cam: { l: "Telecamera", s: "C", c: "#444444", f: "#DADADA" }, fin: { l: "Finestra", s: "F", c: "#378ADD", f: "#E6F1FB" }, porta: { l: "Porta", s: "D", c: "#854F0B", f: "#EBD9BF" }, clima: { l: "Climatizzatore", s: "CL", c: "#185FA5", f: "#D6EAFB" }, term: { l: "Termostato", s: "TE", c: "#854F0B", f: "#F6E3C2" }, cit: { l: "Citofono", s: "CI", c: "#3C3489", f: "#DDD9F5" }, quadro: { l: "Quadro elettrico", s: "Q", c: "#5E5E5E", f: "#E2E2E2" }, fv: { l: "Fotovoltaico / inverter", s: "FV", c: "#B7791F", f: "#FFF0C2" }, wb: { l: "Colonnina / wallbox", s: "WB", c: "#0F6E56", f: "#C9F0E2" }, canc: { l: "Cancello / automazione", s: "CA", c: "#712B13", f: "#F2D6CA" }, altro: { l: "Altro (scrivi tu)", s: "?", c: "#993556", f: "#F4D0DD" } };
+const PLAN_RX = [[/clima|condizion|split\b|pompa di calore|unit[aà] esterna/i, "clima"], [/termostat|cronotermost|cronotermostato/i, "term"], [/videocitofon|citofon/i, "cit"], [/quadro|centralino|contatore/i, "quadro"], [/fotovolt|inverter|pannell|accumul|batteria/i, "fv"], [/wallbox|colonnin|ricarica/i, "wb"], [/cancell|automazion|basculant|serranda/i, "canc"], [/rj\s*-?45|lan\b|ethernet|rete|internet|cavo di rete|dati/i, "rj45"], [/\btv\b|televis|antenna|sat\b/i, "tv"], [/tapparell|avvolgibil|veneziana|tenda/i, "tapp"], [/allarm|sensore|sirena|volumetric|antifurto/i, "all"], [/telecamer|camera\b|videosorv|cctv/i, "cam"], [/finestr|serrament/i, "fin"], [/\bporta\b|portone|ingresso/i, "porta"], [/interrutt|deviator|pulsant/i, "int"], [/\bluce\b|luci|lampad|faretto|applique|plafon/i, "luce"], [/\bpresa\b|prese|\bschuko\b|bipasso/i, "presa"]];
+const PLAN_MINE = [];
 const planKind = (txt) => { for (const [rx, k] of PLAN_RX) if (rx.test(txt)) return k; return "altro"; };
 const PLAN_HINT = "Se il foglio è la pianta di una casa o di una stanza: ogni pallino o simbolo con una scritta è un elemento dell'impianto. Riconosci e normalizza i nomi: punto luce, interruttore, presa, presa di rete RJ45 (se leggi «rete», «cavo di rete», «LAN», «ethernet»), presa TV, tapparella, allarme o sensore, telecamera, finestra, porta, citofono, termostato. In «items» metti una riga per tipo di elemento con la quantità, e la stanza nella descrizione (es. «Presa RJ45 - soggiorno»). Se un nome non lo capisci, mettilo in «unclear».";
+const planHint = () => PLAN_HINT + (PLAN_MINE.length ? " Altre voci che questa azienda usa spesso: " + PLAN_MINE.join(", ") + "." : "") + " Gli elementi possono essere anche altri (clima, caldaia, fotovoltaico, wallbox, ecc.): se un nome è chiaro scrivilo così com'è.";
 async function plansView() {
   const [rows, clients] = await Promise.all([sb.from("floor_plans").select("id,title,client_id,data,updated_at,clients(name)").eq("kind", "pianta").order("updated_at", { ascending: false }).limit(200).then(chk), sb.from("clients").select("id,name").order("name").limit(1500).then(chk)]);
   const title = h("input", { placeholder: "Nome del disegno (es. Casa Rossi, piano terra)" });
@@ -615,6 +617,8 @@ async function planView(sub) {
   const row = chk(await sb.from("floor_plans").select("*,clients(name)").eq("id", sub.id).single());
   let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : []; data.strokes = Array.isArray(data.strokes) ? data.strokes : [];
   const FREE = row.kind === "disegno";
+  let mine = []; try { const lr = (await sb.from("floor_plans").select("data").eq("kind", "pianta").order("updated_at", { ascending: false }).limit(150)).data || [], cl = {}; lr.forEach((x) => ((x.data && x.data.items) || []).forEach((it) => { if (it.t === "altro" && it.l) cl[it.l] = (cl[it.l] || 0) + 1; })); mine = Object.entries(cl).sort((a, b) => b[1] - a[1]).slice(0, 12).map((x) => x[0]); } catch { /* senza voci personali */ }
+  PLAN_MINE.length = 0; PLAN_MINE.push(...mine);
   let curS = null; let tool = FREE ? "penna" : "muro", hist = [], cur = null, timer = null;
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
   const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
@@ -656,6 +660,7 @@ async function planView(sub) {
     if (tool === "penna") { curS = [ptF(e)]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
     else if (tool === "muro") { start = p; cur = [p.x, p.y, p.x, p.y]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
     else if (tool === "gomma") erase(p);
+    else if (tool.startsWith("c:")) { snap0(); const l = tool.slice(2), k = planKind(l); data.items.push(k === "altro" ? { t: "altro", l, x: p.x, y: p.y } : { t: k, x: p.x, y: p.y }); save(); }
     else if (tool === "altro") { const l = (prompt("Cosa è? (es. cavo di rete, citofono, termostato…)", "") || "").trim(); if (l) { snap0(); const k = planKind(l); data.items.push(k === "altro" ? { t: "altro", l, x: p.x, y: p.y } : { t: k, x: p.x, y: p.y }); save(); } }
     else { snap0(); data.items.push({ t: tool, x: p.x, y: p.y }); save(); }
     draw();
@@ -664,20 +669,21 @@ async function planView(sub) {
   const up = () => { if (curS) { const c = curS; curS = null; snap0(); data.strokes.push(c); save(); draw(); return; } if (!start) return; const c = cur; start = null; cur = null; if (c && (c[0] !== c[2] || c[1] !== c[3])) { snap0(); data.walls.push(c); save(); } draw(); };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { start = null; cur = null; curS = null; draw(); });
   const tbtn = {};
-  const setTool = (t) => { tool = t; for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k === t ? "border:2px solid #02175A;background:#E3EAFB" : ""; };
+  const setTool = (t) => { tool = t; for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k === t ? "border:2px solid #02175A;background:#E3EAFB" : (k.startsWith("c:") ? "padding:4px 10px;font-size:12px;border:1px solid #D5DCE4;border-radius:14px" : ""); };
   const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: "padding:6px 2px;font-size:12px;line-height:1.2", onclick: () => setTool(k) }, h("div", { style: "font-size:18px" }, ic), l));
   const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("penna", "🖊️", "Penna"), mk("gomma", "🧽", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("muro", "✏️", "Muro"), ...Object.entries(PLAN_T).map(([k, v]) => mk(k, v.s, v.l.replace(" (scrivi tu)", "").replace("Presa di rete RJ45", "Rete RJ45"))), mk("gomma", "🧽", "Gomma"));
+  const bar2 = !FREE && mine.length ? h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px" }, ...mine.map((l) => { const b = h("button", { class: "ghost", style: "padding:4px 10px;font-size:12px;border:1px solid #D5DCE4;border-radius:14px", onclick: () => { tool = "c:" + l; setTool(tool); } }, l); tbtn["c:" + l] = b; return b; })) : null;
   setTool(FREE ? "penna" : "muro");
   const undo = () => { if (!hist.length) return; data = JSON.parse(hist.pop()); save(); draw(); };
   const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [] }; save(); draw(); };
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
-  return [h("h1", {}, (FREE ? "🖊️ " : "📐 ") + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, cv, counts,
+  return [h("h1", {}, (FREE ? "🖊️ " : "📐 ") + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, bar2, cv, counts,
     FREE ? h("button", { class: "primary ai", style: "width:100%;margin:0 0 8px", onclick: async () => {
       const oc = document.createElement("canvas"); oc.width = 1080; oc.height = Math.round(1080 * PLAN_H / PLAN_W); const og = oc.getContext("2d"); og.fillStyle = "#fff"; og.fillRect(0, 0, oc.width, oc.height); og.drawImage(cv, 0, 0, oc.width, oc.height);
       const blob = await new Promise((ok) => oc.toBlob(ok, "image/jpeg", 0.85)); go({ t: "sketch", auto: [{ blob, url: URL.createObjectURL(blob) }] });
     } }, "✨ Metti in ordine con l'IA") : null,
     !FREE && OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => {
-      const cc = {}; data.items.filter((x) => x.t !== "fin" && x.t !== "porta").forEach((x) => { const k = x.t === "altro" ? (x.l || "Altro") : PLAN_T[x.t].l; cc[k] = (cc[k] || 0) + 1; }); const its = Object.entries(cc).map(([d, q]) => ({ d, q, u: "pz", p: "", s: "f" }));
+      const cc = {}; data.items.filter((x) => x.t !== "fin" && x.t !== "porta").forEach((x) => { const k = x.t === "altro" ? (x.l || "Altro") : (PLAN_T[x.t] || { l: x.t }).l; cc[k] = (cc[k] || 0) + 1; }); const its = Object.entries(cc).map(([d, q]) => ({ d, q, u: "pz", p: "", s: "f" }));
       S.draft.quoteFrom = { lock: true, client_id: row.client_id || null, title: row.title, job_id: null, items: its.length ? its : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" });
     } }, "📄 Crea il preventivo da questo disegno") : null,
     h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
@@ -2394,7 +2400,7 @@ async function sketchView(sub) {
     run.disabled = true; say.textContent = "Leggo l'appunto… può servire mezzo minuto."; run.textContent = "✨ Leggi e riordina";
     try {
       const images = []; for (const im of imgs) images.push({ mime: "image/jpeg", b64: await toB64(im.blob) });
-      const r = await aiCall({ task: "sketch", text: (PLAN_HINT + "\n" + ta.value.trim()).trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
+      const r = await aiCall({ task: "sketch", text: (planHint() + "\n" + ta.value.trim()).trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
       res = r; items = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" }));
       unif = r.unifilare && Array.isArray(r.unifilare.feeders) && r.unifilare.feeders.length ? r.unifilare : null;
       const pick = (x) => { const u = x && x.unifilare && Array.isArray(x.unifilare.feeders) && x.unifilare.feeders.length ? x.unifilare : null; return { u, s: u ? unifSvg(u, gl) : x && x.diagram && Array.isArray(x.diagram.nodes) && x.diagram.nodes.length ? sketchSvg(x.diagram) : null }; };
@@ -2402,7 +2408,7 @@ async function sketchView(sub) {
       if (!pk.s) {
         say.textContent = "Ho letto la lista, ora disegno lo schema…";
         try {
-          const r2 = await aiCall({ task: "sketch", text: (PLAN_HINT + "\n" + ta.value.trim() + "\nIMPORTANTE: devi SEMPRE compilare \"diagram\" (oppure \"unifilare\" se è lo schema di un quadro con interruttori in fila). Ricostruisci lo schema dagli elementi e dai nomi scritti nel foglio e dal loro ordine (dall'alto: rete/contatore → quadro → carichi), anche se non c'è un disegno vero e proprio. Non lasciare \"diagram\" a null.").trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
+          const r2 = await aiCall({ task: "sketch", text: (planHint() + "\n" + ta.value.trim() + "\nIMPORTANTE: devi SEMPRE compilare \"diagram\" (oppure \"unifilare\" se è lo schema di un quadro con interruttori in fila). Ricostruisci lo schema dagli elementi e dai nomi scritti nel foglio e dal loro ordine (dall'alto: rete/contatore → quadro → carichi), anche se non c'è un disegno vero e proprio. Non lasciare \"diagram\" a null.").trim(), images, glossary: Object.entries(gl).map(([k, v]) => k + " = " + v).join("; ") });
           const p2 = pick(r2);
           if (p2.s) { pk = p2; if (!items.length) { items = (Array.isArray(r2.items) ? r2.items : []).filter((x) => x && x.desc).map((x) => ({ desc: String(x.desc), qty: numOrNull(x.qty), unit: x.unit ? String(x.unit) : "" })); } res = { ...r, notes: (r.notes && r.notes.length ? r.notes : r2.notes) || [], unifilare: r2.unifilare, diagram: r2.diagram }; }
         } catch { /* resta la sola lista */ }
