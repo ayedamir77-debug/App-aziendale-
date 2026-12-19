@@ -589,12 +589,88 @@ async function lunchView() {
   return [h("h1", {}, "🍝 Dove mangio"), h("button", { class: "primary", style: "width:100%", onclick: find }, "📍 Cerca vicino a dove sono"), msg, box,
     h("p", { class: "muted", style: "margin-top:12px" }, "Le distanze sono in linea d'aria. I posti che salvi li vedono tutti i colleghi.")];
 }
+
+/* ---------- Disegni casa: muri, punti luce, prese, interruttori ---------- */
+const PLAN_W = 360, PLAN_H = 480, PLAN_G = 10;
+const PLAN_T = { luce: { l: "Punto luce", c: "#B7791F", f: "#FBE7B5" }, presa: { l: "Presa", c: "#185FA5", f: "#CFE3F7" }, int: { l: "Interruttore", c: "#3B6D11", f: "#D4EBB8" } };
+async function plansView() {
+  const [rows, clients] = await Promise.all([sb.from("floor_plans").select("id,title,client_id,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(200).then(chk), sb.from("clients").select("id,name").order("name").limit(1500).then(chk)]);
+  const title = h("input", { placeholder: "Nome del disegno (es. Casa Rossi, piano terra)" });
+  const sel = h("select", {}, h("option", { value: "" }, "Cliente (se vuoi)"), ...clients.map((c) => h("option", { value: c.id }, c.name)));
+  const create = async () => {
+    const t = title.value.trim(); if (!t) { alert("Scrivi un nome per il disegno."); return; }
+    let id = null;
+    if (await attempt(async () => { const r = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, client_id: sel.value || null, title: t, created_by: S.p.id }).select("id").single()); id = r.id; })) go({ t: "plan", id });
+  };
+  const cnt = (d, k) => ((d && d.items) || []).filter((x) => x.t === k).length;
+  return [h("h1", {}, "📐 Disegni casa"),
+    h("div", { class: "card" }, h("p", { style: "margin:0 0 8px" }, "Disegna la pianta con il dito e segna punti luce, prese e interruttori: l'app li conta da sola."), title, h("div", { style: "height:8px" }), sel, h("button", { class: "primary", style: "width:100%;margin-top:8px", onclick: create }, "Nuovo disegno")),
+    h("h2", {}, rows.length ? "I tuoi disegni" : "Ancora nessun disegno"),
+    ...rows.map((r) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "plan", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted", style: "font-size:13px" }, [(r.clients && r.clients.name) || "", "luci " + cnt(r.data, "luce") + " · prese " + cnt(r.data, "presa") + " · interruttori " + cnt(r.data, "int"), fDT(r.updated_at)].filter(Boolean).join(" · "))))];
+}
+async function planView(sub) {
+  const row = chk(await sb.from("floor_plans").select("*,clients(name)").eq("id", sub.id).single());
+  let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : [];
+  let tool = "muro", hist = [], cur = null, timer = null;
+  const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
+  const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
+  const counts = h("div", { class: "muted", style: "margin:8px 0;font-size:13px" });
+  const snap0 = () => { hist.push(JSON.stringify(data)); if (hist.length > 60) hist.shift(); };
+  const save = () => { status.textContent = "Salvo…"; clearTimeout(timer); timer = setTimeout(async () => { try { chk(await sb.from("floor_plans").update({ data, updated_at: new Date().toISOString() }).eq("id", row.id)); status.textContent = "Salvato"; } catch { status.textContent = "Non salvato: riprova"; } }, 700); };
+  const draw = () => {
+    const dpr = window.devicePixelRatio || 1, w = cv.clientWidth || PLAN_W, k = w / PLAN_W;
+    cv.style.height = Math.round(PLAN_H * k) + "px"; cv.width = Math.round(w * dpr); cv.height = Math.round(PLAN_H * k * dpr);
+    const g = cv.getContext("2d"); g.setTransform(dpr * k, 0, 0, dpr * k, 0, 0); g.clearRect(0, 0, PLAN_W, PLAN_H);
+    g.strokeStyle = "#E3E8EE"; g.lineWidth = 0.5; g.beginPath();
+    for (let x = 0; x <= PLAN_W; x += PLAN_G * 2) { g.moveTo(x, 0); g.lineTo(x, PLAN_H); } for (let y = 0; y <= PLAN_H; y += PLAN_G * 2) { g.moveTo(0, y); g.lineTo(PLAN_W, y); } g.stroke();
+    g.lineCap = "round"; g.strokeStyle = "#14202B"; g.lineWidth = 4;
+    for (const wl of data.walls.concat(cur ? [cur] : [])) { g.beginPath(); g.moveTo(wl[0], wl[1]); g.lineTo(wl[2], wl[3]); g.stroke(); }
+    for (const it of data.items) {
+      const t = PLAN_T[it.t]; if (!t) continue; g.fillStyle = t.f; g.strokeStyle = t.c; g.lineWidth = 2; g.beginPath();
+      if (it.t === "presa") g.rect(it.x - 7, it.y - 7, 14, 14); else g.arc(it.x, it.y, it.t === "luce" ? 9 : 5.5, 0, Math.PI * 2);
+      g.fill(); g.stroke();
+    }
+    const n = (t) => data.items.filter((x) => x.t === t).length;
+    counts.textContent = "Punti luce " + n("luce") + " · Prese " + n("presa") + " · Interruttori " + n("int") + " · Muri " + data.walls.length;
+  };
+  const pt = (e) => { const r = cv.getBoundingClientRect(), k = PLAN_W / r.width; return { x: Math.max(0, Math.min(PLAN_W, Math.round((e.clientX - r.left) * k / PLAN_G) * PLAN_G)), y: Math.max(0, Math.min(PLAN_H, Math.round((e.clientY - r.top) * k / PLAN_G) * PLAN_G)) }; };
+  const dseg = (p, w) => { const dx = w[2] - w[0], dy = w[3] - w[1], l2 = dx * dx + dy * dy; let u = l2 ? ((p.x - w[0]) * dx + (p.y - w[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(p.x - (w[0] + u * dx), p.y - (w[1] + u * dy)); };
+  const erase = (p) => {
+    let bi = -1, bd = 14; data.items.forEach((it, i) => { const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; bi = i; } });
+    if (bi >= 0) { snap0(); data.items.splice(bi, 1); save(); return; }
+    let bw = -1; bd = 10; data.walls.forEach((w, i) => { const d = dseg(p, w); if (d < bd) { bd = d; bw = i; } });
+    if (bw >= 0) { snap0(); data.walls.splice(bw, 1); save(); }
+  };
+  let start = null;
+  cv.addEventListener("pointerdown", (e) => {
+    e.preventDefault(); const p = pt(e);
+    if (tool === "muro") { start = p; cur = [p.x, p.y, p.x, p.y]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
+    else if (tool === "gomma") erase(p);
+    else { snap0(); data.items.push({ t: tool, x: p.x, y: p.y }); save(); }
+    draw();
+  });
+  cv.addEventListener("pointermove", (e) => { if (!start) return; const p = pt(e); cur = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? [start.x, start.y, p.x, start.y] : [start.x, start.y, start.x, p.y]; draw(); });
+  const up = () => { if (!start) return; const c = cur; start = null; cur = null; if (c && (c[0] !== c[2] || c[1] !== c[3])) { snap0(); data.walls.push(c); save(); } draw(); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { start = null; cur = null; draw(); });
+  const tbtn = {};
+  const setTool = (t) => { tool = t; for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k === t ? "border:2px solid #02175A;background:#E3EAFB" : ""; };
+  const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: "padding:6px 2px;font-size:12px;line-height:1.2", onclick: () => setTool(k) }, h("div", { style: "font-size:18px" }, ic), l));
+  const bar = h("div", { style: "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("muro", "✏️", "Muro"), mk("luce", "💡", "Punto luce"), mk("presa", "🔌", "Presa"), mk("int", "🎚️", "Interruttore"), mk("gomma", "🧽", "Gomma"));
+  setTool("muro");
+  const undo = () => { if (!hist.length) return; data = JSON.parse(hist.pop()); save(); draw(); };
+  const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [] }; save(); draw(); };
+  const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
+  return [h("h1", {}, "📐 " + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, cv, counts,
+    h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
+      h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "plans" }); } } }, "Elimina il disegno")),
+    h("p", { class: "muted", style: "font-size:12px" }, "Muro: trascina il dito (le linee vanno dritte). Punto luce, presa, interruttore: tocca dove vanno. Gomma: tocca l'elemento da togliere.")];
+}
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
   const A = (a) => a.filter(Boolean);
   return [
-    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports")])],
+    ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("📐", "Disegni casa", "plans")])],
     ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
@@ -3218,7 +3294,7 @@ async function mailAccView() {
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
-  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
