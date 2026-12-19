@@ -636,7 +636,7 @@ async function planView(sub) {
   mine = [...new Set([...Object.keys(VOC.labels), ...mine])].slice(0, 14);
   PLAN_MINE.length = 0; PLAN_MINE.push(...mine);
   const resolveLabel = async (l, p) => { const r = vocClassify(l); await vocSave(); return r.t ? { t: r.t, l, x: p.x, y: p.y } : { t: "altro", l, cat: r.cat, col: r.color, x: p.x, y: p.y }; };
-  let curS = null, curSegs = [], dir = null, lastAx = 0, snapped = false, rstart = null; let tool = FREE ? "penna" : "muro", hist = [], cur = null, timer = null;
+  let curS = null, curSegs = [], dir = null, lastAx = 0, snapped = false, rstart = null; let tool = "scorri", hist = [], cur = null, timer = null;
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
   const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
   const counts = h("div", { class: "muted", style: "margin:8px 0;font-size:13px" });
@@ -681,6 +681,7 @@ async function planView(sub) {
   };
   let start = null;
   cv.addEventListener("pointerdown", (e) => {
+    if (tool === "scorri") return;
     e.preventDefault(); const p = pt(e);
     if (tool === "penna") { curS = [ptF(e)]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
     else if (tool === "muro") { start = p; dir = null; snapped = false; lastAx = 0; curSegs = [[p.x, p.y, p.x, p.y]]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
@@ -716,18 +717,18 @@ async function planView(sub) {
   };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { start = null; dir = null; rstart = null; curS = null; curSegs = []; draw(); });
   const tbtn = {};
-  const setTool = (t) => { tool = t; if (typeof SELS !== "undefined") for (const [el, ok] of SELS) { const on = ok(t); el.value = on ? t : ""; el.style.cssText = ESEL + (on ? "border:2px solid #02175A;background:#E3EAFB" : ""); } for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k.startsWith("c:") ? "padding:4px 10px;font-size:12px;border:1px solid " + (k === t ? "#02175A;background:#E3EAFB" : "#D5DCE4") + ";border-radius:14px" : BASE + (k === t ? "border:2px solid #02175A;background:#E3EAFB" : ""); };
+  const setTool = (t) => { tool = t; cv.style.touchAction = t === "scorri" ? "pan-y" : "none"; if (typeof SELS !== "undefined") for (const [el, ok] of SELS) { const on = ok(t); el.value = on ? t : ""; el.style.cssText = ESEL + (on ? "border:2px solid #02175A;background:#E3EAFB" : ""); } for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k.startsWith("c:") ? "padding:4px 10px;font-size:12px;border:1px solid " + (k === t ? "#02175A;background:#E3EAFB" : "#D5DCE4") + ";border-radius:14px" : BASE + (k === t ? "border:2px solid #02175A;background:#E3EAFB" : ""); };
   const BASE = "margin:0;padding:4px 2px;height:52px;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:11px;line-height:1.15;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;";
-  const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: BASE, onclick: () => setTool(k) }, h("div", { style: "font-size:15px;font-weight:700;line-height:1" }, ic), h("div", { style: "max-width:100%;overflow:hidden;text-overflow:ellipsis" }, l)));
+  const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: BASE, onclick: () => setTool(tool === k && k !== "scorri" ? "scorri" : k) }, h("div", { style: "font-size:15px;font-weight:700;line-height:1" }, ic), h("div", { style: "max-width:100%;overflow:hidden;text-overflow:ellipsis" }, l)));
   const ESEL = "margin:0;height:52px;width:100%;min-width:0;font-size:14px;font-weight:600;padding:0 6px;";
   const mkSel = (name, opts, ok) => h("select", { style: ESEL, "aria-label": name, onchange: (e) => { if (e.target.value) setTool(e.target.value); } }, h("option", { value: "" }, name + " ▾"), ...opts.map(([v, l]) => h("option", { value: v }, l)));
   const esel = mkSel("Elementi", Object.entries(PLAN_T).filter(([k]) => !PLAN_AP.includes(k)).map(([k, v]) => [k, v.s + " · " + v.l]));
   const asel = mkSel("Aperture", PLAN_AP.map((k) => [k, PLAN_T[k].s + " · " + PLAN_T[k].l]));
   const lsel = mkSel("Ambienti", [...PLAN_LOC.map((n) => ["loc:" + n, n]), ["loc:*", "Altro ambiente (scrivi tu)…"]]);
   const SELS = [[esel, (t) => !!PLAN_T[t] && !PLAN_AP.includes(t)], [asel, (t) => PLAN_AP.includes(t)], [lsel, (t) => t.startsWith("loc:")]];
-  const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("penna", "✎", "Penna"), mk("testo", "Aa", "Testo"), mk("gomma", "⌫", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("muro", "▬", "Muro"), mk("stanza", "▭", "Stanza"), mk("gomma", "⌫", "Gomma"), lsel, asel, esel);
+  const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("scorri", "✋", "Scorri"), mk("penna", "✎", "Penna"), mk("testo", "Aa", "Testo"), mk("gomma", "⌫", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("scorri", "✋", "Scorri"), mk("muro", "▬", "Muro"), mk("stanza", "▭", "Stanza"), mk("gomma", "⌫", "Gomma"), lsel, asel, esel);
   const bar2 = !FREE && mine.length ? h("div", { style: "display:flex;gap:6px;flex-wrap:wrap;margin:0 0 8px" }, ...mine.map((l) => { const b = h("button", { class: "ghost", style: "padding:4px 10px;font-size:12px;border:1px solid #D5DCE4;border-radius:14px", onclick: () => { tool = "c:" + l; setTool(tool); } }, l); tbtn["c:" + l] = b; return b; })) : null;
-  setTool(FREE ? "penna" : "muro");
+  setTool("scorri");
   const undo = () => { if (!hist.length) return; data = JSON.parse(hist.pop()); save(); draw(); };
   const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [], texts: [], rooms: [] }; save(); draw(); };
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
@@ -742,7 +743,7 @@ async function planView(sub) {
     } }, "📄 Crea il preventivo da questo disegno") : null,
     h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
       h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { back(); } } }, "Elimina il disegno")),
-    h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Testo: tocca dove scrivere e usa la tastiera. Gomma: tocca il tratto o la scritta da togliere." : "Muro: trascina il dito: se giri, il muro continua da solo (per fare la forma della stanza in un colpo). Stanza: trascina da un angolo all'altro. Ambienti: scrivi che locale è (cucina, garage, cantina, giardino…). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
+    h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Scorri (✋): la pagina si muove su e giù. Penna: disegna col dito. Testo: tocca dove scrivere e usa la tastiera. Gomma: tocca il tratto o la scritta da togliere." : "Scorri (✋): la pagina si muove su e giù; tocca di nuovo lo strumento per tornare qui. Muro: trascina il dito: se giri, il muro continua da solo (per fare la forma della stanza in un colpo). Stanza: trascina da un angolo all'altro. Ambienti: scrivi che locale è (cucina, garage, cantina, giardino…). Gli altri tasti: tocca dove vanno. «Altro»: scrivi cosa è e l'app lo riconosce (es. «cavo di rete» diventa presa di rete RJ45). Gomma: tocca l'elemento da togliere.")];
 }
 
 /* ---------- voci imparate: l'app riconosce da sola le cose nuove, le mette in una categoria e le dà un colore ---------- */
