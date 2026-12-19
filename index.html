@@ -5327,20 +5327,20 @@ async function docMulti(jobId) {
   let reading = false, saving = false;
   const jp = jobPick("dm_job", jobs, jobId || "", () => {}, clients);
   const ITEMK = ["bolla", "fattura", "scontrino", "preventivo"];
+  const DK = ["bolla", "fattura", "preventivo", "scontrino", "contratto", "conformita", "schema", "manuale", "appunto", "foto"];
   async function readOne(x) {
     x.st = "read"; draw();
     try {
-      if (!ai) { x.kind = "altro"; x.st = "ok"; return; }
+      if (!ai) { x.kind = ""; x.st = "ok"; return; }
       const f = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? x.f : await prepFile(x.f);
       const r = await aiReadFile(f, f.type === "application/pdf" || /\.pdf$/i.test(x.f.name) ? "application/pdf" : (f.type || "image/jpeg"));
-      let kind = Object.prototype.hasOwnProperty.call(KINDS, r.kind) ? r.kind : "altro";
-      if (kind === "altro") { const isP = f.type === "application/pdf" || /\.pdf$/i.test(x.f.name); const k2 = await smartKind(f, isP ? "application/pdf" : (f.type || "image/jpeg")); if (k2) kind = k2; else if (!isP) kind = "foto"; }
-      if (kind === "altro" && !r.party && !r.number && r.amount == null) kind = "appunto";
+      let kind = DK.includes(r.kind) ? r.kind : "";
+      if (!kind) { const isP = f.type === "application/pdf" || /\.pdf$/i.test(x.f.name); const k2 = await smartKind(f, isP ? "application/pdf" : (f.type || "image/jpeg")); if (k2 && DK.includes(k2)) kind = k2; else if (!k2 && !isP && !r.party && !r.number && r.amount == null) kind = "foto"; }
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
       x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "" })) : [];
       x.st = "ok";
-    } catch (e) { x.kind = x.kind || "altro"; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
+    } catch (e) { x.kind = x.kind || ""; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
   }
   async function readAll() {
     if (reading) return; reading = true;
@@ -5349,7 +5349,7 @@ async function docMulti(jobId) {
       draw(); }
   }
   function add(fs) {
-    for (const f of fs) files.push({ id: Math.random().toString(36).slice(2), f, st: "wait", kind: "altro", party: "", number: "", date: "", amount: null, items: [], url: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" });
+    for (const f of fs) files.push({ id: Math.random().toString(36).slice(2), f, st: "wait", kind: "", party: "", number: "", date: "", amount: null, items: [], url: f.type.startsWith("image/") ? URL.createObjectURL(f) : "" });
     draw(); readAll();
   }
   const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
@@ -5366,17 +5366,18 @@ async function docMulti(jobId) {
     h("div", { style: "flex:1;min-width:0" },
       x.st === "wait" || x.st === "read"
         ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
-        : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px", onchange: (e) => { x.kind = e.target.value; } }, Object.entries(KINDS).map(([k, l]) => h("option", { value: k, selected: k === x.kind }, l))),
+        : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px" + (x.kind ? "" : ";border:2px solid #C0392B"), onchange: (e) => { x.kind = e.target.value; draw(); } }, [h("option", { value: "", selected: !x.kind }, "— scegli il tipo —"), ...DK.map((k) => h("option", { value: k, selected: k === x.kind }, KINDS[k]))]),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
           (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
-          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null]),
+          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
   function draw() {
     list.replaceChildren(...files.map(card));
     const n = files.filter((x) => x.st === "ok" || x.st === "err").length;
-    saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
-    saveBtn.disabled = saving || reading || !files.length;
+    const nk = files.filter((x) => (x.st === "ok" || x.st === "err") && !x.kind).length;
+    saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : nk ? "Scegli il tipo (" + nk + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
+    saveBtn.disabled = saving || reading || !files.length || nk > 0;
   }
   async function saveAll() {
     if (saving || reading || !files.length) return; saving = true; draw();
