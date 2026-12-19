@@ -610,8 +610,9 @@ async function plansView() {
 }
 async function planView(sub) {
   const row = chk(await sb.from("floor_plans").select("*,clients(name)").eq("id", sub.id).single());
-  let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : [];
-  let tool = "muro", hist = [], cur = null, timer = null;
+  let data = row.data && typeof row.data === "object" ? row.data : {}; data.walls = Array.isArray(data.walls) ? data.walls : []; data.items = Array.isArray(data.items) ? data.items : []; data.strokes = Array.isArray(data.strokes) ? data.strokes : [];
+  const FREE = row.kind === "disegno";
+  let curS = null; let tool = FREE ? "penna" : "muro", hist = [], cur = null, timer = null;
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato");
   const cv = h("canvas", { style: "width:100%;display:block;background:#fff;border:1px solid #D5DCE4;border-radius:10px;touch-action:none" });
   const counts = h("div", { class: "muted", style: "margin:8px 0;font-size:13px" });
@@ -625,73 +626,118 @@ async function planView(sub) {
     for (let x = 0; x <= PLAN_W; x += PLAN_G * 2) { g.moveTo(x, 0); g.lineTo(x, PLAN_H); } for (let y = 0; y <= PLAN_H; y += PLAN_G * 2) { g.moveTo(0, y); g.lineTo(PLAN_W, y); } g.stroke();
     g.lineCap = "round"; g.strokeStyle = "#14202B"; g.lineWidth = 4;
     for (const wl of data.walls.concat(cur ? [cur] : [])) { g.beginPath(); g.moveTo(wl[0], wl[1]); g.lineTo(wl[2], wl[3]); g.stroke(); }
+    g.lineJoin = "round"; g.lineWidth = 2.5; for (const st of data.strokes.concat(curS ? [curS] : [])) { if (!st.length) continue; g.beginPath(); g.moveTo(st[0][0], st[0][1]); for (let i = 1; i < st.length; i++) g.lineTo(st[i][0], st[i][1]); if (st.length === 1) g.lineTo(st[0][0] + 0.1, st[0][1]); g.stroke(); }
+    g.lineWidth = 4;
     for (const it of data.items) {
       const t = PLAN_T[it.t]; if (!t) continue; g.fillStyle = t.f; g.strokeStyle = t.c; g.lineWidth = 2; g.beginPath();
       if (it.t === "presa") g.rect(it.x - 7, it.y - 7, 14, 14); else g.arc(it.x, it.y, it.t === "luce" ? 9 : 5.5, 0, Math.PI * 2);
       g.fill(); g.stroke();
     }
     const n = (t) => data.items.filter((x) => x.t === t).length;
-    counts.textContent = "Punti luce " + n("luce") + " · Prese " + n("presa") + " · Interruttori " + n("int") + " · Muri " + data.walls.length;
+    counts.textContent = FREE ? "" : "Punti luce " + n("luce") + " · Prese " + n("presa") + " · Interruttori " + n("int") + " · Muri " + data.walls.length;
   };
   const pt = (e) => { const r = cv.getBoundingClientRect(), k = PLAN_W / r.width; return { x: Math.max(0, Math.min(PLAN_W, Math.round((e.clientX - r.left) * k / PLAN_G) * PLAN_G)), y: Math.max(0, Math.min(PLAN_H, Math.round((e.clientY - r.top) * k / PLAN_G) * PLAN_G)) }; };
+  const ptF = (e) => { const r = cv.getBoundingClientRect(), k = PLAN_W / r.width; return [Math.max(0, Math.min(PLAN_W, Math.round((e.clientX - r.left) * k * 10) / 10)), Math.max(0, Math.min(PLAN_H, Math.round((e.clientY - r.top) * k * 10) / 10))]; };
   const dseg = (p, w) => { const dx = w[2] - w[0], dy = w[3] - w[1], l2 = dx * dx + dy * dy; let u = l2 ? ((p.x - w[0]) * dx + (p.y - w[1]) * dy) / l2 : 0; u = Math.max(0, Math.min(1, u)); return Math.hypot(p.x - (w[0] + u * dx), p.y - (w[1] + u * dy)); };
   const erase = (p) => {
     let bi = -1, bd = 14; data.items.forEach((it, i) => { const d = Math.hypot(it.x - p.x, it.y - p.y); if (d < bd) { bd = d; bi = i; } });
     if (bi >= 0) { snap0(); data.items.splice(bi, 1); save(); return; }
+    let bs = -1; bd = 9; data.strokes.forEach((st, i) => { for (const q of st) { const d = Math.hypot(q[0] - p.x, q[1] - p.y); if (d < bd) { bd = d; bs = i; } } });
+    if (bs >= 0) { snap0(); data.strokes.splice(bs, 1); save(); return; }
     let bw = -1; bd = 10; data.walls.forEach((w, i) => { const d = dseg(p, w); if (d < bd) { bd = d; bw = i; } });
     if (bw >= 0) { snap0(); data.walls.splice(bw, 1); save(); }
   };
   let start = null;
   cv.addEventListener("pointerdown", (e) => {
     e.preventDefault(); const p = pt(e);
-    if (tool === "muro") { start = p; cur = [p.x, p.y, p.x, p.y]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
+    if (tool === "penna") { curS = [ptF(e)]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
+    else if (tool === "muro") { start = p; cur = [p.x, p.y, p.x, p.y]; try { cv.setPointerCapture(e.pointerId); } catch { /* ok */ } }
     else if (tool === "gomma") erase(p);
     else { snap0(); data.items.push({ t: tool, x: p.x, y: p.y }); save(); }
     draw();
   });
-  cv.addEventListener("pointermove", (e) => { if (!start) return; const p = pt(e); cur = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? [start.x, start.y, p.x, start.y] : [start.x, start.y, start.x, p.y]; draw(); });
-  const up = () => { if (!start) return; const c = cur; start = null; cur = null; if (c && (c[0] !== c[2] || c[1] !== c[3])) { snap0(); data.walls.push(c); save(); } draw(); };
-  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { start = null; cur = null; draw(); });
+  cv.addEventListener("pointermove", (e) => { if (curS) { curS.push(ptF(e)); draw(); return; } if (!start) return; const p = pt(e); cur = Math.abs(p.x - start.x) >= Math.abs(p.y - start.y) ? [start.x, start.y, p.x, start.y] : [start.x, start.y, start.x, p.y]; draw(); });
+  const up = () => { if (curS) { const c = curS; curS = null; snap0(); data.strokes.push(c); save(); draw(); return; } if (!start) return; const c = cur; start = null; cur = null; if (c && (c[0] !== c[2] || c[1] !== c[3])) { snap0(); data.walls.push(c); save(); } draw(); };
+  cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", () => { start = null; cur = null; curS = null; draw(); });
   const tbtn = {};
   const setTool = (t) => { tool = t; for (const [k, b] of Object.entries(tbtn)) b.style.cssText = k === t ? "border:2px solid #02175A;background:#E3EAFB" : ""; };
   const mk = (k, ic, l) => (tbtn[k] = h("button", { class: "secondary", style: "padding:6px 2px;font-size:12px;line-height:1.2", onclick: () => setTool(k) }, h("div", { style: "font-size:18px" }, ic), l));
-  const bar = h("div", { style: "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("muro", "✏️", "Muro"), mk("luce", "💡", "Punto luce"), mk("presa", "🔌", "Presa"), mk("int", "🎚️", "Interruttore"), mk("gomma", "🧽", "Gomma"));
-  setTool("muro");
+  const bar = FREE ? h("div", { style: "display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("penna", "🖊️", "Penna"), mk("gomma", "🧽", "Gomma")) : h("div", { style: "display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin:8px 0" }, mk("muro", "✏️", "Muro"), mk("luce", "💡", "Punto luce"), mk("presa", "🔌", "Presa"), mk("int", "🎚️", "Interruttore"), mk("gomma", "🧽", "Gomma"));
+  setTool(FREE ? "penna" : "muro");
   const undo = () => { if (!hist.length) return; data = JSON.parse(hist.pop()); save(); draw(); };
-  const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [] }; save(); draw(); };
+  const clear = () => { if (!confirm("Svuotare tutto il disegno?")) return; snap0(); data = { walls: [], items: [], strokes: [] }; save(); draw(); };
   const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => draw()) : null; if (ro) ro.observe(cv); setTimeout(draw, 0);
-  return [h("h1", {}, "📐 " + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, cv, counts,
+  return [h("h1", {}, (FREE ? "🖊️ " : "📐 ") + row.title), h("div", { class: "row" }, h("span", { class: "muted" }, (row.clients && row.clients.name) || "Senza cliente"), status), bar, cv, counts,
+    !FREE && OWNER() ? h("button", { class: "primary", style: "width:100%;margin:0 0 8px", onclick: () => {
+      const n = (t) => data.items.filter((x) => x.t === t).length, its = [["luce", "Punto luce"], ["presa", "Presa"], ["int", "Interruttore"]].filter(([k]) => n(k)).map(([k, d]) => ({ d, q: n(k), u: "pz", p: "", s: "f" }));
+      S.draft.quoteFrom = { lock: true, client_id: row.client_id || null, title: row.title, job_id: null, items: its.length ? its : [{ d: "", q: 1, u: "pz", p: "", s: "f" }] }; go({ t: "quoteForm" });
+    } }, "📄 Crea il preventivo da questo disegno") : null,
     h("div", { class: "btns" }, h("button", { class: "secondary", onclick: undo }, "↩️ Annulla"), h("button", { class: "ghost", style: "color:#A32121", onclick: clear }, "Svuota"),
       h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare il disegno «" + row.title + "»?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "plans" }); } } }, "Elimina il disegno")),
-    h("p", { class: "muted", style: "font-size:12px" }, "Muro: trascina il dito (le linee vanno dritte). Punto luce, presa, interruttore: tocca dove vanno. Gomma: tocca l'elemento da togliere.")];
+    h("p", { class: "muted", style: "font-size:12px" }, FREE ? "Penna: disegna col dito. Gomma: tocca il tratto da togliere." : "Muro: trascina il dito (le linee vanno dritte). Punto luce, presa, interruttore: tocca dove vanno. Gomma: tocca l'elemento da togliere.")];
 }
 
 /* ---------- Appunti: un posto solo per scritti, foto e piante ---------- */
 async function notesView() {
   const rows = chk(await sb.from("floor_plans").select("id,title,kind,body,data,updated_at,clients(name)").order("updated_at", { ascending: false }).limit(300));
-  const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"] };
+  const K = { pianta: ["🏠", "Pianta"], scritto: ["✍️", "Scritto"], disegno: ["🖊️", "Disegno"], foto: ["📷", "Foto"] };
+  const photoIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) await addPhoto(f); } });
+  const addPhoto = async (f) => {
+    let id = null;
+    if (await attempt(async () => {
+      const bmp = await createImageBitmap(f), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82)), path = S.p.company_id + "/appunti/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "" + Math.random().toString(36).slice(2)) + ".jpg";
+      const up = await sb.storage.from("docs").upload(path, blob, { contentType: "image/jpeg" }); if (up.error) throw up.error;
+      id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Foto appunto", kind: "foto", data: { path }, created_by: S.p.id }).select("id").single()).id;
+    })) go({ t: "note", id });
+  };
+  const newDraw = async () => { let id = null; if (await attempt(async () => { id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Disegno", kind: "disegno", created_by: S.p.id }).select("id").single()).id; })) go({ t: "plan", id }); };
   const tile = (ic, t, sub, fn) => h("div", { class: "card tap", role: "button", tabindex: "0", style: "text-align:center;margin:0", onclick: fn }, h("div", { style: "font-size:26px" }, ic), h("strong", {}, t), h("div", { class: "muted", style: "font-size:12px" }, sub));
   const newText = async () => { let id = null; if (await attempt(async () => { id = chk(await sb.from("floor_plans").insert({ company_id: S.p.company_id, title: "Appunto", kind: "scritto", body: "", created_by: S.p.id }).select("id").single()).id; })) go({ t: "note", id }); };
-  const sum = (r) => r.kind === "pianta" ? "luci " + ((r.data && r.data.items) || []).filter((x) => x.t === "luce").length + " · prese " + ((r.data && r.data.items) || []).filter((x) => x.t === "presa").length : String(r.body || "").replace(/\s+/g, " ").slice(0, 70);
+  const sum = (r) => r.kind === "disegno" || r.kind === "foto" ? "" : r.kind === "pianta" ? "luci " + ((r.data && r.data.items) || []).filter((x) => x.t === "luce").length + " · prese " + ((r.data && r.data.items) || []).filter((x) => x.t === "presa").length : String(r.body || "").replace(/\s+/g, " ").slice(0, 70);
   return [h("h1", {}, "📒 Appunti"), h("p", { class: "muted" }, "Scrivi, fotografa o disegna. Tutto in un posto."),
     h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px" },
       tile("✍️", "Scrivi", "un appunto di testo", newText),
-      tile("📷", "Foto", "foglio scritto a penna", () => go({ t: "sketch" })),
-      tile("🏠", "Pianta casa", "muri, luci, prese", () => go({ t: "plans" }))),
+      tile("📷", "Foto", "foglio scritto a penna", () => photoIn.click()),
+      tile("🖊️", "Disegna", "a mano libera", newDraw),
+      tile("🏠", "Pianta casa", "muri, luci, prese", () => go({ t: "plans" }))), photoIn,
     h("h2", {}, rows.length ? "I tuoi appunti" : "Ancora nessun appunto"),
-    ...rows.map((r) => { const k = K[r.kind] || K.pianta; return h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: r.kind === "scritto" ? "note" : "plan", id: r.id }) },
+    ...rows.map((r) => { const k = K[r.kind] || K.pianta; return h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: r.kind === "scritto" || r.kind === "foto" ? "note" : "plan", id: r.id }) },
       h("div", { class: "row" }, h("strong", { style: "flex:1" }, k[0] + " " + r.title), h("span", { class: "badge" }, k[1])),
       h("div", { class: "muted", style: "font-size:13px" }, [(r.clients && r.clients.name) || "", sum(r), fDT(r.updated_at)].filter(Boolean).join(" · "))); })];
 }
 async function noteView(sub) {
   const row = chk(await sb.from("floor_plans").select("*").eq("id", sub.id).single());
+  const FOTO = row.kind === "foto";
   const status = h("span", { class: "muted", style: "font-size:12px" }, "Salvato"); let timer = null;
   const t = h("input", { value: row.title, placeholder: "Titolo", maxlength: "120" });
-  const b = h("textarea", { rows: "14", placeholder: "Scrivi qui il tuo appunto…", style: "margin-top:8px" }); b.value = row.body || "";
+  const b = h("textarea", { rows: FOTO ? "4" : "14", placeholder: FOTO ? "Una nota sulla foto (facoltativa)…" : "Scrivi qui il tuo appunto…", style: "margin-top:8px" }); b.value = row.body || "";
   const save = () => { status.textContent = "Salvo…"; clearTimeout(timer); timer = setTimeout(async () => { try { chk(await sb.from("floor_plans").update({ title: t.value.trim() || "Appunto", body: b.value, updated_at: new Date().toISOString() }).eq("id", row.id)); status.textContent = "Salvato"; } catch { status.textContent = "Non salvato: riprova"; } }, 700); };
   t.addEventListener("input", save); b.addEventListener("input", save);
-  return [h("h1", {}, "✍️ Appunto"), h("div", { class: "row" }, h("span", { class: "muted" }, "Si salva da solo"), status), t, b,
-    h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina"))];
+  let img = null;
+  if (FOTO && row.data && row.data.path) { const su = await sb.storage.from("docs").createSignedUrl(row.data.path, 3600); if (su.data && su.data.signedUrl) img = h("img", { src: su.data.signedUrl, alt: "", style: "width:100%;border-radius:10px;border:1px solid #DDE2E6;margin:8px 0" }); }
+  let rec = null, recOn = false;
+  const mic = h("button", { class: "secondary", style: "width:100%;margin-top:8px" }, "🎤 Detta a voce");
+  mic.onclick = async () => {
+    if (recOn) { try { rec.stop(); } catch { /* già fermo */ } return; }
+    if (!navigator.mediaDevices || !window.MediaRecorder) { alert("Il vocale qui non è disponibile: usa il microfono della tastiera."); return; }
+    let st; try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { alert("Microfono non consentito: attivalo nelle impostazioni."); return; }
+    const chunks = []; rec = new MediaRecorder(st); recOn = true; mic.textContent = "⏹ Sto ascoltando… tocca per finire"; mic.style.background = "#D32F2F"; mic.style.color = "#fff";
+    rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+    rec.onstop = async () => {
+      st.getTracks().forEach((x) => x.stop()); recOn = false; mic.style.background = ""; mic.style.color = "";
+      const blob = new Blob(chunks, { type: (rec && rec.mimeType) || "audio/webm" });
+      if (blob.size < 1500) { mic.textContent = "🎤 Detta a voce"; return; }
+      mic.textContent = "Sto capendo il vocale…"; mic.disabled = true;
+      try { const tx = await secVoice(blob); if (tx) { b.value = (b.value ? b.value.replace(/\s*$/, "") + "\n" : "") + tx; save(); } else alert("Non si sente niente, riprova."); }
+      catch (e2) { alert(String((e2 && e2.message) || e2)); }
+      mic.disabled = false; mic.textContent = "🎤 Detta a voce";
+    };
+    rec.start();
+  };
+  return [h("h1", {}, FOTO ? "📷 Foto" : "✍️ Appunto"), h("div", { class: "row" }, h("span", { class: "muted" }, "Si salva da solo"), status), t, img, b, mic,
+    FOTO ? h("button", { class: "secondary ai", style: "width:100%;margin-top:8px", onclick: () => go({ t: "sketch" }) }, "✨ Leggi e riordina con l'IA (materiale e schema)") : null,
+    h("div", { class: "btns", style: "margin-top:10px" }, h("button", { class: "ghost", style: "color:#A32121", onclick: async () => { if (confirm("Eliminare questo appunto?") && await attempt(async () => { if (FOTO && row.data && row.data.path) await sb.storage.from("docs").remove([row.data.path]).catch(() => {}); chk(await sb.from("floor_plans").delete().eq("id", row.id)); })) { S.stack.pop(); go({ t: "notes" }); } } }, "Elimina"))];
 }
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
