@@ -858,7 +858,7 @@ function menuGroups() {
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
-    ["Altro", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, (S.p && S.p.id === MAIL_ADMIN ? G("📧", "Caselle mail", "mail") : null), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
+    ["Altro", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("📧", "Caselle mail", "mail"), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
 const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
@@ -3384,7 +3384,6 @@ function mailAgo(iso) {
   return m < 1 ? "adesso" : m < 60 ? m + " minuti fa" : m < 1440 ? Math.round(m / 60) + " ore fa" : fDate(iso);
 }
 async function mailAccView() {
-  if (!S.p || S.p.id !== MAIL_ADMIN) return [h("h1", {}, "Caselle mail"), h("p", { class: "muted" }, "Pagina non disponibile.")];
   const box = h("div", {});
   async function draw() {
     const rows = chk(await sb.from("mail_accounts").select("id,provider,email,last_ok,last_error,created_at").order("created_at"));
@@ -3472,11 +3471,11 @@ async function mailAccView() {
   }
   await drawDue();
   return [h("h1", {}, "Caselle mail"),
-    h("p", {}, "La segretaria legge queste caselle ogni 5 minuti, divide le mail utili da quelle inutili, archivia le bolle e avvisa su Telegram per fisco, scadenze e clienti."),
+    h("p", {}, "Collega la tua posta: la segretaria la legge ogni 5 minuti e divide le mail utili da quelle inutili, trova le scadenze e prepara le bozze di risposta. Ognuno vede solo la propria posta, nessun altro la vede."),
     box,
     h("h2", {}, "Chiedi alla segretaria"), askBox,
     h("h2", {}, "Scadenze"), dueBox,
-    h("h2", {}, "Mail smistate"), h("p", { class: "muted" }, "Modalità prova: le vedi solo tu e non entrano in nessun'altra parte dell'app."), inbox,
+    h("h2", {}, "Mail smistate"), h("p", { class: "muted" }, "Le vedi solo tu."), inbox,
     h("h2", {}, "Aggiungi una casella"),
     h("label", { for: "m_p" }, "Tipo di posta"), sel,
     h("label", { for: "m_e" }, "Indirizzo mail"), h("input", { id: "m_e", type: "email", placeholder: "nome@azienda.it", autocapitalize: "none", autocomplete: "off" }),
