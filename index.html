@@ -5528,15 +5528,17 @@ async function docMulti(jobId) {
         body, srcs, h("p", { class: "muted", style: "font-size:12px;margin:10px 0 0" }, "Preso da internet: può sbagliare, controlla sulla bolla."),
         h("button", { type: "button", class: "secondary", style: "width:100%;margin-top:10px", onclick: () => ovDone(ov) }, "Chiudi")));
     ovOpen(ov);
-    Promise.race([aiCall({ task: "webinfo", desc: it.desc, supplier: x.party || "" }), new Promise((_, rej) => setTimeout(() => rej(new Error("il server non risponde (ci mette troppo)")), 45000))]).then((r) => {
-      body.textContent = (r && r.text) || "Non ho trovato niente di sicuro su questo articolo.";
-      if (r && r.src && r.src.length) srcs.replaceChildren("Fonti: ", ...r.src.map((u, i) => h("a", { href: u, target: "_blank", rel: "noopener", style: "margin-right:8px" }, (() => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "fonte " + (i + 1); } })())));
-    }).catch(async () => {
-      try {
-        const r2 = await Promise.race([aiCall({ task: "ask", context: "Nessun dato dell'azienda: rispondi con la tua conoscenza di materiale elettrico, in italiano.", question: "Su una bolla" + (x.party ? " del fornitore " + x.party : "") + " c'è la riga di articolo \"" + it.desc + "\" (sigla). Dimmi in breve cosa è, a cosa serve e le misure principali. Se non sei sicuro dillo." }), new Promise((_, rej) => setTimeout(() => rej(new Error("tempo scaduto")), 40000))]);
-        body.textContent = ((r2 && r2.text) || "Non so dirti di più su questo articolo.") + "\n\n(La ricerca in rete non ha funzionato: risposta dalla conoscenza dell'assistente, può essere meno precisa.)";
-      } catch (e2) { body.textContent = "Non sono riuscito a trovare informazioni: " + ((e2 && e2.message) || "errore") + ". Riprova tra poco."; }
-    });
+    const NOTE = "\n\n(Risposta dalla conoscenza dell'assistente, può essere meno precisa.)";
+    let webDone = false, webFailed = false, askText = "";
+    const tmo = (ms) => new Promise((_, rej) => setTimeout(() => rej(new Error("tempo scaduto")), ms));
+    Promise.race([aiCall({ task: "webinfo", desc: it.desc, supplier: x.party || "" }, 1), tmo(30000)]).then((r) => {
+      if (!(r && r.text)) throw new Error("vuoto");
+      webDone = true; body.textContent = r.text;
+      if (r.src && r.src.length) srcs.replaceChildren("Fonti: ", ...r.src.map((u, i) => h("a", { href: u, target: "_blank", rel: "noopener", style: "margin-right:8px" }, (() => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return "fonte " + (i + 1); } })())));
+    }).catch(() => { webFailed = true; if (!askText && !webDone) body.textContent = "Non sono riuscito a trovare informazioni su questo articolo. Riprova tra poco."; else if (askText && !webDone) body.textContent = askText + NOTE; });
+    Promise.race([aiCall({ task: "ask", context: "Nessun dato dell'azienda: rispondi con la tua conoscenza di materiale elettrico, in italiano.", question: "Su una bolla" + (x.party ? " del fornitore " + x.party : "") + " c'è la riga di articolo \"" + it.desc + "\" (sigla). Dimmi in breve cosa è, a cosa serve e le misure principali. Se non sei sicuro dillo." }), tmo(40000)]).then((r2) => {
+      askText = (r2 && r2.text) || ""; if (askText && !webDone) body.textContent = askText + NOTE + (webFailed ? "" : "\n\nCerco anche in rete per più dettagli…");
+    }).catch(() => { /* resta la ricerca in rete */ });
   }
   const dayCache = {};
   async function dayJobs(date) {
