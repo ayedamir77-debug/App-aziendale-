@@ -4880,7 +4880,9 @@ async function docsView() {
       h("div", { style: "height:10px;background:#EAEDEF;border-radius:6px;overflow:hidden;margin-top:6px" }, h("div", { style: "width:" + Math.min(100, Math.round(used / 10485.76)) + "%;height:100%;background:" + (used > 800 * 1048576 ? "#C0392B" : "#02175A") })),
       used > 800 * 1048576 ? h("p", { class: "muted", style: "margin:8px 0 0" }, "Sei vicino al limite del piano gratuito: scarica l'archivio ZIP e togli i file più vecchi.") : null) : null,
       OWNER() && unpaid > 0 ? h("div", { class: "note", style: "margin:0 0 12px" }, "Fatture da pagare: " + money(unpaid)) : null,
-      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docMulti" }) }, "+ Aggiungi (documento, foto o appunto)"), search2] : null,
+      h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => go({ t: "docMulti" }) }, "+ Aggiungi (documento, foto o appunto)"),
+      OWNER() ? (() => { const say = h("p", { class: "muted", style: "margin:6px 0 0" }), b = h("button", { class: "secondary", style: "width:100%;margin:0 0 6px", onclick: () => attempt(() => readOldPrices(b, say)) }, "💶 Leggi i prezzi dei documenti già caricati"); return h("div", { style: "margin:0 0 14px" }, b, say); })() : null,
+      search2] : null,
     body,
     null
   ];
@@ -5306,7 +5308,7 @@ async function docForm(jobId) {
       if (r.number) $("dn").value = String(r.number);
       if (r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date)) $("dd").value = r.date;
       if (r.amount != null && isFinite(Number(r.amount))) $("da").value = Number(r.amount);
-      items = ITEM_KINDS.includes(kind) && Array.isArray(r.items) ? r.items.filter((x) => x && x.desc).map((x) => ({ on: true, desc: String(x.desc), qty: x.qty != null && isFinite(Number(x.qty)) ? Number(x.qty) : null, unit: x.unit ? String(x.unit) : "" })) : [];
+      items = ITEM_KINDS.includes(kind) && Array.isArray(r.items) ? r.items.filter((x) => x && x.desc).map((x) => ({ on: true, desc: String(x.desc), qty: x.qty != null && isFinite(Number(x.qty)) ? Number(x.qty) : null, unit: x.unit ? String(x.unit) : "", price: prNum(x.price), total: prNum(x.total) })) : [];
       drawItems(); analyzed = true; upName();
       setSay("Letto con l'IA: " + KINDS[kind] + (r.party ? " · " + r.party : "") + (r.amount != null ? " · " + money(Number(r.amount)) : "") + (items.length ? " · " + items.length + " righe" : "") + ". Controlla sempre i dati prima di salvare.");
       return true;
@@ -5357,13 +5359,13 @@ async function docForm(jobId) {
         const path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
         const up = await sb.storage.from("docs").upload(path, f, { contentType: f.type || "application/octet-stream" });
         if (up.error) throw up.error;
-        const chosen = items.filter((x) => x.on && String(x.desc).trim()).map((x) => ({ desc: String(x.desc).trim(), qty: x.qty != null && isFinite(x.qty) ? x.qty : null, unit: String(x.unit || "").trim() }));
+        const chosen = items.filter((x) => x.on && String(x.desc).trim()).map((x) => ({ desc: String(x.desc).trim(), qty: x.qty != null && isFinite(x.qty) ? x.qty : null, unit: String(x.unit || "").trim(), price: prNum(x.price), total: prNum(x.total) }));
         const row = { company_id: S.p.company_id, job_id: $("dj").value || null, kind: m.kind, title: name, counterparty: m.party || null, doc_number: m.number || null,
           amount: m.amount, doc_date: m.date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id, ocr_text: ocrText ? ocrText.slice(0, 20000) : null };
         let ins = await sb.from("documents").insert(chosen.length ? { ...row, items: chosen } : row).select("id").single();
         if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();   // database non ancora aggiornato
         if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
-        const full = items.filter((x) => x.on && String(x.desc).trim()).map((x) => ({ desc: String(x.desc).trim(), qty: x.qty != null && isFinite(x.qty) ? x.qty : null, unit: String(x.unit || "").trim(), job: x.job || "" }));
+        const full = items.filter((x) => x.on && String(x.desc).trim()).map((x) => ({ desc: String(x.desc).trim(), qty: x.qty != null && isFinite(x.qty) ? x.qty : null, unit: String(x.unit || "").trim(), price: prNum(x.price), total: prNum(x.total), job: x.job || "" }));
         const toStk = full.filter((x) => x.job === "__stock");
         if (toStk.length) { try { await addToStock(toStk); } catch (er) { alert("Documento salvato, ma non sono riuscito a mettere il materiale in magazzino: " + translate(er.message || String(er))); } }
         const toJob = full.filter((x) => x.job !== "__stock" && (x.job || ($("mj") && $("mj").checked && $("dj").value))).map((x) => ({ job_id: x.job || $("dj").value, company_id: S.p.company_id, description: x.desc, quantity: x.qty, unit: x.unit || null, added_by: S.p.id }));
@@ -5400,6 +5402,39 @@ async function smartKind(blob, mime) {
 }
 
 /* ---------- Aggiungi: più file insieme, l'IA riconosce ognuno ---------- */
+/* rilegge i documenti già salvati per aggiungere il prezzo a ogni riga (una volta sola per documento) */
+async function readOldPrices(btn, say) {
+  const KS = ["bolla", "fattura", "scontrino", "preventivo"];
+  const rows = chk(await sb.from("documents").select("id,kind,file_path,mime,file_name,items,doc_date").in("kind", KS).not("file_path", "is", null).order("doc_date", { ascending: false, nullsFirst: false }).limit(1000));
+  const todo = rows.filter((d) => Array.isArray(d.items) && d.items.some((x) => x && x.desc) && !d.items.some((x) => x && Object.prototype.hasOwnProperty.call(x, "price")));
+  if (!todo.length) { say.textContent = "Nessun documento da rileggere: i prezzi sono già stati letti."; return; }
+  if (!confirm("Rileggo " + todo.length + " documenti con l'IA per leggere i prezzi delle righe (circa " + Math.max(1, Math.round(todo.length * 0.4)) + " minuti, usa l'IA a pagamento). Lasciare aperta l'app. Vuoi procedere?")) return;
+  btn.disabled = true; let ok = 0, fail = 0, withP = 0;
+  const norm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();
+  for (let i = 0; i < todo.length; i++) {
+    const d = todo[i]; say.textContent = "Leggo i prezzi… " + (i + 1) + " di " + todo.length;
+    try {
+      const dl = await sb.storage.from("docs").download(d.file_path); if (dl.error) throw dl.error;
+      const isP = d.mime === "application/pdf" || /\.pdf$/i.test(d.file_name || d.file_path);
+      const f = isP ? dl.data : await prepFile(new File([dl.data], d.file_name || "doc.jpg", { type: d.mime || dl.data.type || "image/jpeg" }));
+      const r = await aiReadFile(f, isP ? "application/pdf" : (f.type || "image/jpeg"));
+      const got = (Array.isArray(r.items) ? r.items : []).filter((x) => x && x.desc);
+      const used = new Set();
+      const items = d.items.map((it, k) => {
+        if (!it || !it.desc) return it;
+        let j = got.findIndex((g, gi) => !used.has(gi) && norm(g.desc) === norm(it.desc));
+        if (j < 0 && got.length === d.items.length && !used.has(k)) j = k;
+        if (j >= 0) used.add(j);
+        const g = j >= 0 ? got[j] : null;
+        return { ...it, price: g ? prNum(g.price) : null, total: g ? prNum(g.total) : null };
+      });
+      if (items.some((x) => x && x.price != null)) withP++;
+      chk(await sb.from("documents").update({ items }).eq("id", d.id)); ok++;
+    } catch { fail++; }
+  }
+  btn.disabled = false;
+  say.textContent = "Fatto: " + ok + " documenti riletti, " + withP + " con prezzi" + (fail ? ", " + fail + " non riusciti (puoi ripetere: salto quelli già fatti)" : "") + ".";
+}
 async function docMulti(jobId) {
   const [jobs, clients] = await Promise.all([
     sb.from("jobs").select("id,title,start_at,clients(name)").order("start_at", { ascending: false, nullsFirst: false }).limit(300).then(chk),
@@ -5421,7 +5456,7 @@ async function docMulti(jobId) {
       if (!kind) { const isP = f.type === "application/pdf" || /\.pdf$/i.test(x.f.name); const k2 = await smartKind(f, isP ? "application/pdf" : (f.type || "image/jpeg")); if (k2 && DK.includes(k2)) kind = k2; else if (!k2 && !isP && !r.party && !r.number && r.amount == null) kind = "foto"; }
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
-      x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "" })) : [];
+      x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "", price: prNum(i.price), total: prNum(i.total) })) : [];
       x.st = "ok";
     } catch (e) { x.kind = x.kind || ""; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
   }
@@ -5486,7 +5521,7 @@ async function docMulti(jobId) {
         const path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
         const up = await sb.storage.from("docs").upload(path, f, { contentType: f.type || "application/octet-stream" });
         if (up.error) throw up.error;
-        const chosen = x.items.filter((i) => i.desc).map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit || "" }));
+        const chosen = x.items.filter((i) => i.desc).map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit || "", price: prNum(i.price), total: prNum(i.total) }));
         const row = { company_id: S.p.company_id, job_id: jid, kind: m.kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount, doc_date: m.date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id };
         let ins = await sb.from("documents").insert(chosen.length ? { ...row, items: chosen } : row).select("id").single();
         if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();
@@ -5568,6 +5603,7 @@ const co = () => S.p.companies || {};
 const hasVat = () => !!co().tax_regime && co().tax_regime !== "forfettario";
 const num = (v) => { const n = parseFloat(String(v == null ? "" : v).replace(",", ".")); return isFinite(n) ? n : 0; };
 const r2 = (n) => Math.round(n * 100) / 100;
+const prNum = (v) => { if (v == null || v === "") return null; const n = Number(String(v).replace(",", ".")); return isFinite(n) && n >= 0 ? n : null; };
 const isoDay = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 10); };
 const dd = (s) => new Date(s + "T12:00:00");
 const fDay = (s) => (s ? dd(s).toLocaleDateString("it-IT") : "");

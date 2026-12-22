@@ -10,11 +10,14 @@ const cors = {
 };
 const json = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...cors, "Content-Type": "application/json" } });
 
-const DOC_PROMPT = (own: string) => `Leggi questo documento italiano (bolla, fattura, preventivo, scontrino, conformità, contratto o altro).
+const DOC_PROMPT = (own: string) => `Leggi questo documento italiano (bolla, fattura, preventivo, scontrino, conformità, contratto, schema tecnico, manuale o altro).
 La nostra azienda si chiama "${own}": la controparte è l'ALTRA azienda o persona, non noi.
+Regola importante per bolle (DDT), fatture e scontrini ricevuti: la controparte è chi EMETTE il documento (il mittente/fornitore, il cui nome e logo sono in intestazione in alto), NON il destinatario o l'indirizzo di consegna. Se il nome "${own}" compare come destinatario/cliente, non è la controparte: cerca l'emittente (spesso è indicato anche da logo, sigla o dati di partita IVA in alto o in basso).
 Rispondi SOLO con un oggetto JSON, senza testo prima o dopo, con queste chiavi:
-{"kind":"bolla|fattura|preventivo|scontrino|conformita|contratto|altro","party":"nome della controparte o null","number":"numero documento o null","date":"AAAA-MM-GG o null","amount":numero del totale documento in euro o null,"items":[{"desc":"descrizione articolo","qty":numero o null,"unit":"unità o null"}]}
-In "items" metti le righe di materiale (solo per bolle, fatture, scontrini, preventivi); non inventare nulla che non sia scritto.`;
+{"kind":"bolla|fattura|preventivo|scontrino|conformita|contratto|schema|manuale|appunto|altro","party":"nome della controparte o null","number":"numero documento o null","date":"AAAA-MM-GG o null","amount":numero del totale documento in euro o null,"items":[{"desc":"descrizione articolo","qty":numero o null,"unit":"unità o null","price":prezzo unitario in euro o null,"total":importo della riga in euro o null}]}
+"schema" = disegno tecnico, schema elettrico o di montaggio; "manuale" = manuale, scheda tecnica, datasheet, catalogo o certificato di un prodotto (party = il produttore); "appunto" = note o liste scritte a mano.
+In "items" metti le righe di materiale (solo per bolle, fatture, scontrini, preventivi); non inventare nulla che non sia scritto.
+Prezzi: "price" è il prezzo unitario scritto sulla riga (come stampato, anche se c'è uno sconto indicato a parte), "total" è l'importo della riga. Compila solo ciò che è scritto: se la riga non ha prezzi (come in molte bolle), metti null; non calcolare e non stimare. Numeri con il punto decimale (12.50), senza simbolo € e senza separatore delle migliaia.`;
 
 async function askClaude(content: unknown[], system: string, maxTokens: number) {
   const key = Deno.env.get("ANTHROPIC_API_KEY");
@@ -31,19 +34,26 @@ async function askClaude(content: unknown[], system: string, maxTokens: number) 
 async function askGemini(parts: unknown[], system: string, asJson: boolean) {
   const key = Deno.env.get("GEMINI_API_KEY");
   if (!key) throw new Error("Chiave Gemini non configurata su Supabase");
-  const model = Deno.env.get("GEMINI_MODEL") || "gemini-3.8-flash";
-  const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: "user", parts }],
-      generationConfig: asJson ? { responseMimeType: "application/json" } : {},
-    }),
-  });
-  const j = await r.json();
-  if (!r.ok) throw new Error(j?.error?.message || "Errore Gemini");
-  return (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
+  // Modelli provati in ordine: se uno non c'è più o è sovraccarico si passa al successivo
+  const models = [Deno.env.get("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"].filter((m, i, a) => m && a.indexOf(m) === i) as string[];
+  let lastErr = "Errore Gemini";
+  for (const model of models) {
+    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts }],
+        generationConfig: asJson ? { responseMimeType: "application/json" } : {},
+      }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
+    lastErr = j?.error?.message || "Errore Gemini";
+    if (![400, 404, 429, 500, 503].includes(r.status)) break;
+    if (r.status === 400 && !/model|not found|no longer|deprecated/i.test(lastErr)) break;
+  }
+  throw new Error(lastErr);
 }
 const parseJson = (t: string) => {
   const m = t.match(/\{[\s\S]*\}/);
@@ -80,7 +90,7 @@ Deno.serve(async (req) => {
         const block = mime === "application/pdf"
           ? { type: "document", source: { type: "base64", media_type: mime, data: b64 } }
           : { type: "image", source: { type: "base64", media_type: mime, data: b64 } };
-        text = await askClaude([block, { type: "text", text: DOC_PROMPT(own) }], system, 2000);
+        text = await askClaude([block, { type: "text", text: DOC_PROMPT(own) }], system, 4000);
       }
       return json(parseJson(text));
     }
@@ -164,3 +174,4 @@ Rispondi SOLO con JSON: {"title": string|null, "sections":[{"title":string,"line
     return json({ error: String((e as Error).message || e) }, 500);
   }
 });
+
