@@ -3451,21 +3451,24 @@ async function secView() {
   const bub = (m) => m.file ? h("a", { href: m.file.url, target: "_blank", rel: "noopener", style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;line-height:1.4;background:#fff;color:#02175A;border:1px solid #02175A;text-decoration:none;word-break:break-all" }, "📎 " + m.file.name) : h("div", { style: "max-width:85%;padding:9px 12px;border-radius:14px;font-size:16px;line-height:1.45;white-space:pre-wrap;" + (m.me ? "align-self:flex-end;background:#02175A;color:#fff" : "align-self:flex-start;background:#EEF1F6;color:#0F1A2B") }, m.t);
   const down = () => { box.scrollTop = box.scrollHeight; };
   const add = (m) => { SEC.chat.push(m); box.appendChild(bub(m)); down(); };
+  SEC.addFn = add;
   if (!SEC.chat.length) SEC.chat.push({ t: "Ciao, sono la Segretaria. Chiedimi di lavori, clienti, ore, materiale, ferie o magazzino. Posso anche mandarti bolle e documenti, segnare cose (ti chiedo sempre conferma) e ricordarti le cose." + (OWNER() ? " Posso anche dirti quali fatture sono da saldare." : ""), me: false });
   SEC.chat.forEach((m) => box.appendChild(bub(m)));
+  if (SEC.busy) { const wb = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(wb); SEC.wEl = wb; }
   const inp = h("input", { type: "text", placeholder: "Cerca o chiedi qualcosa", style: "flex:1;min-width:0;margin:0;height:46px;border-radius:23px;padding:0 16px;font-size:16px" });
-  let busy = false;
+  let busy = !!SEC.busy;
+  const setBusy = (v) => { busy = v; SEC.busy = v; };
   const res = h("div", { style: "flex:1;overflow-y:auto;display:none;padding:4px 2px;min-height:0" });
   const showChat = () => { res.style.display = "none"; box.style.display = "flex"; };
   const ask = async (q0) => {
     const q = String(q0 || "").trim(); if (!q || busy) return;
-    showChat(); busy = true; inp.value = ""; secLearn(q); add({ t: q, me: true });
-    const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); down();
+    showChat(); setBusy(true); inp.value = ""; secLearn(q); add({ t: q, me: true });
+    const w = h("div", { style: "align-self:flex-start;max-width:85%;padding:9px 12px;border-radius:14px;font-size:15px;background:#EEF1F6;color:#5B6678" }, "Sto scrivendo…"); box.appendChild(w); SEC.wEl = w; down();
     if (APPT_NEW.test(q) || APPT_ASK.test(q)) {
       try {
         const ap = APPT_NEW.test(q) ? await apptFromText(q) : null;
         if (ap && !isNaN(ap.start)) {
-          w.remove(); busy = false;
+          w.remove(); setBusy(false);
           const lab = ap.start.toLocaleString("it-IT", { weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }), remT = APREM.filter((x) => ap.remind.includes(x[0])).map((x) => x[1].replace(/^☀️ /, "")).join(", ") || "nessun avviso";
           const cardEl = h("div", { class: "card", style: "align-self:stretch;border-left:5px solid #7A3FF2;margin:0" }, h("strong", {}, "🔔 Segno questo appuntamento?"), h("div", { style: "margin-top:4px" }, ap.title), h("div", { class: "muted" }, lab + " · avvisi: " + remT),
             h("div", { style: "display:flex;gap:8px;margin-top:10px" },
@@ -3473,12 +3476,12 @@ async function secView() {
               h("button", { class: "secondary", style: "flex:1;margin:0", onclick: () => cardEl.remove() }, "No")));
           box.appendChild(cardEl); down(); return;
         }
-        if (APPT_ASK.test(q)) { const t = await apptAnswer(q); w.remove(); add({ t: t || "Non trovo appuntamenti.", me: false }); busy = false; return; }
+        if (APPT_ASK.test(q)) { const t = await apptAnswer(q); w.remove(); add({ t: t || "Non trovo appuntamenti.", me: false }); setBusy(false); return; }
       } catch (e) { /* ripiego: risponde la Segretaria normale */ }
     }
-    try { const ms = await secChat(q); w.remove(); if (!ms.length) add({ t: "Nessuna risposta.", me: false }); for (const m of ms) add(m.file ? { file: m.file, me: false } : { t: m.t, me: false }); }
-    catch (e) { w.remove(); add({ t: String((e && e.message) || e), me: false }); }
-    busy = false;
+    try { const ms = await secChat(q); if (SEC.wEl) SEC.wEl.remove(); const ad = SEC.addFn || add; if (!ms.length) ad({ t: "Nessuna risposta.", me: false }); for (const m of ms) ad(m.file ? { file: m.file, me: false } : { t: m.t, me: false }); }
+    catch (e) { if (SEC.wEl) SEC.wEl.remove(); (SEC.addFn || add)({ t: String((e && e.message) || e), me: false }); }
+    SEC.wEl = null; setBusy(false);
   };
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); ask(inp.value); } });
   inp.addEventListener("input", () => {
@@ -3511,9 +3514,9 @@ async function secView() {
       st.getTracks().forEach((x) => x.stop()); recOn = false; mic.textContent = "🎤"; mic.style.background = "#FFB400"; mic.style.color = "#02175A";
       const blob = new Blob(chunks, { type: (rec && rec.mimeType) || "audio/webm" });
       if (blob.size < 1500) { inp.placeholder = "Scrivi una domanda"; return; }
-      inp.placeholder = "Sto capendo il vocale…"; busy = true;
-      try { const tx = await secVoice(blob); busy = false; inp.placeholder = "Scrivi una domanda"; if (tx) ask(tx); else add({ t: "Non si sente niente nel vocale, riprova.", me: false }); }
-      catch (e) { busy = false; inp.placeholder = "Scrivi una domanda"; add({ t: String((e && e.message) || e), me: false }); }
+      inp.placeholder = "Sto capendo il vocale…"; setBusy(true);
+      try { const tx = await secVoice(blob); setBusy(false); inp.placeholder = "Scrivi una domanda"; if (tx) ask(tx); else add({ t: "Non si sente niente nel vocale, riprova.", me: false }); }
+      catch (e) { setBusy(false); inp.placeholder = "Scrivi una domanda"; add({ t: String((e && e.message) || e), me: false }); }
     };
     rec.start();
   };
