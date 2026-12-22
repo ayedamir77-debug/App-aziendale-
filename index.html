@@ -5465,6 +5465,23 @@ async function docMulti(jobId) {
       if (m) x.dup = { t: m.title || "", d: m.doc_date || "" };
     } catch { /* se il controllo non riesce, non blocco */ }
   }
+  let knownParties = null;
+  const pCore = (n) => normTxt(n).replace(/\b(spa|s p a|srl|s r l|snc|s n c|sas|s a s|srls|sa|ditta|societa|soc)\b/g, " ").replace(/\s+/g, " ").trim();
+  async function partyFix(x) {
+    const raw = String(x.party || "").trim(); if (!raw) return;
+    const key = "aliasP_" + (S.p && S.p.company_id), core = pCore(raw); if (!core) return;
+    let memo = {}; try { memo = JSON.parse(localStorage.getItem(key) || "{}"); } catch { memo = {}; }
+    if (memo[core] && memo[core] !== "=") { x.party = memo[core]; return; }
+    if (memo[core] === "=") return;
+    if (!knownParties) { knownParties = new Map(); try { const r = await sb.from("documents").select("counterparty").not("counterparty", "is", null).limit(3000); for (const d of r.data || []) { const n = String(d.counterparty).trim(); if (n) knownParties.set(n, (knownParties.get(n) || 0) + 1); } } catch { /* senza elenco non chiedo */ } }
+    if (knownParties.has(raw)) return;
+    const mine = core.split(" "); let best = null;
+    for (const [n, cnt] of knownParties) { const c = pCore(n); if (!c || c === core) { if (c === core && (!best || cnt > best.cnt)) best = { n, cnt }; continue; } const o = c.split(" "), a = o.length <= mine.length ? o : mine, b = o.length <= mine.length ? mine : o; if (a.every((w, i) => w === b[i]) && (!best || cnt > best.cnt)) best = { n, cnt }; }
+    if (!best) return;
+    const same = confirm("Nella bolla c'è scritto \"" + raw + "\".\nÈ lo stesso di \"" + best.n + "\" che hai già?\n\nOK = sì, è lo stesso (lo ricordo)\nAnnulla = no, è un altro");
+    memo[core] = same ? best.n : "="; try { localStorage.setItem(key, JSON.stringify(memo)); } catch { /* ok */ }
+    if (same) x.party = best.n;
+  }
   async function readOne(x) {
     x.st = "read"; draw();
     try {
@@ -5476,6 +5493,7 @@ async function docMulti(jobId) {
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
       x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "", price: prNum(i.price), total: prNum(i.total) })) : [];
+      try { await partyFix(x); } catch { /* ok */ }
       x.st = "ok"; await dupCheck(x);
     } catch (e) { x.kind = x.kind || ""; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
   }
