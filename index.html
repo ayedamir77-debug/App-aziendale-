@@ -2247,12 +2247,14 @@ async function assetsView() {
   return [h("h1", {}, title), h("button", { class: "primary", style: "margin-top:0", onclick: () => go(S.asCli && S.asCli !== "__none" ? { t: "assetForm", client_id: S.asCli, lock: true } : { t: "assetForm" }) }, "+ Nuovo impianto"), h("div", { style: "margin-top:12px" }, q), h("div", { style: "margin-top:12px" }, list)];
 }
 async function assetForm(sub) {
-  const [a, clients] = await Promise.all([sub.id ? sb.from("assets").select("*").eq("id", sub.id).single().then(chk) : Promise.resolve({}), sb.from("clients").select("id,name").order("name").then(chk)]);
+  const [a, clients, jobsAll] = await Promise.all([sub.id ? sb.from("assets").select("*").eq("id", sub.id).single().then(chk) : Promise.resolve({}), sb.from("clients").select("id,name").order("name").then(chk), sb.from("jobs").select("id,title,status,client_id,clients(name)").order("created_at", { ascending: false }).limit(500).then(chk).catch(() => [])]);
+  const cid0 = a.client_id || sub.client_id || "", jobsFor = cid0 ? jobsAll.filter((j) => j.client_id === cid0 || j.id === a.job_id) : jobsAll;
   const sec = h("input", { id: "a_s", type: "password", value: a.secret || "", autocomplete: "off" });
   return [h("h1", {}, sub.id ? "Impianto" : "Nuovo impianto"),
     h("div", { class: "note", style: "margin-top:0" }, "Attenzione: tutto quello che scrivi qui è visibile a tutti i colleghi dell'azienda."),
     h("label", { for: "a_t" }, "Nome impianto"), h("input", { id: "a_t", value: a.title || "", placeholder: "Es. Villa Rossi – Home Assistant" }),
     h("label", { for: "a_c" }, "Cliente"), (sub.lock && (a.client_id || sub.client_id)) ? [h("div", { class: "card", style: "margin:0" }, h("strong", {}, (clients.find((c) => c.id === (a.client_id || sub.client_id)) || {}).name || "Cliente")), h("input", { type: "hidden", id: "a_c", value: a.client_id || sub.client_id })] : h("select", { "data-pk": "cli", id: "a_c" }, h("option", { value: "" }, "— nessuno —"), clients.map((c) => h("option", { value: c.id, selected: (a.client_id || sub.client_id) === c.id }, c.name))),
+    h("label", { for: "a_j" }, "Lavoro"), h("select", { "data-pk": "job", id: "a_j" }, h("option", { value: "" }, "— nessun lavoro —"), ...jobOpts(jobsFor, a.job_id || "")),
     h("label", { for: "a_u" }, "Indirizzo / IP / link di accesso"), h("input", { id: "a_u", value: a.address_url || "", placeholder: "http://192.168.1.10:8123" }),
     h("label", { for: "a_n" }, "Utente"), h("input", { id: "a_n", value: a.username || "", autocomplete: "off" }),
     h("label", { for: "a_s" }, "Password"), sec, h("button", { class: "ghost", onclick: (e) => { sec.type = sec.type === "password" ? "text" : "password"; e.target.textContent = sec.type === "password" ? "Mostra password" : "Nascondi password"; } }, "Mostra password"),
@@ -2282,7 +2284,7 @@ async function assetForm(sub) {
     })(),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
       const title = $("a_t").value.trim(); if (!title) throw new Error("Scrivi il nome dell'impianto");
-      const row = { title, client_id: $("a_c").value || null, address_url: $("a_u").value.trim() || null, username: $("a_n").value.trim() || null, secret: $("a_s").value || null, notes: $("a_o").value.trim() || null };
+      const row = { title, client_id: $("a_c").value || null, job_id: ($("a_j") && $("a_j").value) || null, address_url: $("a_u").value.trim() || null, username: $("a_n").value.trim() || null, secret: $("a_s").value || null, notes: $("a_o").value.trim() || null };
       if (sub.id) chk(await sb.from("assets").update(row).eq("id", sub.id)); else chk(await sb.from("assets").insert({ ...row, company_id: S.p.company_id })); });
       if (ok) back(); else e.target.disabled = false; } }, "Salva"),
     sub.id ? delBtn("Eliminare questa scheda?", async () => { chk(await sb.from("assets").delete().eq("id", sub.id)); }) : null];
