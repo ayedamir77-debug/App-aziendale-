@@ -4868,6 +4868,13 @@ async function docsView() {
   } else {
     const [supP, jP] = String(S.docSup || "").split("\u0002"), sup = dc !== "fix" && SUPK.includes(dc) ? (supP || null) : null, jsel = dc === "fix" ? null : SUPK.includes(dc) ? (jP === undefined ? null : jP) : (S.docSup || null);
     let ds = inYear(sup ? ds0.filter((d) => supKey(d) === sup) : ds0);
+    if (S.docFilKey !== (sup || "")) { S.docFilKey = sup || ""; S.docFrom = ""; S.docTo = ""; }
+    if (sup && (S.docFrom || S.docTo)) { const f0 = S.docFrom || "", t0 = S.docTo || ""; ds = ds.filter((d) => { const dd = String(d.doc_date || d.created_at || "").slice(0, 10); return (!f0 || dd >= f0) && (!t0 || dd <= t0); }); }
+    const dateBar = () => h("div", { style: "margin:0 0 10px" }, h("div", { class: "muted", style: "font-size:13px;margin-bottom:4px" }, "Filtra per data:"),
+      h("div", { style: "display:flex;gap:6px;align-items:center" },
+        h("span", { class: "muted", style: "font-size:13px" }, "Dal"), h("input", { type: "date", value: S.docFrom || "", "aria-label": "Dal giorno", style: "flex:1;min-width:0;height:40px", onchange: (e) => { S.docFrom = e.target.value; render(); } }),
+        h("span", { class: "muted", style: "font-size:13px" }, "al"), h("input", { type: "date", value: S.docTo || "", "aria-label": "Al giorno", style: "flex:1;min-width:0;height:40px", onchange: (e) => { S.docTo = e.target.value; render(); } })),
+      S.docFrom || S.docTo ? h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:6px" }, h("span", { class: "muted", style: "font-size:13px;flex:1" }, ds.length + (ds.length === 1 ? " documento" : " documenti") + " in questo periodo"), h("button", { class: "ghost", style: "height:34px;padding:0 12px;margin:0", onclick: () => { S.docFrom = ""; S.docTo = ""; render(); } }, "✕ Togli filtro")) : null);
     const title = dc === "fix" ? "⚠️ Da sistemare" : KIC[dc] + " " + KPL[dc];
     let head;
     if (sup) {
@@ -4880,6 +4887,7 @@ async function docsView() {
           const blob = await new Promise((r) => cv.toBlob(r, "image/png")), path = S.p.company_id + "/lib/logo_" + sup.replace(/\s+/g, "-") + ".png";
           await sb.storage.from("docs").remove([path]).catch(() => {}); const up = await sb.storage.from("docs").upload(path, blob, { contentType: "image/png" }); if (up.error) throw up.error; }); render(); }; inp.click(); } }, lg ? "🖼️ Cambia il logo" : "🖼️ Metti il logo (dalla galleria)") : null];
     } else head = [back(() => back0(), "Documenti"), h("h1", { style: "margin-top:0" }, title)];
+    if (sup) head.push(dateBar());
     const yb = yearBar(sup ? ds0.filter((d) => supKey(d) === sup) : ds0), lim = S.docLim || 10;
     const grp = {}; for (const d of ds) { const jt = d.jobs ? d.jobs.title : d.vehicle_id ? "\u0003" + d.vehicle_id : docSplit(d) ? "\u0001" : "\u0000"; (grp[jt] = grp[jt] || []).push(d); }
     const jk = Object.keys(grp).sort((x, y) => (y === "\u0000") - (x === "\u0000") || (y === "\u0001") - (x === "\u0001") || x.localeCompare(y, "it"));
