@@ -36,7 +36,7 @@ async function askGemini(parts: unknown[], system: string, asJson: boolean) {
   if (!key) throw new Error("Chiave Gemini non configurata su Supabase");
   // Modelli provati in ordine: se uno non c'è più o è sovraccarico si passa al successivo
   const models = [Deno.env.get("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"].filter((m, i, a) => m && a.indexOf(m) === i) as string[];
-  let lastErr = "Errore Gemini";
+  let lastErr = "Errore Gemini", realErr = "";
   for (const model of models) {
     const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
       method: "POST",
@@ -50,10 +50,11 @@ async function askGemini(parts: unknown[], system: string, asJson: boolean) {
     const j = await r.json().catch(() => ({}));
     if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
     lastErr = j?.error?.message || "Errore Gemini";
+    if (!/no longer available|not found|is not supported/i.test(lastErr)) realErr = model + " (" + r.status + "): " + lastErr;
     if (![400, 404, 429, 500, 503].includes(r.status)) break;
     if (r.status === 400 && !/model|not found|no longer|deprecated/i.test(lastErr)) break;
   }
-  throw new Error(lastErr);
+  throw new Error(realErr || lastErr);
 }
 const parseJson = (t: string) => {
   const m = t.match(/\{[\s\S]*\}/);
