@@ -38,21 +38,25 @@ async function askGemini(parts: unknown[], system: string, asJson: boolean) {
   const models = [Deno.env.get("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-2.5-flash"].filter((m, i, a) => m && a.indexOf(m) === i) as string[];
   let lastErr = "Errore Gemini", realErr = "";
   for (const model of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: system }] },
-        contents: [{ role: "user", parts }],
-        generationConfig: asJson ? { responseMimeType: "application/json" } : {},
-      }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
-    lastErr = j?.error?.message || "Errore Gemini";
-    if (!/no longer available|not found|is not supported/i.test(lastErr)) realErr = model + " (" + r.status + "): " + lastErr;
-    if (![400, 404, 429, 500, 503].includes(r.status)) break;
-    if (r.status === 400 && !/model|not found|no longer|deprecated/i.test(lastErr)) break;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          systemInstruction: { parts: [{ text: system }] },
+          contents: [{ role: "user", parts }],
+          generationConfig: asJson ? { responseMimeType: "application/json" } : {},
+        }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("");
+      lastErr = j?.error?.message || "Errore Gemini";
+      if (!/no longer available|not found|is not supported/i.test(lastErr)) realErr = model + " (" + r.status + "): " + lastErr;
+      if ((r.status === 429 || r.status === 503) && attempt < 2) { await new Promise((res) => setTimeout(res, 4000 + attempt * 6000)); continue; }
+      if (![400, 404, 429, 500, 503].includes(r.status)) throw new Error(realErr || lastErr);
+      if (r.status === 400 && !/model|not found|no longer|deprecated/i.test(lastErr)) throw new Error(realErr || lastErr);
+      break;
+    }
   }
   throw new Error(realErr || lastErr);
 }

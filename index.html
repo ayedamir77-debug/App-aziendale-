@@ -5476,7 +5476,7 @@ async function docMulti(jobId) {
   }
   async function readAll() {
     if (reading) return; reading = true;
-    try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); draw(); } } finally { reading = false;
+    try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); for (let t = 0; t < 2 && x.st === "err" && /troppe|quota|rate|429|exceed|overload|sovraccaric|unavailable|high demand|503/i.test(x.err || ""); t++) { await new Promise((r) => setTimeout(r, 10000)); await readOne(x); } draw(); await new Promise((r) => setTimeout(r, 800)); } } finally { reading = false;
       files.forEach((x, i) => { const p = files[i - 1]; if (i > 0 && p && x.join === undefined && x.url && p.url && x.st === "ok" && p.st === "ok" && x.kind === p.kind && x.number && x.number === p.number) x.join = true; if (x.join === true && x.dup && x.dup.here) x.dup = null; });
       draw(); }
   }
