@@ -4,7 +4,7 @@
 // Segreto su Supabase: TELEGRAM_BOT_TOKEN. Webhook: aprire una volta <url funzione>?setup=1
 // deno-lint-ignore-file no-explicit-any
 import { priceBlock } from "./price.ts";
-import { callAI } from "./ai.ts";
+import { callAI, askWeb } from "./ai.ts";
 
 const SYSTEM = `Sei la segretaria di un'azienda di impianti elettrici e fotovoltaici e stai chattando con un collega (su Telegram o nell'app). Parla come una persona vera, in italiano, in modo naturale, diretto e cordiale, con frasi brevi (di solito 1-3 righe). Regole:
 - Sei sempre disponibile, a qualsiasi ora, e non ti stanchi mai. Non dire mai che è tardi, che sei stanca o che è ora di riposare, e non rimandare a "domani" o a "dopo": rispondi subito e per intero a ogni domanda.
@@ -440,7 +440,7 @@ export async function converse(sb: any, out: Out, chat: number, p: any, c: any, 
   ]);
   const conv = (hist.data || []).reverse().map((x: { role: string; body: string }) => `${x.role === "user" ? first : "Tu"}: ${x.body}`).join("\n");
   const msg = text === "/start" ? "Ciao" : text.slice(0, 1000);
-  let priceTxt = ""; try { priceTxt = await priceBlock({ loadRules, callAI, romeNow }, sb, c, p.company_id, chat, full, msg, conv); } catch { priceTxt = ""; }
+  let priceTxt = ""; try { priceTxt = await priceBlock({ loadRules, callAI, romeNow, askWeb }, sb, c, p.company_id, chat, full, msg, conv); } catch { priceTxt = ""; }
   const prompt = `Dati dell'azienda:\n${ctxR.text}\n\nStai chattando con ${p.full_name}${full ? " (accesso completo)" : ""}.\n${conv ? `Conversazione finora:\n${conv}\n\n` : "Questo è l'inizio della conversazione.\n\n"}${isTap ? `${first} ha toccato il pulsante: ${msg}` : `Ultimo messaggio di ${first}: ${msg}`}${priceTxt}\n\nRispondi tu, con il JSON.`;
   const raw = await callAI(c.ai_provider, prompt, SYSTEM);
   let obj: any;
