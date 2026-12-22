@@ -7,7 +7,7 @@ async function gemini(key: string, prompt: string, sys: string, maxTok = 1500): 
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-        method: "POST", signal: AbortSignal.timeout(30000), headers: { "content-type": "application/json", "x-goog-api-key": key },
+        method: "POST", signal: AbortSignal.timeout(maxTok > 2000 ? 80000 : 30000), headers: { "content-type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTok, responseMimeType: "application/json" } }),
       }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: String(e?.message || e) } }) }) as Response);
       const j = await r.json().catch(() => ({}));
@@ -21,7 +21,7 @@ async function gemini(key: string, prompt: string, sys: string, maxTok = 1500): 
 }
 async function claude(key: string, prompt: string, sys: string, maxTok = 3000): Promise<string> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST", signal: AbortSignal.timeout(55000), headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    method: "POST", signal: AbortSignal.timeout(maxTok > 2000 ? 80000 : 55000), headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
     body: JSON.stringify({ model: Deno.env.get("SEC_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: maxTok, system: sys, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }),
   });
   const j = await r.json();

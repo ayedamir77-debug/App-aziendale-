@@ -3,7 +3,7 @@
 import { callAI } from "./ai.ts";
 import { keyOf } from "./price.ts";
 
-export async function indexArticles(sb: any, company: string, provider: string | null, max = 25): Promise<{ done: number; left: number }> {
+export async function indexArticles(sb: any, company: string, provider: string | null, max = 12): Promise<{ done: number; left: number }> {
   const { data } = await sb.from("documents").select("counterparty,items").eq("company_id", company)
     .in("kind", ["bolla", "fattura", "scontrino", "preventivo"]).not("items", "is", null).limit(4000);
   const want = new Map<string, { desc: string; party: string }>();
@@ -49,7 +49,7 @@ export async function indexAll(sb: any): Promise<{ companies: number; done: numb
   const { data: cos } = await sb.from("companies").select("id, ai_provider").eq("ai_enabled", true);
   for (const c of cos || []) {
     n++;
-    for (let i = 0; i < 12 && Date.now() - t0 < 90000; i++) {
+    for (let i = 0; i < 20 && Date.now() - t0 < 85000; i++) {
       try { const r = await indexArticles(sb, c.id, c.ai_provider); total += r.done; if (!r.done || !r.left) break; } catch (e) { console.error("indice articoli: " + String((e as Error).message || e)); break; }
     }
   }
