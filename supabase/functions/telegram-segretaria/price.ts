@@ -26,6 +26,30 @@ const ASKED_Q = /è questo l['’]articolo/i;
 const eur = (n: number) => n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const addDays = (ymdS: string, n: number) => { const x = new Date(ymdS + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
 
+// parole che un elettricista userebbe per una riga di bolla, ricavate dalle sigle (senza IA, sempre disponibili)
+function hint(desc: unknown): string {
+  const t = normTxt(desc), w = new Set(t.match(/[a-z0-9]+/g) || []), out: string[] = [];
+  const has = (...x: string[]) => x.some((y) => w.has(y));
+  if (has("fs17", "fs18", "n07vk", "h07vk", "n07v", "h07v", "fs17450750v") || /\bfs17\b|\bn07v-?k\b|\bh07v-?k\b/.test(t)) out.push("cordina cavo unipolare");
+  else if (/\b(fg16|fg17|fg7|fro?r|h07rn|ftg10|fg16or16|h1z2z2|fror|froh2r|n1vv)/.test(t)) out.push("cavo");
+  if (has("bl", "blu", "bu")) out.push("blu");
+  if (has("ne", "nero")) out.push("nero");
+  if (has("ma", "mr", "marrone")) out.push("marrone");
+  if (has("gr", "grigio")) out.push("grigio");
+  if (has("ro", "rosso")) out.push("rosso");
+  if (has("gv", "giallo") || /\bg\/v\b|giallo\/?verde/.test(t)) out.push("giallo verde");
+  if (has("bi", "bianco")) out.push("bianco");
+  if (has("ar", "arancio")) out.push("arancione");
+  if (has("vi", "viola")) out.push("viola");
+  const sec = t.match(/(?:\b1\s*x\s*|\b)(\d+(?:[.,]\d+)?)\s*(?:mmq|mm2|mm)\b/);
+  if (sec) out.push(sec[1].replace(",", ".") + " mmq");
+  if (/\bpres[ae]\b/.test(t)) out.push("presa");
+  if (/\binterr|\binterruttore\b/.test(t)) out.push("interruttore");
+  if (/\bdiff\b|differenziale/.test(t)) out.push("differenziale salvavita");
+  if (/\bmagn\b|magnetotermico/.test(t)) out.push("magnetotermico");
+  return out.join(" ");
+}
+
 type PLine = { day: string; party: string; kind: string; number: string; desc: string; qty: number | null; unit: string; price: number | null };
 // righe dei documenti che corrispondono ai gruppi di parole; il prezzo unitario è quello scritto o, se manca, totale / quantità
 function collectLines(docs: any[], groups: string[][], notes?: Map<string, string>): PLine[] {
@@ -33,7 +57,7 @@ function collectLines(docs: any[], groups: string[][], notes?: Map<string, strin
   for (const d of docs) {
     const day = ymd(d.doc_date) || ymd(d.created_at) || "";
     for (const it of Array.isArray(d.items) ? d.items : []) {
-      if (!it || !it.desc || !lineMatches(String(it.desc) + " " + (notes?.get(keyOf(it.desc)) || ""), groups)) continue;
+      if (!it || !it.desc || !lineMatches(String(it.desc) + " " + (notes ? (notes.get(keyOf(it.desc)) || "") + " " + hint(it.desc) : ""), groups)) continue;
       const q = num(it.qty); let price = num(it.price);
       if (price == null) { const tot = num(it.total); if (tot != null && q != null && q > 0) price = Math.round((tot / q) * 10000) / 10000; }
       out.push({ day, party: String(d.counterparty || "").trim(), kind: String(d.kind || ""), number: String(d.doc_number || "").trim(), desc: String(it.desc).trim().slice(0, 80), qty: q, unit: String(it.unit || "").trim().toLowerCase(), price });
@@ -181,7 +205,7 @@ export async function priceFast(sb: any, company: string, full: boolean, text: s
   for (const l of rep2) {
     if (l.startsWith("- ")) { if (n++ < 6) out.push(l.replace(/^- (\d{4})-(\d{2})-(\d{2})/, "• $3/$2/$1")); continue; }
     if (l.startsWith("(altre")) continue;
-    out.push(l);
+    out.push(l === "Nessuna riga con prezzo nel periodo." ? "Ho trovato l'articolo, ma sulle bolle del periodo non c'è scritto il prezzo." : l);
   }
   const seen = [...new Set(lines.map((l) => l.desc))].slice(0, 3);
   out.push(`Ho cercato tra le righe: ${seen.map((x) => "«" + x + "»").join(", ")}. Se non è l'articolo giusto dimmelo.`);
