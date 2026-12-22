@@ -5,13 +5,17 @@ async function gemini(key: string, prompt: string, sys: string): Promise<string>
   const models = [...(own ? [own] : []), "gemini-3.8-flash", "gemini-3.5-flash"];
   let last = "Errore Gemini";
   for (const model of models) {
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST", signal: AbortSignal.timeout(40000), headers: { "content-type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, responseMimeType: "application/json" } }),
-    });
-    const j = await r.json().catch(() => ({}));
-    if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((x: { text?: string }) => x.text || "").join("");
-    last = j?.error?.message || last;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST", signal: AbortSignal.timeout(30000), headers: { "content-type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, responseMimeType: "application/json" } }),
+      }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: String(e?.message || e) } }) }) as Response);
+      const j = await r.json().catch(() => ({}));
+      if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((x: { text?: string }) => x.text || "").join("");
+      last = j?.error?.message || last;
+      if ((r.status === 429 || r.status === 503) && attempt < 1) { await new Promise((res) => setTimeout(res, 2000)); continue; }
+      break;
+    }
   }
   throw new Error(last);
 }
@@ -28,7 +32,8 @@ export async function callAI(provider: string | null, prompt: string, sys: strin
   if (provider === "gemini") {
     const key = Deno.env.get("GEMINI_API_KEY");
     if (!key) throw new Error("Chiave Gemini non configurata");
-    return gemini(key, prompt, sys);
+    try { return await gemini(key, prompt, sys); }
+    catch (e) { const ck = Deno.env.get("ANTHROPIC_API_KEY"); if (ck) return claude(ck, prompt, sys); throw e; }   /* se Gemini e' sovraccarico, ripiega su Claude */
   }
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) throw new Error("Chiave Claude non configurata");
