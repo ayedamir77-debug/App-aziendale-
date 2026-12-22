@@ -3916,6 +3916,22 @@ function recoveryScreen(err) {
       recovering = false; history.replaceState({}, "", location.pathname); boot();
     } }, "Salva password"));
 }
+async function healthCheck() {
+  if (!S.p || S.p.role !== "owner") return;
+  const key = "health_" + S.p.company_id, today = isoDay(new Date());
+  try { if (localStorage.getItem(key) === today) return; } catch { /* ok */ }
+  const probs = [];
+  const docs = (await sb.from("documents").select("id,title,file_path").not("file_path", "is", null).order("created_at", { ascending: false }).limit(150)).data || [];
+  if (docs.length) { const sg = await sb.storage.from("docs").createSignedUrls(docs.map((d) => d.file_path), 60); if (!sg.error) { const miss = (sg.data || []).filter((x) => !x.signedUrl).length; if (miss) probs.push(miss + (miss === 1 ? " documento ha il file sparito dall'archivio" : " documenti hanno il file sparito dall'archivio")); } }
+  const since = isoDay(new Date(Date.now() - 60 * 86400000));
+  const reps = (await sb.from("reports").select("id,materials").gte("day", since)).data || [];
+  const ids = [...new Set(reps.flatMap((r) => (Array.isArray(r.materials) ? r.materials : []).map((m) => m && m.bolla_id).filter(Boolean)))];
+  if (ids.length) { const ex = new Set(((await sb.from("documents").select("id").in("id", ids)).data || []).map((d) => d.id)); const lost = ids.filter((i) => !ex.has(i)).length; if (lost) probs.push(lost + (lost === 1 ? " rapporto nomina una bolla che non c'è più" : " rapporti nominano bolle che non ci sono più")); }
+  try { localStorage.setItem(key, today); } catch { /* ok */ }
+  if (!probs.length) return;
+  const bar = h("div", { role: "alert", style: "position:fixed;left:10px;right:10px;top:10px;z-index:99998;background:#FFF4D6;border:2px solid #E0B43A;border-radius:12px;padding:12px 14px;font-size:14px;color:#222" }, h("div", { style: "font-weight:800" }, "⚠️ Controllo giornaliero"), ...probs.map((t) => h("div", { style: "margin-top:4px" }, "• " + t)), h("button", { type: "button", class: "secondary", style: "width:100%;margin:10px 0 0", onclick: () => bar.remove() }, "Ho letto"));
+  document.body.append(bar);
+}
 async function boot() {
   try {
     if (recovering) { const { data: { session: s0 } } = await sb.auth.getSession(); if (s0) return recoveryScreen(); recovering = false; }
@@ -3929,6 +3945,7 @@ async function boot() {
     if (data.role === "employee" && data.status !== "active") return waitScreen(data);
     if (data.role === "owner") await loadTeam();
     render();
+    healthCheck().catch(() => { /* il controllo non deve mai bloccare l'app */ });
   } catch (err) {
     show(h("h1", {}, "Qualcosa non va"), h("div", { class: "err" }, String(err.message || err)), h("button", { class: "ghost", onclick: logout }, "Esci"));
   }
@@ -5596,7 +5613,7 @@ async function docMulti(jobId) {
     const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
     const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
     const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
-    let ok = 0; const bad = [], heads = [], warn = [], okKinds = [];
+    let ok = 0; const bad = [], heads = [], warn = [], okKinds = [], saved = [];
     pool.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
     for (const x of heads) {
       saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + pool.length + "…";
@@ -5632,10 +5649,11 @@ async function docMulti(jobId) {
             await sb.from("documents").update({ items: ni }).eq("id", ins.data.id);
           } catch (er) { warn.push((name || "documento") + ": salvato, ma non sono riuscito a mettere le righe nei lavori scelti (" + translate((er && er.message) || String(er)) + ")"); }
         }
-        ok++; okKinds.push(x.kind); for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
+        saved.push({ id: ins.data.id, path, name, job: xjid }); ok++; okKinds.push(x.kind); for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
       } catch (e) { bad.push(x); x.st = "err"; x.err = translate((e && e.message) || String(e)); }
     }
     saving = false; draw();
+    try { if (saved.length) { const rr = await sb.from("documents").select("id,file_path,job_id").in("id", saved.map((z) => z.id)); const got = new Map((rr.data || []).map((d) => [d.id, d])); const sg = await sb.storage.from("docs").createSignedUrls(saved.map((z) => z.path), 60); for (const [i, z] of saved.entries()) { const d = got.get(z.id); if (!d) warn.push("⚠️ Controllo: " + z.name + " non risulta nell'archivio. Riprova a caricarlo."); else if ((d.job_id || null) !== (z.job || null)) warn.push("⚠️ Controllo: " + z.name + " è stato salvato su un lavoro diverso da quello scelto."); else if (!sg.error && sg.data && sg.data[i] && !sg.data[i].signedUrl) warn.push("⚠️ Controllo: il file di " + z.name + " non risulta caricato. Riprova."); } } } catch { /* il controllo non blocca */ }
     try { const fat = okKinds.filter((k) => k === "fattura").length, altri = okKinds.length - fat; if (altri) pushNotify("tutti", "📄 Nuovi documenti", chiSono() + " ha caricato " + (altri === 1 ? "1 documento" : altri + " documenti"), "documento"); if (fat) pushOwner("📄 Nuove fatture", chiSono() + " ha caricato " + (fat === 1 ? "1 fattura" : fat + " fatture"), "documento"); } catch { /* ok */ }
     if (warn.length) alert(warn.join("\n"));
     if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); if (!files.length) back(); else draw(); }
