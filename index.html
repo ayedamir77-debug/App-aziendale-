@@ -1884,6 +1884,24 @@ const brandIcon = (b, sz) => { const l = String(b || "?").trim().charAt(0).toUpp
     box.replaceChildren(im);
   }).catch(() => {});
   return box; };
+/* tabelle utili: scritte nel codice, uguali per tutti (aggiungerne una = una voce in più in TABLES) */
+const IP_ROWS = [["2", "0", "Solidi ≥ 12,5 mm", "Nessuna protezione"], ["4", "4", "Solidi ≥ 1 mm", "Spruzzi"], ["5", "4", "Contro la polvere", "Spruzzi"], ["5", "5", "Contro la polvere", "Getti"], ["6", "5", "A tenuta di polvere", "Getti"], ["6", "6", "A tenuta di polvere", "Getti potenti"], ["6", "7", "A tenuta di polvere", "Immersione temporanea"], ["6", "8", "A tenuta di polvere", "Immersione continua"]];
+function ipTable() {
+  const c1 = "color:#B84300", c2 = "color:#0A64A4";
+  return [h("div", { style: "display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;font-weight:600;margin:0 0 10px" }, h("span", { style: c1 }, "1ª cifra: solidi e polvere"), h("span", { style: c2 }, "2ª cifra: acqua")),
+    h("div", { class: "card", style: "padding:5px 14px" }, IP_ROWS.map(([a, b, s, w], i) => h("div", { style: "display:flex;align-items:center;gap:14px;padding:9px 0" + (i ? ";border-top:1px solid #EAEDEF" : "") },
+      h("div", { style: "flex:0 0 84px;height:46px;border:2px solid #FFB800;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:23px;font-weight:700;color:#02175A" }, "IP", h("span", { style: c1 }, a), h("span", { style: c2 }, b)),
+      h("div", { style: "font-size:15px;font-weight:600;line-height:1.4" }, h("div", { style: c1 }, s), h("div", { style: c2 }, w))))),
+    h("div", { class: "note", style: "margin-top:0" }, h("b", {}, "Attenzione:"), " IP67 e IP68 valgono per l’immersione, non garantiscono la tenuta ai getti. Se servono entrambe, cerca la doppia marcatura, es. IP66/IP67.")];
+}
+const TABLES = [{ id: "ip", title: "Gradi di protezione IP", sub: "polvere e acqua, da IP20 a IP68", words: "tabella tabelle utili stagno impermeabile " + IP_ROWS.map(([a, b, s, w]) => "ip" + a + b + " " + a + b + " " + s + " " + w).join(" "), body: ipTable }];
+/* ogni parola cercata deve essere l'inizio di una parola della tabella */
+const findTables = (q) => { const ws = normTxt(q).split(" ").filter(Boolean); return ws.join("").length < 2 ? [] : TABLES.filter((t) => { const all = normTxt(t.title + " " + t.sub + " " + t.words).split(" "); return ws.every((w) => all.some((x) => x.startsWith(w))); }); };
+const tableCard = (t) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "table", id: t.id }) }, h("strong", {}, "📐 " + t.title), h("div", { class: "muted" }, t.sub));
+async function tableView(sub) {
+  const t = TABLES.find((x) => x.id === (sub && sub.id)) || (TABLES.length === 1 ? TABLES[0] : null);
+  return t ? [h("h1", {}, t.title), t.body()] : [h("h1", {}, "Tabelle utili"), TABLES.map(tableCard)];
+}
 async function libraryView() {
   let cat = S.libCat || "all", q = S.libQ || "", favOnly = !!S.libFav, brand = S.libBrand || "";
   const list = h("div"), inp = h("input", { placeholder: "Cerca marca, modello o una parola dentro il manuale…", value: q });
@@ -1900,7 +1918,8 @@ async function libraryView() {
       const all = chk(await sb.from("library").select("category")), by = {};
       for (const x of all) { const k = x.category || "Altro"; by[k] = (by[k] || 0) + 1; }
       const ks = Object.keys(by).sort((a, b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it"));
-      list.replaceChildren(...(ks.length ? [h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, ks.map((k) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(k, "") }, h("span", { class: "ic" }, LCI[k] || "📁"), h("span", {}, k), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, by[k] + (by[k] === 1 ? " scheda" : " schede")))))] : [h("p", {}, "Biblioteca vuota: aggiungi la prima scheda.")]));
+      const tabSq = h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto;grid-column:1/-1", onclick: () => go({ t: "table" }) }, h("span", { class: "ic" }, "📐"), h("span", {}, "Tabelle utili"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, TABLES.length + (TABLES.length === 1 ? " tabella" : " tabelle")));
+      list.replaceChildren(h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, tabSq, ks.map((k) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(k, "") }, h("span", { class: "ic" }, LCI[k] || "📁"), h("span", {}, k), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, by[k] + (by[k] === 1 ? " scheda" : " schede"))))), ...(ks.length ? [] : [h("p", { style: "margin-top:12px" }, "Ancora nessuna scheda: aggiungi la prima.")]));
       return;
     }
     if (!brand && !favOnly && !t && cat !== "all") {
@@ -1910,13 +1929,13 @@ async function libraryView() {
       list.replaceChildren(...(arr.length ? [h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, arr.map((b) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(cat, b.key) }, h("span", { class: "ic" }, b.key === "__none" ? "📁" : brandIcon(b.name, 44)), h("span", {}, b.name), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, b.n + (b.n === 1 ? " scheda" : " schede")))))] : [h("p", {}, "Nessuna scheda in questa categoria.")]));
       return;
     }
-    const rows = chk(await qq.limit(80));
-    list.replaceChildren(...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => history.back() }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
+    const rows = chk(await qq.limit(80)), tabs = t && !brand && !favOnly && cat === "all" ? findTables(q) : [];
+    list.replaceChildren(...tabs.map(tableCard), ...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => history.back() }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "libForm", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted" }, [r.category, r.brand, r.model].filter(Boolean).join(" · "))),
         h("button", { class: "ghost", style: "font-size:22px", "aria-label": "Preferito", onclick: async () => { if (await attempt(async () => { chk(await sb.from("library").update({ fav: !r.fav }).eq("id", r.id)); })) load().catch(() => {}); } }, r.fav ? "★" : "☆")),
       (() => { const P = libParse(r.note); return [P.secs.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📖 " + P.secs.map((x) => x.t).join(" · ")) : null, Array.isArray(r.schemas) && r.schemas.length ? h("div", { class: "muted", style: "margin-top:4px" }, "📐 " + r.schemas.length + (r.schemas.length === 1 ? " schema di collegamento" : " schemi di collegamento")) : null, P.head ? h("div", { class: "muted", style: "white-space:pre-wrap;margin-top:4px" }, P.head.slice(0, 160)) : null]; })(),
       h("div", {}, r.file_path ? h("a", { class: "link", href: "#", onclick: (e) => { e.preventDefault(); openDoc({ file_path: r.file_path }); } }, "📄 Apri file") : null,
-        r.url ? h("a", { class: "link", href: r.url, target: "_blank", rel: "noopener" }, "🔗 Link") : null))) : [h("p", {}, "Niente trovato.")]));
+        r.url ? h("a", { class: "link", href: r.url, target: "_blank", rel: "noopener" }, "🔗 Link") : null))) : tabs.length ? [] : [h("p", {}, "Niente trovato.")]));
   };
   inp.addEventListener("input", () => { q = inp.value; S.libQ = q; clearTimeout(inp._t); inp._t = setTimeout(() => load().catch(() => {}), 300); });
   const chips = h("div", { class: "chips" }); let allC = [...LIB_CATS];
@@ -3087,6 +3106,7 @@ async function searchNodes(raw) {
     sec("🔔 Miei appuntamenti", apps.map((a) => item(a.title, new Date(a.start_at).toLocaleString("it-IT", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), () => go({ t: "apptForm", id: a.id })))),
     sec("Lavori", jobs.map((j) => item(j.title, null, () => go({ t: "job", id: j.id }), j.address))), sec("Clienti", cl.map((c) => item(c.name, c.phone, () => go({ t: "client", id: c.id }), c.address))),
     sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
+    sec("Tabelle utili", findTables(raw).map(tableCard)),
     sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
     sec("Magazzino", stock.map((s2) => item(s2.description, (s2.code ? s2.code + " · " : "") + Number(s2.quantity) + (s2.unit ? " " + s2.unit : ""), () => go({ t: "stockForm", id: s2.id })))), sec("Impianti", assets.map((a2) => item(a2.title, "", () => go({ t: "assetForm", id: a2.id })))),
     sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" }))))
@@ -3550,7 +3570,7 @@ async function mailAccView() {
 
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
-  reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, libForm, assets: assetsView, assetForm,
+  reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, table: tableView, libForm, assets: assetsView, assetForm,
   sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, notes: notesView, note: noteView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
