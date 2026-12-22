@@ -3293,10 +3293,10 @@ async function extraView() {
 async function secChat(q) {
   const { data: { session } } = await sb.auth.getSession();
   const tk = session && session.access_token; if (!tk) throw new Error("Sessione scaduta: riapri l'app.");
-  const call = () => fetch(SUPABASE_URL + "/functions/v1/telegram-segretaria?app=1", { method: "POST", headers: { "content-type": "application/json", authorization: "Bearer " + tk, apikey: SUPABASE_KEY }, body: JSON.stringify({ text: q }) });
+  const call = () => fetch(SUPABASE_URL + "/functions/v1/telegram-segretaria?app=1", { method: "POST", signal: AbortSignal.timeout(70000), headers: { "content-type": "application/json", authorization: "Bearer " + tk, apikey: SUPABASE_KEY }, body: JSON.stringify({ text: q }) });
   let r = await call().catch(() => null);
   if (!r || r.status >= 500) { await new Promise((z) => setTimeout(z, 1200)); r = await call().catch(() => null); }
-  if (!r) throw new Error("Segretaria non raggiungibile");
+  if (!r) throw new Error("La Segretaria non ha risposto in tempo. Riprova: se capita ancora, dimmelo.");
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || "Segretaria non raggiungibile");
   return j.messages || [];
