@@ -27,10 +27,11 @@ Non inventare marche. Se non capisci cos'è: "what" = "" e "kw" = "".
 Rispondi SOLO con JSON: {"a":[{"n":1,"what":"...","kw":"..."}]}
 
 ${list}`;
-  const raw = await callAI(provider, prompt, "Sei un esperto di materiale elettrico. Rispondi solo con JSON valido.");
+  const raw = await callAI(provider, prompt, "Sei un esperto di materiale elettrico. Rispondi solo con JSON valido.", 8000);
   let arr: any[] = [];
-  try { const j = JSON.parse((raw.match(/\{[\s\S]*\}/) || [""])[0]); arr = Array.isArray(j?.a) ? j.a : []; } catch { arr = []; }
+  try { const j = JSON.parse((raw.match(/[\[{][\s\S]*[\]}]/) || [""])[0]); arr = Array.isArray(j) ? j : Array.isArray(j?.a) ? j.a : []; } catch { arr = []; }
+  if (!arr.length) console.error("indice articoli: risposta IA non letta: " + String(raw).slice(0, 300));
   const rows = arr.map((x) => { const k = batch[Number(x?.n) - 1]; return k ? { company_id: company, key: k, descr: want.get(k)!.desc, what: String(x.what || "").slice(0, 200), kw: String(x.kw || "").slice(0, 200) } : null; }).filter(Boolean);
-  if (rows.length) await sb.from("article_notes").upsert(rows, { onConflict: "company_id,key" });
+  if (rows.length) { const { error } = await sb.from("article_notes").upsert(rows, { onConflict: "company_id,key" }); if (error) { console.error("indice articoli: salvataggio: " + error.message); return { done: 0, left: todo.length }; } }
   return { done: rows.length, left: todo.length - rows.length };
 }

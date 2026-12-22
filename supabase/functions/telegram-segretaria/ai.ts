@@ -1,6 +1,6 @@
 // Chiamate all'IA (Claude o Gemini) per la Segretaria. Le chiavi sono segreti di Supabase.
 // deno-lint-ignore-file no-explicit-any
-async function gemini(key: string, prompt: string, sys: string): Promise<string> {
+async function gemini(key: string, prompt: string, sys: string, maxTok = 1500): Promise<string> {
   const own = Deno.env.get("SEC_GEMINI_MODEL");
   const models = [...(own ? [own] : []), "gemini-3.8-flash", "gemini-3.5-flash"];
   let last = "Errore Gemini";
@@ -8,7 +8,7 @@ async function gemini(key: string, prompt: string, sys: string): Promise<string>
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST", signal: AbortSignal.timeout(30000), headers: { "content-type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: 1500, responseMimeType: "application/json" } }),
+        body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: "user", parts: [{ text: prompt }] }], generationConfig: { maxOutputTokens: maxTok, responseMimeType: "application/json" } }),
       }).catch((e) => ({ ok: false, status: 0, json: async () => ({ error: { message: String(e?.message || e) } }) }) as Response);
       const j = await r.json().catch(() => ({}));
       if (r.ok) return (j.candidates?.[0]?.content?.parts || []).map((x: { text?: string }) => x.text || "").join("");
@@ -19,25 +19,25 @@ async function gemini(key: string, prompt: string, sys: string): Promise<string>
   }
   throw new Error(last);
 }
-async function claude(key: string, prompt: string, sys: string): Promise<string> {
+async function claude(key: string, prompt: string, sys: string, maxTok = 3000): Promise<string> {
   const r = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST", signal: AbortSignal.timeout(55000), headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-    body: JSON.stringify({ model: Deno.env.get("SEC_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: 3000, system: sys, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }),
+    body: JSON.stringify({ model: Deno.env.get("SEC_CLAUDE_MODEL") || "claude-sonnet-5-5", max_tokens: maxTok, system: sys, messages: [{ role: "user", content: [{ type: "text", text: prompt }] }] }),
   });
   const j = await r.json();
   if (!r.ok) throw new Error(j?.error?.message || "Errore Claude");
   return (j.content || []).map((x: { text?: string }) => x.text || "").join("");
 }
-export async function callAI(provider: string | null, prompt: string, sys: string): Promise<string> {
+export async function callAI(provider: string | null, prompt: string, sys: string, maxTok?: number): Promise<string> {
   if (provider === "gemini") {
     const key = Deno.env.get("GEMINI_API_KEY");
     if (!key) throw new Error("Chiave Gemini non configurata");
-    try { return await gemini(key, prompt, sys); }
-    catch (e) { const ck = Deno.env.get("ANTHROPIC_API_KEY"); if (ck) return claude(ck, prompt, sys); throw e; }   /* se Gemini e' sovraccarico, ripiega su Claude */
+    try { return await gemini(key, prompt, sys, maxTok); }
+    catch (e) { const ck = Deno.env.get("ANTHROPIC_API_KEY"); if (ck) return claude(ck, prompt, sys, maxTok); throw e; }   /* se Gemini e' sovraccarico, ripiega su Claude */
   }
   const key = Deno.env.get("ANTHROPIC_API_KEY");
   if (!key) throw new Error("Chiave Claude non configurata");
-  return claude(key, prompt, sys);
+  return claude(key, prompt, sys, maxTok);
 }
 
 // Cerca in rete (Gemini con la ricerca Google): serve per capire cos'e' un articolo letto su una bolla.
