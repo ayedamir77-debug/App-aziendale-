@@ -3,13 +3,21 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { converse, type Out } from "./core.ts";
-import { indexArticles } from "./art.ts";
+import { indexArticles, indexAll } from "./art.ts";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type, x-client-info", "access-control-allow-methods": "POST, OPTIONS" };
 const jres = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "content-type": "application/json" } });
 
 Deno.serve(async (req) => {
   const url = new URL(req.url);
+
+  // ---- controllo automatico del server: legge le righe nuove dei documenti (chiamato ogni 2 minuti dal database) ----
+  if (url.searchParams.get("cron") === "index") {
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: cs } = await sb.from("telegram_cron").select("secret").limit(1).maybeSingle();
+    if (!cs?.secret || req.headers.get("x-cron-secret") !== cs.secret) return jres({ error: "no" }, 401);
+    try { return jres(await indexAll(sb)); } catch (e) { console.error(String((e as Error).message || e)); return jres({ error: "errore" }, 500); }
+  }
 
   // ---- chat dell'app: stessa Segretaria, con la sessione dell'utente ----
   if (url.searchParams.get("app") === "1") {
