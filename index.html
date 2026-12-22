@@ -5443,9 +5443,23 @@ async function docMulti(jobId) {
   const files = [], list = h("div"), say = h("p", { class: "muted" });
   const ai = !!co().ai_enabled;
   let reading = false, saving = false;
-  const jp = jobPick("dm_job", jobs, jobId || "", () => {}, clients);
+  const jp = jobPick("dm_job", jobs, jobId || "", () => draw(), clients);
   const ITEMK = ["bolla", "fattura", "scontrino", "preventivo"];
   const DK = ["bolla", "fattura", "preventivo", "scontrino", "contratto", "conformita", "schema", "manuale", "appunto", "foto"];
+  async function dupCheck(x) {
+    x.dup = null; x.dupOk = false;
+    try {
+      const nn = String(x.number || "").trim(), nz = (t) => normT(t).replace(/[^a-z0-9]/g, ""), pw = (t) => normT(t).split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      const sameP = (a, b) => { const A = pw(a), B = pw(b); return !A.length || !B.length || A.some((w) => B.includes(w)); };
+      const other = files.find((y) => y !== x && y.st === "ok" && ((nn && nz(y.number) === nz(nn) && sameP(y.party, x.party)) || (!nn && x.amount != null && y.amount === x.amount && y.date && y.date === x.date && sameP(y.party, x.party))));
+      if (other) { x.dup = { here: true }; return; }
+      let q = sb.from("documents").select("title,doc_date,counterparty,doc_number,amount").limit(30);
+      if (nn) q = q.eq("doc_number", nn); else if (x.amount != null && x.date) q = q.eq("amount", x.amount).eq("doc_date", x.date); else return;
+      const r = await q; if (r.error || !r.data) return;
+      const m = r.data.find((d) => sameP(d.counterparty, x.party) && (!nn || nn.length >= 4 || (x.date && d.doc_date === x.date) || (x.amount != null && Number(d.amount) === x.amount)));
+      if (m) x.dup = { t: m.title || "", d: m.doc_date || "" };
+    } catch { /* se il controllo non riesce, non blocco */ }
+  }
   async function readOne(x) {
     x.st = "read"; draw();
     try {
@@ -5457,13 +5471,13 @@ async function docMulti(jobId) {
       x.kind = kind; x.party = r.party ? String(r.party) : ""; x.number = r.number ? String(r.number) : "";
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
       x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "", price: prNum(i.price), total: prNum(i.total) })) : [];
-      x.st = "ok";
+      x.st = "ok"; await dupCheck(x);
     } catch (e) { x.kind = x.kind || ""; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
   }
   async function readAll() {
     if (reading) return; reading = true;
     try { for (;;) { const x = files.find((y) => y.st === "wait"); if (!x) break; await readOne(x); draw(); } } finally { reading = false;
-      files.forEach((x, i) => { const p = files[i - 1]; if (i > 0 && p && x.join === undefined && x.url && p.url && x.st === "ok" && p.st === "ok" && x.kind === p.kind && x.number && x.number === p.number) x.join = true; });
+      files.forEach((x, i) => { const p = files[i - 1]; if (i > 0 && p && x.join === undefined && x.url && p.url && x.st === "ok" && p.st === "ok" && x.kind === p.kind && x.number && x.number === p.number) x.join = true; if (x.join === true && x.dup && x.dup.here) x.dup = null; });
       draw(); }
   }
   function add(fs) {
@@ -5473,12 +5487,16 @@ async function docMulti(jobId) {
   const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   const itemsEd = (x) => h("div", { style: "margin-top:8px" },
-    (x.items || []).map((it, n) => h("div", { style: "display:flex;gap:4px;align-items:center;margin-bottom:4px" },
-      h("input", { value: it.qty != null ? String(it.qty) : "", inputmode: "decimal", "aria-label": "Quantità", placeholder: "Q.tà", style: "width:46px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { const v = e.target.value.replace(",", "."); it.qty = v === "" || isNaN(Number(v)) ? null : Number(v); } }),
-      h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "u.m.", style: "width:42px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { it.unit = e.target.value; } }),
-      h("input", { value: it.desc || "", "aria-label": "Materiale", placeholder: "Materiale", style: "flex:1;min-width:0;height:34px;padding:0 6px", oninput: (e) => { it.desc = e.target.value; } }),
-      h("button", { class: "ghost", "aria-label": "Togli riga", style: "flex:none;width:30px;height:34px;padding:0", onclick: () => { x.items.splice(n, 1); draw(); } }, "✕"))),
-    h("button", { class: "ghost", style: "height:34px;font-size:13px;padding:0 10px", onclick: () => { x.items = x.items || []; x.items.push({ desc: "", qty: null, unit: "" }); draw(); } }, "+ riga"));
+    (x.items || []).map((it, n) => h("div", { style: "margin-bottom:8px" },
+      h("div", { style: "display:flex;gap:4px;align-items:center;margin-bottom:4px" },
+        h("input", { value: it.qty != null ? String(it.qty) : "", inputmode: "decimal", "aria-label": "Quantità", placeholder: "Q.tà", style: "width:46px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { const v = e.target.value.replace(",", "."); it.qty = v === "" || isNaN(Number(v)) ? null : Number(v); } }),
+        h("input", { value: it.unit || "", "aria-label": "Unità", placeholder: "u.m.", style: "width:42px;height:34px;padding:0 4px;text-align:center;flex:none", oninput: (e) => { it.unit = e.target.value; } }),
+        h("input", { value: it.desc || "", "aria-label": "Materiale", placeholder: "Materiale", style: "flex:1;min-width:0;height:34px;padding:0 6px", oninput: (e) => { it.desc = e.target.value; } }),
+        h("button", { class: "ghost", "aria-label": "Togli riga", style: "flex:none;width:30px;height:34px;padding:0", onclick: () => { x.items.splice(n, 1); draw(); } }, "✕")),
+      h("div", { style: "display:flex;gap:4px;align-items:center" },
+        h("select", { "data-pk": "job", "aria-label": "Cliente o lavoro di questa riga", style: "flex:1;min-width:0;height:34px", onchange: (e) => { it.job = e.target.value; } }, h("option", { value: "" }, "🔧 Come la bolla"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobOpts(jobs, it.job)),
+        h("button", { class: "ghost", "aria-label": "Dividi la riga", style: "flex:none;height:34px;padding:0 8px;font-size:13px", onclick: () => { x.items.splice(n + 1, 0, { desc: it.desc, qty: null, unit: it.unit || "", price: it.price != null ? it.price : null, total: null, job: "" }); draw(); } }, "✂️ Dividi")))),
+    h("button", { class: "ghost", style: "height:34px;font-size:13px;padding:0 10px", onclick: () => { x.items = x.items || []; x.items.push({ desc: "", qty: null, unit: "", job: "" }); draw(); } }, "+ riga"));
   const card = (x) => h("div", { class: "card", style: "display:flex;gap:10px;align-items:flex-start;padding:10px" },
     x.url ? h("img", { src: x.url, alt: "", style: "width:52px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #DDE2E6;flex:none" }) : h("div", { style: "width:52px;height:60px;border-radius:6px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none" }, "📄"),
     h("div", { style: "flex:1;min-width:0" },
@@ -5486,7 +5504,9 @@ async function docMulti(jobId) {
         ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
         : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px" + (x.kind ? "" : ";border:2px solid #C0392B"), onchange: (e) => { x.kind = e.target.value; draw(); } }, [h("option", { value: "", selected: !x.kind }, "— scegli il tipo —"), ...DK.map((k) => h("option", { value: k, selected: k === x.kind }, KINDS[k]))]),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
-          (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
+          x.dup && !x.dupOk ? h("div", { style: "background:#FFF4D6;border:1px solid #E0B43A;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px" }, h("div", { style: "font-weight:700" }, "⚠️ " + (x.dup.here ? "Hai già messo questo documento qui sopra (stesso numero)." : "Già caricato" + (x.dup.d ? " (" + fDay(x.dup.d) + ")" : "") + (x.dup.t ? ": " + x.dup.t : ""))), x.dup.here ? h("div", { class: "muted", style: "font-size:12px" }, "Se è un'altra pagina dello stesso documento, spunta «pagina dello stesso documento».") : null, h("div", { style: "display:flex;gap:6px;margin-top:6px" }, h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "Non caricarlo"), h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { x.dupOk = true; draw(); } }, "Carica lo stesso"))) : null,
+          x.st === "ok" || x.st === "err" ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:12px" }, "Questo documento a:"), jobPick("dmj_" + x.id, jobs, x.jobv !== undefined ? x.jobv : (($("dm_job") && $("dm_job").value) || ""), () => { x.jobv = $("dmj_" + x.id).value; draw(); }, clients)) : null,
+          (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; if (x.join && x.dup && x.dup.here) x.dup = null; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
           h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
@@ -5494,18 +5514,21 @@ async function docMulti(jobId) {
     list.replaceChildren(...files.map(card));
     const n = files.filter((x) => x.st === "ok" || x.st === "err").length;
     const nk = files.filter((x) => (x.st === "ok" || x.st === "err") && !x.kind).length;
-    saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : nk ? "Scegli il tipo (" + nk + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
-    saveBtn.disabled = saving || reading || !files.length || nk > 0;
+    const nd = files.filter((x) => x.dup && !x.dupOk).length;
+    saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : nk ? "Scegli il tipo (" + nk + ")" : nd ? "Decidi sui doppioni (" + nd + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
+    saveBtn.disabled = saving || reading || !files.length || nk > 0 || nd > 0;
   }
   async function saveAll() {
     if (saving || reading || !files.length) return; saving = true; draw();
     const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
     const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
     const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
-    let ok = 0; const bad = [], heads = [];
+    let ok = 0; const bad = [], heads = [], warn = [];
     files.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
     for (const x of heads) {
       saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + files.length + "…";
+      const xv = x.jobv !== undefined ? x.jobv : v, xjid = xv && !xv.startsWith("client:") ? xv : null, xjb = jobs.find((j) => j.id === xjid), xcl = xv.startsWith("client:") ? clients.find((c) => "client:" + c.id === xv) : null;
+      const xdef = (xjb && xjb.clients && xjb.clients.name) || (xcl && xcl.name) || "";
       try {
         let isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name), f;
         if (x.more.length) {
@@ -5515,21 +5538,32 @@ async function docMulti(jobId) {
         } else f = isPdf ? x.f : await prepFile(x.f);
         if (f.size > 10485760) throw new Error("file troppo grande (max 10 MB)");
         const ext = isPdf ? "pdf" : (f.type.startsWith("image/") && f.type !== "image/gif" ? "jpg" : ((x.f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin").slice(0, 5));
-        const party = (x.kind === "foto" ? ((jb && jb.title) || x.party) : (x.party.trim() || (x.kind === "bolla" ? "" : defParty)));
+        const party = (x.kind === "foto" ? ((xjb && xjb.title) || x.party) : (x.party.trim() || (x.kind === "bolla" ? "" : xdef)));
         const m = { kind: x.kind, date: x.date || isoDay(new Date()), party, number: x.number, amount: x.amount, time: hhmm(new Date()) };
         const name = await uniqueName(stdName(m, ext));
         const path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
         const up = await sb.storage.from("docs").upload(path, f, { contentType: f.type || "application/octet-stream" });
         if (up.error) throw up.error;
         const chosen = x.items.filter((i) => i.desc).map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit || "", price: prNum(i.price), total: prNum(i.total) }));
-        const row = { company_id: S.p.company_id, job_id: jid, kind: m.kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount, doc_date: m.date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id };
+        const row = { company_id: S.p.company_id, job_id: xjid, kind: m.kind, title: name, counterparty: m.party || null, doc_number: m.number || null, amount: m.amount, doc_date: m.date, file_path: path, file_name: name, mime: f.type, size: f.size, uploaded_by: S.p.id };
         let ins = await sb.from("documents").insert(chosen.length ? { ...row, items: chosen } : row).select("id").single();
         if (ins.error && chosen.length && /items/i.test(ins.error.message || "")) ins = await sb.from("documents").insert(row).select("id").single();
         if (ins.error) { await sb.storage.from("docs").remove([path]); throw ins.error; }
+        const exp = x.items.filter((i) => i.desc && i.job);
+        if (exp.length && chosen.length) {
+          try {
+            const stk = exp.filter((i) => i.job === "__stock"), jr = exp.filter((i) => i.job !== "__stock").map((i) => ({ job_id: i.job, company_id: S.p.company_id, description: i.desc.trim(), quantity: i.qty, unit: i.unit || null, added_by: S.p.id }));
+            if (stk.length) await addToStock(stk);
+            if (jr.length) { const mr = await sb.from("job_materials").insert(jr); if (mr.error) throw mr.error; }
+            const ni = x.items.filter((i) => i.desc).map((i) => ({ desc: i.desc, qty: i.qty, unit: i.unit || "", price: prNum(i.price), total: prNum(i.total), ...(i.job ? { moved: i.job === "__stock" ? { stock: true } : { job_id: i.job, title: (jobs.find((j) => j.id === i.job) || {}).title || "" } } : {}) }));
+            await sb.from("documents").update({ items: ni }).eq("id", ins.data.id);
+          } catch (er) { warn.push((name || "documento") + ": salvato, ma non sono riuscito a mettere le righe nei lavori scelti (" + translate((er && er.message) || String(er)) + ")"); }
+        }
         ok++; for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
       } catch (e) { bad.push(x); x.st = "err"; x.err = translate((e && e.message) || String(e)); }
     }
     saving = false; draw();
+    if (warn.length) alert(warn.join("\n"));
     if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); back(); }
     else say.textContent = "Salvati " + ok + ". Non sono riuscito a salvarne " + bad.length + ": restano qui sotto, riprova.";
   }
