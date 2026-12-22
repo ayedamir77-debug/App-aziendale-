@@ -409,8 +409,13 @@ function go(sub) { S.stack.push(snap()); if (sub && sub.t === "stock") S.stockCa
 function back() { if (S.stack.length) history.back(); else { S.sub = null; render(); } }
 function setTab(t) { if (S.p && (t !== S.tab || S.sub)) { S.stack.push(snap()); history.pushState({}, ""); } S.tab = t; S.sub = null; if (t === "jobs") { S.jobCat = null; S.jobCli = null; S.jobTy = null; } if (t === "clients") S.draft.clientCat = "all"; if (t === "docs") { S.docCat = null; S.docSup = null; S.dq = ""; } render(); window.scrollTo(0, 0); }
 { let wide = window.innerWidth >= 900; window.addEventListener("resize", () => { const w = window.innerWidth >= 900; if (w !== wide) { wide = w; if (S.p) render(); } }); }
+S.ovs = [];
+function ovOpen(el) { S.ovs.push(el); document.body.append(el); }
+function ovDone(el) { S.ovs = S.ovs.filter((y) => y !== el); el.remove(); }
 window.addEventListener("popstate", () => {
   if (!S.p) return;
+  while (S.ovs.length && !document.body.contains(S.ovs[S.ovs.length - 1])) S.ovs.pop();
+  if (S.ovs.length) { const el = S.ovs.pop(); el.remove(); history.pushState({}, ""); return; }
   const x = S.stack.pop();
   if (x) { S.tab = x.tab; S.sub = x.sub; S.jobCat = x.jc; S.jobCli = x.jcl; S.jobTy = x.jt || null; S.draft.clientCat = x.cc || "all"; S.docCat = x.dk || null; S.docSup = x.ds || null; S.stockCat = x.sk || null; S.libCat = x.lc || null; S.libBrand = x.lb || null; S.asTy = x.at || null; S.asCli = x.ac || null; render(); }
 });
@@ -5113,8 +5118,8 @@ const pkTy = (c) => (["privato", "azienda", "comune", "condominio"].includes(c) 
 function catPickOv(cfg) {
   const kind = cfg.kind, cls = cfg.cls || [], jobs = cfg.jobs || [], cur = cfg.cur || "";
   const ov = h("div", { style: "position:fixed;inset:0;z-index:70;background:#F5F7F9;overflow:auto;padding:16px 16px 40px" }), body = h("div");
-  const close = () => { ov.remove(); }, pick = (v) => { cfg.onPick(v); close(); };
-  ov.append(body); document.body.append(ov);
+  const close = () => { ovDone(ov); }, pick = (v) => { cfg.onPick(v); close(); };
+  ov.append(body); ovOpen(ov);
   const cOf = (j) => j.client_id ? cls.find((c) => c.id === j.client_id) : cls.find((c) => c.name === (j.clients && j.clients.name));
   const jobsOf = (c) => jobs.filter((j) => { const x = cOf(j); return x && x.id === c.id; });
   let ty = null, cl = null, q = "";
@@ -5488,14 +5493,24 @@ async function docMulti(jobId) {
   const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   function viewDoc(x) {
     const isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name), u = x.url || URL.createObjectURL(x.f);
-    const close = () => { ov.remove(); if (!x.url) URL.revokeObjectURL(u); };
+    const close = () => { ovDone(ov); if (!x.url) URL.revokeObjectURL(u); };
     let zoom = false;
     const img = isPdf ? null : h("img", { src: u, alt: "Documento", style: "width:100%;display:block", onclick: () => { zoom = !zoom; img.style.width = zoom ? "260%" : "100%"; } });
     const ov = h("div", { style: "position:fixed;inset:0;background:#111;z-index:99999;display:flex;flex-direction:column" },
       h("div", { style: "display:flex;align-items:center;gap:10px;padding:10px 12px;color:#fff" }, h("button", { type: "button", class: "secondary", style: "margin:0;height:40px", onclick: close }, "✕ Chiudi"), h("span", { style: "font-size:13px;opacity:.8" }, isPdf ? "" : "Tocca la foto per ingrandire, tocca ancora per rimpicciolire")),
       isPdf ? h("iframe", { src: u, style: "flex:1;width:100%;border:0;background:#fff" }) : h("div", { style: "flex:1;overflow:auto;-webkit-overflow-scrolling:touch" }, img));
-    document.body.append(ov);
+    ovOpen(ov);
   }
+  const dayCache = {};
+  async function dayJobs(date) {
+    if (!date) return [];
+    if (dayCache[date]) return dayCache[date];
+    const out = new Map();
+    for (const j of jobs) if (j.start_at && isoDay(j.start_at) === date) out.set(j.id, j);
+    try { const r = await sb.from("reports").select("job_id,jobs(title,clients(name))").eq("day", date); for (const q of r.data || []) { if (q.job_id && !out.has(q.job_id)) out.set(q.job_id, jobs.find((j) => j.id === q.job_id) || { id: q.job_id, title: (q.jobs && q.jobs.title) || "Lavoro", clients: q.jobs && q.jobs.clients }); } } catch { /* niente elenco */ }
+    return (dayCache[date] = [...out.values()]);
+  }
+  const dayBox = (x) => { const box = h("div", { style: "margin-top:4px" }); if (x.date) dayJobs(x.date).then((list) => { if (!list.length) return; box.replaceChildren(h("div", { class: "muted", style: "font-size:12px" }, "Quel giorno hai lavorato per (tocca per scegliere):"), list.map((j) => h("button", { type: "button", class: "secondary", style: "width:100%;margin:4px 0 0;text-align:left;justify-content:flex-start;height:auto;min-height:38px;padding:6px 10px" + (x.jobv === j.id ? ";border-color:#FFB800;background:#FFF9E6" : ""), onclick: () => { x.jobv = j.id; draw(); } }, "● " + ((j.clients && j.clients.name) ? j.clients.name + " — " : "") + j.title))); }); return box; };
   const itemsEd = (x) => h("div", { style: "margin-top:8px" },
     (x.items || []).map((it, n) => h("div", { style: "margin-bottom:8px" },
       h("div", { style: "display:flex;gap:4px;align-items:center;margin-bottom:4px" },
@@ -5515,7 +5530,8 @@ async function docMulti(jobId) {
         ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
         : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px" + (x.kind ? "" : ";border:2px solid #C0392B"), onchange: (e) => { x.kind = e.target.value; draw(); } }, [h("option", { value: "", selected: !x.kind }, "— scegli il tipo —"), ...DK.map((k) => h("option", { value: k, selected: k === x.kind }, KINDS[k]))]),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
-          h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:6px" }, h("span", { class: "muted", style: "font-size:13px;flex:none" }, "Data:"), h("input", { type: "date", value: x.date || "", "aria-label": "Data del documento", style: "flex:1;min-width:0;height:38px", onchange: (e) => { x.date = e.target.value; } })),
+          h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:6px" }, h("span", { class: "muted", style: "font-size:13px;flex:none" }, "Data:"), h("input", { type: "date", value: x.date || "", "aria-label": "Data del documento", style: "flex:1;min-width:0;height:38px", onchange: (e) => { x.date = e.target.value; draw(); } })),
+          dayBox(x),
           x.date ? null : h("div", { class: "muted", style: "font-size:12px" }, "Data non letta: se la lasci vuota uso oggi."),
           x.dup && !x.dupOk ? h("div", { style: "background:#FFF4D6;border:1px solid #E0B43A;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px" }, h("div", { style: "font-weight:700" }, "⚠️ " + (x.dup.here ? "Hai già messo questo documento qui sopra (stesso numero)." : "Già caricato" + (x.dup.d ? " (" + fDay(x.dup.d) + ")" : "") + (x.dup.t ? ": " + x.dup.t : ""))), x.dup.here ? h("div", { class: "muted", style: "font-size:12px" }, "Se è un'altra pagina dello stesso documento, spunta «pagina dello stesso documento».") : null, h("div", { style: "display:flex;gap:6px;margin-top:6px" }, h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "Non caricarlo"), h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { x.dupOk = true; draw(); } }, "Carica lo stesso"))) : null,
           x.st === "ok" || x.st === "err" ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:12px" }, "Questo documento a:"), jobPick("dmj_" + x.id, jobs, x.jobv !== undefined ? x.jobv : (($("dm_job") && $("dm_job").value) || ""), (v) => { x.jobv = v; draw(); }, clients)) : null,
@@ -5664,14 +5680,14 @@ function downloadBlob(blob, name) {
 }
 function askWhere(name) {
   return new Promise((res) => {
-    const close = (v) => { ov.remove(); res(v); };
+    const close = (v) => { ovDone(ov); res(v); };
     const opt = (t, sub, v) => h("button", { type: "button", class: "secondary", style: "width:100%;margin-top:8px;text-align:left;padding:12px", onclick: () => close(v) }, h("div", { style: "font-weight:700" }, t), h("div", { class: "muted", style: "font-size:12px;font-weight:400" }, sub));
     const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:99999;display:flex;align-items:flex-end;justify-content:center", onclick: (e) => { if (e.target === ov) close(null); } },
       h("div", { style: "background:#fff;width:100%;max-width:480px;border-radius:16px 16px 0 0;padding:16px 16px 22px" },
         h("div", { style: "font-size:18px;font-weight:800" }, "Dove lo salvo?"), h("div", { class: "muted", style: "font-size:13px;word-break:break-all" }, name),
         opt("📱 Sul telefono", "Si scarica o si apre la condivisione", "tel"), opt("☁️ Su Drive", "Resta nel lavoro e va su Drive col backup", "drive"), opt("📱☁️ Tutti e due", "Telefono e Drive", "both"),
         h("button", { type: "button", class: "ghost", style: "width:100%;margin-top:10px", onclick: () => close(null) }, "Annulla")));
-    document.body.append(ov);
+    ovOpen(ov);
   });
 }
 async function saveOut(blob, name, jobId, note) {
