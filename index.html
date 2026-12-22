@@ -856,17 +856,19 @@ function ordinatoView(row) {
 /* ---------- Menu (tutte le sezioni, in quadrati) ---------- */
 function menuGroups() {
   const own = OWNER(), T = (ic, l, k) => ({ ic, l, tab: k }), G = (ic, l, t) => ({ ic, l, sub: t });
+  const F = (ic, l, fn) => ({ ic, l, fn });
+  const openDocCat = (k) => { S.stack.push(snap()); history.pushState({}, ""); S.tab = "docs"; S.sub = null; S.docCat = k; S.docSup = null; S.docLim = 10; render(); window.scrollTo(0, 0); };
   const A = (a) => a.filter(Boolean);
   return [
     ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("📒", "Appunti", "notes")])],
-    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
+    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), F("📐", "Schemi, manuali e appunti", () => openDocCat("tec")), F("📷", "Foto", () => openDocCat("foto")), G("📚", "Biblioteca", "library"), G("🧰", "Lista materiali", "matai"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
     ["Altro", A([G("👤", "Il mio profilo", "profile"), own ? G("💾", "Backup", "backup") : null, G("📧", "Caselle mail", "mail"), G("🤖", "Assistente IA", "extra"), G("🔔", "Novità", "news"), G("📻", "Radio", "radio"), G("ℹ️", "Info", "info")])]
   ];
 }
-const menuGo = (x) => () => (x.tab ? setTab(x.tab) : go({ t: x.sub }));
+const menuGo = (x) => () => (x.fn ? x.fn() : x.tab ? setTab(x.tab) : go({ t: x.sub }));
 function moreView() {
   const sq = (x) => h("button", { class: "sq", onclick: menuGo(x) }, h("span", { class: "ic" }, x.ic), h("span", {}, x.l));
   return [h("h1", {}, "Menu"), ...menuGroups().map(([t, it]) => [h("h2", {}, t), h("div", { class: "grid" }, it.map(sq))])];
@@ -3862,7 +3864,7 @@ const APP_RECENT = [
   "Segretaria: più ordini in un solo messaggio."
 ];
 async function autoDone(r) {
-  const opts = []; menuGroups().forEach(([g, items]) => items.forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
+  const opts = []; menuGroups().forEach(([g, items]) => items.filter((x) => !x.fn).forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
   let w = "Fatto.", o = null;
   try {
     const ctx = "NOVITÀ RECENTI DELL'APP:\n" + APP_RECENT.join("\n") + "\n\nSEZIONI DELL'APP (numero: percorso):\n" + opts.map((x, i) => i + ": " + x.path).join("\n");
@@ -3875,7 +3877,7 @@ async function autoDone(r) {
 function askDone(r) {
   return new Promise((ok) => {
     const what = h("textarea", { rows: "4", placeholder: "Cosa è stato fatto (scrivi in poche parole)…" });
-    const opts = []; menuGroups().forEach(([g, items]) => items.forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
+    const opts = []; menuGroups().forEach(([g, items]) => items.filter((x) => !x.fn).forEach((x) => opts.push({ path: "Menu → " + g + " → " + x.l, kind: x.tab ? "tab" : "sub", key: x.tab || x.sub })));
     const sel = h("select", {}, h("option", { value: "" }, "Dove si trova? (scegli la sezione)"), ...opts.map((o, i) => h("option", { value: i }, o.path)));
     const ov = h("div", { style: "position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px" });
     const close = (v) => { ov.remove(); ok(v); };
@@ -4863,7 +4865,6 @@ async function docsView() {
     const g2 = (...t) => h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, t.filter(Boolean));
     body = [nFix ? h("div", { class: "card tap", role: "button", tabindex: "0", style: "margin:0 0 12px;border-color:#F2A9A9;background:#FDECEC", onclick: () => docNav("fix", null) }, h("div", { class: "row" }, h("span", {}, "⚠️ ", h("b", {}, nFix + (nFix === 1 ? " documento da assegnare (senza lavoro o bolla non assegnata)" : " documenti da assegnare (senza lavoro o bolle non assegnate)"))), h("span", { class: "when", style: "font-size:20px" }, "›"))) : null,
       h("h2", { style: "margin:6px 0 8px" }, "Carte e conti"), g2(tl("bolla"), tl("fattura"), tl("preventivo"), tl("scontrino"), tl("contr")),
-      h("h2", {}, "Tecnica"), g2(tl("tec"), tl("foto"), tx("📚", "Biblioteca", "manuali e schede", () => go({ t: "library" })), tx("🧰", "Lista materiali", "da foto", () => go({ t: "matai" }))),
       cnt("altro") ? [h("h2", {}, "Altro"), g2(tl("altro"))] : null,
       tools ? h("details", { style: "margin-top:16px" }, h("summary", { class: "muted", style: "padding:8px 0" }, "⬇️ Esporta archivio (Excel / ZIP)"), tools) : null];
   } else if (dc !== "fix" && SUPK.includes(dc) && !S.docSup) {
