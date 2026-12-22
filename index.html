@@ -5536,7 +5536,8 @@ async function docMulti(jobId) {
           x.dup && !x.dupOk ? h("div", { style: "background:#FFF4D6;border:1px solid #E0B43A;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px" }, h("div", { style: "font-weight:700" }, "⚠️ " + (x.dup.here ? "Hai già messo questo documento qui sopra (stesso numero)." : "Già caricato" + (x.dup.d ? " (" + fDay(x.dup.d) + ")" : "") + (x.dup.t ? ": " + x.dup.t : ""))), x.dup.here ? h("div", { class: "muted", style: "font-size:12px" }, "Se è un'altra pagina dello stesso documento, spunta «pagina dello stesso documento».") : null, h("div", { style: "display:flex;gap:6px;margin-top:6px" }, h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "Non caricarlo"), h("button", { class: "secondary", style: "flex:1;height:36px;margin:0", onclick: () => { x.dupOk = true; draw(); } }, "Carica lo stesso"))) : null,
           x.st === "ok" || x.st === "err" ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:12px" }, "Questo documento a:"), jobPick("dmj_" + x.id, jobs, x.jobv !== undefined ? x.jobv : (($("dm_job") && $("dm_job").value) || ""), (v) => { x.jobv = v; draw(); }, clients)) : null,
           (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; if (x.join && x.dup && x.dup.here) x.dup = null; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
-          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null]),
+          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null,
+          (x.st === "ok" || x.st === "err") && x.kind && (!x.dup || x.dupOk) && !(x.join && x.url) && !saving ? h("button", { type: "button", class: "primary", style: "width:100%;margin:10px 0 0;height:42px", onclick: () => saveAll(x) }, "💾 Salva solo questo") : null]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
   function draw() {
@@ -5547,15 +5548,17 @@ async function docMulti(jobId) {
     saveBtn.textContent = reading ? "Sto leggendo… (" + n + "/" + files.length + ")" : nk ? "Scegli il tipo (" + nk + ")" : nd ? "Decidi sui doppioni (" + nd + ")" : files.length ? "Salva tutto (" + files.length + ")" : "Salva tutto";
     saveBtn.disabled = saving || reading || !files.length || nk > 0 || nd > 0;
   }
-  async function saveAll() {
-    if (saving || reading || !files.length) return; saving = true; draw();
+  const groupOf = (x) => { let i = files.indexOf(x); while (i > 0 && files[i].join && files[i].url && files[i - 1].url) i--; const g = [files[i]]; while (i + 1 < files.length && files[i + 1].join && files[i + 1].url && files[i].url) { i++; g.push(files[i]); } return g; };
+  async function saveAll(only) {
+    if (saving || (reading && !only) || !files.length) return; saving = true; draw();
+    const pool = only ? groupOf(only) : files.slice();
     const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
     const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
     const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
     let ok = 0; const bad = [], heads = [], warn = [];
-    files.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
+    pool.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
     for (const x of heads) {
-      saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + files.length + "…";
+      saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + pool.length + "…";
       const xv = x.jobv !== undefined ? x.jobv : v, xjid = xv && !xv.startsWith("client:") ? xv : null, xjb = jobs.find((j) => j.id === xjid), xcl = xv.startsWith("client:") ? clients.find((c) => "client:" + c.id === xv) : null;
       const xdef = (xjb && xjb.clients && xjb.clients.name) || (xcl && xcl.name) || "";
       try {
@@ -5593,7 +5596,7 @@ async function docMulti(jobId) {
     }
     saving = false; draw();
     if (warn.length) alert(warn.join("\n"));
-    if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); back(); }
+    if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); if (!files.length) back(); else draw(); }
     else say.textContent = "Salvati " + ok + ". Non sono riuscito a salvarne " + bad.length + ": restano qui sotto, riprova.";
   }
   draw();
