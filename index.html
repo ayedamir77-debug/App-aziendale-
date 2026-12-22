@@ -5589,7 +5589,7 @@ async function docMulti(jobId) {
     const v = ($("dm_job") && $("dm_job").value) || "", jid = v && !v.startsWith("client:") ? v : null;
     const jb = jobs.find((j) => j.id === jid), cl = v.startsWith("client:") ? clients.find((c) => "client:" + c.id === v) : null;
     const defParty = (jb && jb.clients && jb.clients.name) || (cl && cl.name) || "";
-    let ok = 0; const bad = [], heads = [], warn = [];
+    let ok = 0; const bad = [], heads = [], warn = [], okKinds = [];
     pool.forEach((x, i) => { const p = heads[heads.length - 1]; x.more = []; if (x.join && i > 0 && x.url && p && p.url) p.more.push(x); else heads.push(x); });
     for (const x of heads) {
       saveBtn.textContent = "Salvo " + (ok + bad.length + 1) + " di " + pool.length + "…";
@@ -5625,10 +5625,11 @@ async function docMulti(jobId) {
             await sb.from("documents").update({ items: ni }).eq("id", ins.data.id);
           } catch (er) { warn.push((name || "documento") + ": salvato, ma non sono riuscito a mettere le righe nei lavori scelti (" + translate((er && er.message) || String(er)) + ")"); }
         }
-        ok++; for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
+        ok++; okKinds.push(x.kind); for (const y of [x, ...x.more]) { const i = files.indexOf(y); if (i >= 0) files.splice(i, 1); }
       } catch (e) { bad.push(x); x.st = "err"; x.err = translate((e && e.message) || String(e)); }
     }
     saving = false; draw();
+    try { const fat = okKinds.filter((k) => k === "fattura").length, altri = okKinds.length - fat; if (altri) pushNotify("tutti", "📄 Nuovi documenti", chiSono() + " ha caricato " + (altri === 1 ? "1 documento" : altri + " documenti"), "documento"); if (fat) pushOwner("📄 Nuove fatture", chiSono() + " ha caricato " + (fat === 1 ? "1 fattura" : fat + " fatture"), "documento"); } catch { /* ok */ }
     if (warn.length) alert(warn.join("\n"));
     if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); if (!files.length) back(); else draw(); }
     else say.textContent = "Salvati " + ok + ". Non sono riuscito a salvarne " + bad.length + ": restano qui sotto, riprova.";
