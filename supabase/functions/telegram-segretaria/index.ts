@@ -3,6 +3,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { converse, type Out } from "./core.ts";
+import { indexArticles } from "./art.ts";
 
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "authorization, apikey, content-type, x-client-info", "access-control-allow-methods": "POST, OPTIONS" };
 const jres = (o: unknown, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...CORS, "content-type": "application/json" } });
@@ -21,6 +22,12 @@ Deno.serve(async (req) => {
       const { data: u } = await sb.auth.getUser(jwt);
       if (!u?.user) return jres({ error: "Sessione scaduta: riapri l'app." }, 401);
       const body = await req.json().catch(() => ({}));
+      if (url.searchParams.get("index") === "1") {
+        const { data: ip } = await sb.from("profiles").select("company_id, status, companies(ai_enabled, ai_provider)").eq("id", u.user.id).maybeSingle();
+        const ic = Array.isArray(ip?.companies) ? ip?.companies[0] : ip?.companies;
+        if (!ip || ip.status !== "active" || !ic?.ai_enabled) return jres({ error: "Non attivo." }, 403);
+        return jres(await indexArticles(sb, ip.company_id, ic.ai_provider));
+      }
       const text = String(body?.text || "").trim().slice(0, 1000);
       if (!text) return jres({ messages: [] });
       const { data: p } = await sb.from("profiles").select("id, full_name, role, status, company_id, companies(name, ai_enabled, ai_provider)").eq("id", u.user.id).maybeSingle();

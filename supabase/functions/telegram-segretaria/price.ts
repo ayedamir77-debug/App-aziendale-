@@ -6,6 +6,7 @@ const ymd = (v: unknown) => { const m = String(v || "").match(/^\d{4}-\d{2}-\d{2
 // ---------- prezzi letti dai documenti (calcolati dal programma, non dall'IA) ----------
 const PRICE_Q = /prezz|quanto\s+(costa|costano|ho\s+pagat|l['’]?ho\s+pagat|abbiamo\s+pagat|pago|paghiamo|pagavamo|paga)|a\s+quanto\s+(l['’]?|lo\s+|la\s+|le\s+|li\s+)?(ho|abbiamo|comprat|pagat)|\bcosto\s+(di|del|dello|della|dei|degli|delle)\b/i;
 const normTxt = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+export const keyOf = (v: unknown) => normTxt(v).replace(/[^a-z0-9.,]+/g, " ").trim().slice(0, 120);
 const toks = (v: unknown) => (normTxt(v).match(/\d+(?:[.,]\d+)?|[a-z]+/g) || []).map((x) => x.replace(",", "."));
 function tokMatch(q: string, d: string) {
   if (/^\d/.test(q) || /^\d/.test(d)) return q === d;
@@ -27,12 +28,12 @@ const addDays = (ymdS: string, n: number) => { const x = new Date(ymdS + "T12:00
 
 type PLine = { day: string; party: string; kind: string; number: string; desc: string; qty: number | null; unit: string; price: number | null };
 // righe dei documenti che corrispondono ai gruppi di parole; il prezzo unitario è quello scritto o, se manca, totale / quantità
-function collectLines(docs: any[], groups: string[][]): PLine[] {
+function collectLines(docs: any[], groups: string[][], notes?: Map<string, string>): PLine[] {
   const out: PLine[] = [];
   for (const d of docs) {
     const day = ymd(d.doc_date) || ymd(d.created_at) || "";
     for (const it of Array.isArray(d.items) ? d.items : []) {
-      if (!it || !it.desc || !lineMatches(String(it.desc), groups)) continue;
+      if (!it || !it.desc || !lineMatches(String(it.desc) + " " + (notes?.get(keyOf(it.desc)) || ""), groups)) continue;
       const q = num(it.qty); let price = num(it.price);
       if (price == null) { const tot = num(it.total); if (tot != null && q != null && q > 0) price = Math.round((tot / q) * 10000) / 10000; }
       out.push({ day, party: String(d.counterparty || "").trim(), kind: String(d.kind || ""), number: String(d.doc_number || "").trim(), desc: String(it.desc).trim().slice(0, 80), qty: q, unit: String(it.unit || "").trim().toLowerCase(), price });
@@ -148,3 +149,41 @@ REGOLE (insegnate dal titolare):\n${rules.map((r) => "- " + r.body).join("\n") |
   return `\n\n${block}\n=== FINE PREZZI ===${candTxt}\nISTRUZIONI PER QUESTA RISPOSTA: usa SOLO i numeri qui sopra (calcolati dal programma): non rifare i conti e non inventare prezzi. Elenca i prezzi divisi per data, dal più recente, poi la media riferita al periodo indicato; se ci sono le righe PER FORNITORE dì chi costa meno, e se c'è il CONFRONTO dì se il prezzo è salito o sceso. I prezzi sono quelli scritti sui documenti (non dire se con o senza IVA). Se ci sono righe senza prezzo o più vecchie del periodo, dillo in una riga e offri di allargare il periodo. ${tail}\n`;
 }
 
+
+
+// ---------- risposta rapida sui prezzi: niente IA, solo il programma sull'elenco articoli già pronto ----------
+const STOP = new Set("quanto costa costano il lo la le li i gli un una uno di del dello della dei degli delle ho hai abbiamo pagato pagata pagati pagate pago paghiamo pagavamo prezzo prezzi costo a da per che e ultimo ultima ultimi ultime mese mesi anno giorni giorno settimana scorso scorsa adesso ora oggi al alla ai nel nella in mi puoi dimmi sai era sono stato stata metro metri pezzo pezzi l un'".split(" "));
+export async function priceFast(sb: any, company: string, full: boolean, text: string, today: string): Promise<string | null> {
+  if (!full || !PRICE_Q.test(text)) return null;
+  let days = 15, t = text;
+  const rep = (re: RegExp, f: (m: RegExpMatchArray) => number) => { const m = t.match(re); if (m) { days = f(m); t = t.replace(re, " "); } };
+  rep(/dall['’]?\s*inizio|da sempre|\bsempre\b/i, () => 3650);
+  rep(/quest['’]?\s*anno/i, () => Math.max(1, Math.round((Date.parse(today + "T12:00:00Z") - Date.parse(today.slice(0, 4) + "-01-01T12:00:00Z")) / 86400000) + 1));
+  rep(/ultim[ie]\s+(\d+)\s+mes[ei]/i, (m) => Number(m[1]) * 30);
+  rep(/ultim[ie]\s+(\d+)\s+giorn[oi]/i, (m) => Number(m[1]));
+  rep(/ultimo mese|mese scorso/i, () => 30);
+  rep(/ultima settimana|settimana scorsa/i, () => 7);
+  const words = toks(t).filter((w) => !STOP.has(w) && w.length > 0);
+  if (!words.length) return null;
+  const { data, error } = await sb.from("documents").select("kind,doc_date,created_at,counterparty,doc_number,items").eq("company_id", company)
+    .in("kind", ["bolla", "fattura", "scontrino", "preventivo"]).not("items", "is", null).limit(4000);
+  if (error) return null;
+  const { data: nt } = await sb.from("article_notes").select("key,what,kw").eq("company_id", company).limit(5000);
+  const notes = new Map<string, string>((nt || []).map((n: any) => [n.key, `${n.what || ""} ${n.kw || ""}`]));
+  const widerFrom = addDays(today, -Math.max(days, 400)), from = addDays(today, -days);
+  const docsW = (data || []).filter((d: any) => (ymd(d.doc_date) || ymd(d.created_at) || "") >= widerFrom);
+  const lines = collectLines(docsW, [words], notes);
+  if (!lines.length) return null;
+  const label = words.join(" ");
+  const rep2 = priceReport(lines, from, today, label, widerFrom, addDays(from, -days)).split("\n").slice(3);
+  const out: string[] = [`Prezzi di «${label}» dal ${from.split("-").reverse().join("/")} a oggi:`];
+  let n = 0;
+  for (const l of rep2) {
+    if (l.startsWith("- ")) { if (n++ < 6) out.push(l.replace(/^- (\d{4})-(\d{2})-(\d{2})/, "• $3/$2/$1")); continue; }
+    if (l.startsWith("(altre")) continue;
+    out.push(l);
+  }
+  const seen = [...new Set(lines.map((l) => l.desc))].slice(0, 3);
+  out.push(`Ho cercato tra le righe: ${seen.map((x) => "«" + x + "»").join(", ")}. Se non è l'articolo giusto dimmelo.`);
+  return out.join("\n");
+}
