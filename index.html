@@ -5070,31 +5070,6 @@ async function renderPage(bmp, rot, filt, maxSide, quad) {
   if (filt !== "orig") enhance(c, filt);
   return c;
 }
-/* regolazione manuale dei 4 angoli */
-function cropEditor(bmp, quad, onDone) {
-  const ov = h("div", { style: "position:fixed;inset:0;z-index:65;background:#14202B;display:flex;flex-direction:column;padding:12px;touch-action:none" });
-  const stage = h("div", { style: "position:relative;flex:1;min-height:0;display:flex;align-items:center;justify-content:center" });
-  const c = document.createElement("canvas"), r = Math.min(1, 1400 / Math.max(bmp.width, bmp.height)); c.width = Math.round(bmp.width * r); c.height = Math.round(bmp.height * r);
-  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height); c.style.cssText = "max-width:100%;max-height:100%;display:block";
-  const wrap = h("div", { style: "position:relative;display:inline-block;line-height:0;max-width:100%;max-height:100%" }, c);
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.setAttribute("viewBox", "0 0 1 1"); svg.setAttribute("preserveAspectRatio", "none"); svg.style.cssText = "position:absolute;inset:0;width:100%;height:100%;overflow:visible";
-  const poly = document.createElementNS("http://www.w3.org/2000/svg", "polygon"); poly.setAttribute("fill", "rgba(37,125,224,.18)"); poly.setAttribute("stroke", "#4DA3FF"); poly.setAttribute("stroke-width", "0.004"); svg.append(poly); wrap.append(svg);
-  let q = (quad || [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]]).map((p) => p.slice());
-  const handles = q.map((_, i) => {
-    const e = h("div", { style: "position:absolute;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;background:rgba(77,163,255,.35);border:3px solid #fff;box-sizing:border-box" });
-    e.onpointerdown = (ev) => { ev.preventDefault(); e.setPointerCapture(ev.pointerId); e.onpointermove = (m) => { const b = wrap.getBoundingClientRect(); q[i] = [Math.min(1, Math.max(0, (m.clientX - b.left) / b.width)), Math.min(1, Math.max(0, (m.clientY - b.top) / b.height))]; draw(); }; e.onpointerup = () => { e.onpointermove = null; }; };
-    wrap.append(e); return e;
-  });
-  function draw() { poly.setAttribute("points", q.map((p) => p.join(",")).join(" ")); handles.forEach((e, i) => { e.style.left = q[i][0] * 100 + "%"; e.style.top = q[i][1] * 100 + "%"; }); }
-  draw(); stage.append(wrap);
-  const bar = h("div", { style: "display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px" },
-    h("button", { class: "secondary", onclick: () => { const a = detectDoc(bmp); q = (a || [[0.04, 0.04], [0.96, 0.04], [0.96, 0.96], [0.04, 0.96]]).map((p) => p.slice()); draw(); } }, "✨ Rileva da solo"),
-    h("button", { class: "secondary", onclick: () => { q = [[0, 0], [1, 0], [1, 1], [0, 1]]; draw(); } }, "Tutta la foto"),
-    h("button", { class: "ghost", style: "background:#fff", onclick: () => ov.remove() }, "Annulla"),
-    h("button", { class: "primary", style: "margin:0", onclick: () => { ov.remove(); onDone(q.every((p, i) => p[0] === [0, 1, 1, 0][i] && p[1] === [0, 0, 1, 1][i]) ? null : q); } }, "✔ Fatto"));
-  ov.append(h("div", { style: "color:#fff;font-weight:600;margin-bottom:8px" }, "Trascina i 4 angoli sul bordo del foglio"), stage, bar);
-  document.body.append(ov);
-}
 function buildPdf(pages) {
   const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
   const push = (x) => { const b = typeof x === "string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
@@ -5234,9 +5209,8 @@ async function docForm(jobId) {
   const box = h("div"), say = h("div", { class: "note", style: "display:none" });
   const setSay = (t, err) => { say.style.display = t ? "block" : "none"; say.textContent = t || ""; say.style.borderColor = err ? "#C0392B" : ""; };
   async function addFiles(files) {
-    for (const f of files) { try { const bmp = await createImageBitmap(f); let quad = null; try { quad = detectDoc(bmp); } catch { /* resta tutta la foto */ } pages.push({ bmp, rot: 0, quad, auto: !!quad }); } catch { alert("Immagine non valida."); } }
+    for (const f of files) { try { const bmp = await createImageBitmap(f); pages.push({ bmp, rot: 0, quad: null, auto: false }); } catch { alert("Immagine non valida."); } }
     analyzed = false; drawScan(); upName();
-    const askCrop = (list, k) => { if (k >= list.length) return; const p = list[k]; p.asked = true; cropEditor(p.bmp, null, (nq) => { p.quad = nq; p.auto = false; analyzed = false; drawScan(); askCrop(list, k + 1); }); };
     
   }
   const camIn = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: async (e) => { await addFiles([...e.target.files]); e.target.value = ""; } });
@@ -5246,9 +5220,8 @@ async function docForm(jobId) {
     for (let i = 0; i < pages.length; i++) {
       const c = await renderPage(pages[i].bmp, pages[i].rot, filt, 420, pages[i].quad);
       thumbs.push(h("div", { class: "card", style: "display:flex;gap:12px;align-items:center;padding:10px" },
-        h("img", { src: c.toDataURL("image/jpeg", 0.6), alt: "Pagina " + (i + 1), onclick: () => cropEditor(pages[i].bmp, pages[i].quad, (nq) => { pages[i].quad = nq; pages[i].auto = false; analyzed = false; drawScan(); }), style: "width:72px;border:1px solid #DDE2E6;border-radius:6px" }),
-        h("div", { style: "flex:1;min-width:0" }, h("strong", {}, "Pagina " + (i + 1)), h("div", { class: "muted", style: "font-size:12px" }, pages[i].quad ? (pages[i].auto ? "foglio riconosciuto e raddrizzato" : "ritagliato a mano") : "foto intera — tocca ✂️ per ritagliare")),
-        h("button", { class: "secondary", style: "height:40px", "aria-label": "Ritaglia", onclick: () => cropEditor(pages[i].bmp, pages[i].quad, (nq) => { pages[i].quad = nq; pages[i].auto = false; analyzed = false; drawScan(); }) }, "✂️"),
+        h("img", { src: c.toDataURL("image/jpeg", 0.6), alt: "Pagina " + (i + 1), style: "width:72px;border:1px solid #DDE2E6;border-radius:6px" }),
+        h("div", { style: "flex:1;min-width:0" }, h("strong", {}, "Pagina " + (i + 1)), h("div", { class: "muted", style: "font-size:12px" }, "foto intera")),
         h("button", { class: "secondary", style: "height:40px", "aria-label": "Ruota", onclick: () => { pages[i].rot = (pages[i].rot + 90) % 360; analyzed = false; drawScan(); } }, "↻"),
         h("button", { class: "deny", style: "height:40px", "aria-label": "Elimina pagina", onclick: () => { pages.splice(i, 1); analyzed = false; drawScan(); upName(); } }, "✕")));
     }
