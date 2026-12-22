@@ -1895,18 +1895,106 @@ function ipTable() {
     h("div", { class: "note", style: "margin-top:0" }, h("b", {}, "Attenzione:"), " IP67 e IP68 valgono per l’immersione, non garantiscono la tenuta ai getti. Se servono entrambe, cerca la doppia marcatura, es. IP66/IP67.")];
 }
 const TABLES = [{ id: "ip", title: "Gradi di protezione IP", sub: "polvere e acqua, da IP20 a IP68", words: "tabella tabelle utili stagno impermeabile " + IP_ROWS.map(([a, b, s, w]) => "ip" + a + b + " " + a + b + " " + s + " " + w).join(" "), body: ipTable }];
+/* tabelle aggiunte da foto: righe della biblioteca con categoria riservata, dati in JSON dentro "note" */
+const TAB_CAT = "Tabelle utili", TC = ["#B84300", "#0A64A4", "#14602B"];
+function normTab(x) {
+  const st = (v) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, 160), src = x && typeof x === "object" ? x : {};
+  const raw = (Array.isArray(src.rows) ? src.rows : []).filter(Array.isArray).slice(0, 120), n = Math.min(14, Math.max(2, (Array.isArray(src.cols) ? src.cols.length : 0), ...raw.map((r) => r.length)));
+  const fill = (a) => Array.from({ length: n }, (_, k) => st(a[k]));
+  const doubt = (Array.isArray(src.doubt) ? src.doubt : []).filter((d) => Array.isArray(d) && raw[d[0]] && d[1] >= 0 && d[1] < n).map((d) => d[0] + "," + d[1]);
+  raw.forEach((r, a) => { for (let b = 0; b < n; b++) if (r[b] === null) doubt.push(a + "," + b); });
+  return { title: st(src.title), sub: st(src.sub), cols: fill(Array.isArray(src.cols) ? src.cols : []), rows: raw.map(fill), note: String(src.note || "").trim().slice(0, 600), doubt: [...new Set(doubt)].map((d) => d.split(",").map(Number)) };
+}
+async function loadTables() {
+  try { return chk(await sb.from("library").select("id,title,note").eq("category", TAB_CAT).order("title")).map((r) => { let d = {}; try { d = JSON.parse(r.note); } catch { /* dati non leggibili */ } const t = normTab(d); return { id: r.id, title: r.title, sub: t.sub, words: "tabella tabelle utili " + [t.note, ...t.cols, ...t.rows.flat()].join(" "), data: t, body: () => tabBody(t) }; }); }
+  catch { return []; }
+}
+/* edit = funzione da chiamare toccando la matita di una riga */
+function tabBody(t, edit) {
+  const bad = (a, b) => t.doubt.some((d) => d[0] === a && d[1] === b), warn = "background:#FFF1D6;border-radius:6px;padding:0 5px";
+  const pen = (i) => edit ? h("button", { type: "button", class: "ghost", style: "flex:none;font-size:18px;width:44px;height:44px;padding:0", "aria-label": "Correggi la riga " + (i + 1), onclick: () => edit(i) }, "✏️") : null;
+  const cell = (i, k) => (bad(i, k) ? "⚠️ " + (t.rows[i][k] || "da controllare") : t.rows[i][k]);
+  const note = t.note ? h("div", { class: "note", style: "margin-top:0;white-space:pre-wrap" }, t.note) : null;
+  if (t.cols.length <= 4) return [
+    h("div", { style: "display:flex;flex-wrap:wrap;gap:4px 16px;font-size:14px;font-weight:600;margin:0 0 10px" }, t.cols.map((c, k) => c ? h("span", { style: "color:" + (k ? TC[k - 1] : "#02175A") }, c) : null)),
+    h("div", { class: "card", style: "padding:5px 14px" }, t.rows.map((r, i) => { const L = Math.max(...(r[0] || "").split(" ").map((w) => w.length), Math.ceil((r[0] || "").length / 2));
+      return h("div", { style: "display:flex;align-items:center;gap:14px;padding:9px 0" + (i ? ";border-top:1px solid #EAEDEF" : "") },
+        h("div", { style: "flex:0 0 " + (L > 7 ? 112 : 84) + "px;min-height:46px;border:2px solid #FFB800;border-radius:10px;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.15;padding:3px;overflow-wrap:anywhere;font-weight:700;color:#02175A;font-size:" + (r[0].length <= 5 ? 22 : r[0].length <= 7 ? 18 : L <= 9 ? 15 : 13) + "px" + (bad(i, 0) ? ";background:#FFF1D6" : "") }, cell(i, 0)),
+        h("div", { style: "flex:1;min-width:0;overflow-wrap:anywhere;font-size:15px;font-weight:600;line-height:1.4" }, r.slice(1).map((v, k) => (v || bad(i, k + 1)) ? h("div", { style: "color:" + TC[k] }, h("span", { style: bad(i, k + 1) ? warn : "" }, cell(i, k + 1))) : null)), pen(i)); })), note];
+  const td = "padding:9px 10px;border-top:1px solid #EAEDEF;text-align:center;font-weight:600;", fx = "position:sticky;left:0;z-index:1;";
+  return [h("div", { class: "card", style: "padding:0;overflow-x:auto" }, h("table", { style: "border-collapse:collapse;min-width:100%;font-size:15px" },
+      h("tr", {}, t.cols.map((c, k) => h("th", { style: "padding:10px;background:#02175A;color:#fff;font-size:13px;line-height:1.25;min-width:64px;" + (k ? "" : fx) }, c)), edit ? h("th", { style: "background:#02175A;position:sticky;right:0;z-index:1" }) : null),
+      t.rows.map((r, i) => h("tr", {}, r.map((v, k) => h("td", { style: td + (k ? "color:" + TC[1] + ";" : fx + "color:#02175A;font-weight:700;border-right:3px solid #FFB800;") + "background:" + (bad(i, k) ? "#FFF1D6" : "#fff") }, cell(i, k))), edit ? h("td", { style: "border-top:1px solid #EAEDEF;background:#fff;position:sticky;right:0;z-index:1" }, pen(i)) : null)))), note];
+}
 /* ogni parola cercata deve essere l'inizio di una parola della tabella */
-const findTables = (q) => { const ws = normTxt(q).split(" ").filter(Boolean); return ws.join("").length < 2 ? [] : TABLES.filter((t) => { const all = normTxt(t.title + " " + t.sub + " " + t.words).split(" "); return ws.every((w) => all.some((x) => x.startsWith(w))); }); };
-const tableCard = (t) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "table", id: t.id }) }, h("strong", {}, "📐 " + t.title), h("div", { class: "muted" }, t.sub));
+const findTables = async (q) => { const ws = normTxt(q).split(" ").filter(Boolean); return ws.join("").length < 2 ? [] : [...TABLES, ...await loadTables()].filter((t) => { const all = normTxt(t.title + " " + t.sub + " " + t.words).split(" "); return ws.every((w) => all.some((x) => x.startsWith(w))); }); };
+const tableCard = (t) => h("div", { class: "card tap", role: "button", tabindex: "0", onclick: () => go({ t: "table", id: t.id }) }, h("strong", {}, "📐 " + t.title), t.sub ? h("div", { class: "muted" }, t.sub) : null);
 async function tableView(sub) {
-  const t = TABLES.find((x) => x.id === (sub && sub.id)) || (TABLES.length === 1 ? TABLES[0] : null);
-  return t ? [h("h1", {}, t.title), t.body()] : [h("h1", {}, "Tabelle utili"), TABLES.map(tableCard)];
+  const all = [...TABLES, ...await loadTables()], t = sub && sub.id ? all.find((x) => x.id === sub.id) : null;
+  if (t) return [h("h1", {}, t.title), t.body(), t.data ? h("button", { class: "secondary", style: "width:100%;margin-top:14px", onclick: () => { S.tabDraft = null; go({ t: "tableForm", id: t.id }); } }, "✏️ Modifica") : null];
+  const say = h("p", { class: "muted", role: "status" });
+  const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none" }), pick = h("input", { type: "file", accept: "image/*", multiple: true, style: "display:none" });
+  const two = h("div", { class: "btns", style: "display:none;margin:0 0 14px" }, h("button", { class: "secondary", onclick: () => cam.click() }, "Scatta"), h("button", { class: "secondary", onclick: () => pick.click() }, "Dalla galleria"));
+  const add = h("button", { class: "primary", style: "margin:0 0 14px", onclick: () => { if (!co().ai_enabled) { say.textContent = "Per leggere le foto serve l'assistente IA: il titolare lo accende dalle impostazioni."; return; } two.style.display = two.style.display === "none" ? "flex" : "none"; } }, "📷 Aggiungi tabella da foto");
+  const read = async (inp) => {
+    const files = [...inp.files].slice(0, 4); inp.value = ""; if (!files.length) return;
+    const lock = (v) => { for (const b of [add, ...two.children]) b.disabled = v; }; lock(true); say.textContent = "Leggo la tabella… qualche secondo.";
+    try {
+      const images = [];
+      for (const f of files) { const bmp = await createImageBitmap(f), k = Math.min(1, 2200 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas"); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(bmp, 0, 0, c.width, c.height); images.push({ mime: "image/jpeg", b64: await toB64(await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.88))) }); }
+      const d = normTab(await aiCall({ images, __fn: "ai-tabella" }));
+      if (!d.rows.length) throw new Error("in questa foto non trovo una tabella. Prova con una foto più vicina e dritta.");
+      if (!say.isConnected) return;   // nel frattempo ha cambiato pagina
+      S.tabDraft = d; go({ t: "tableForm" });
+    } catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
+    lock(false);
+  };
+  cam.onchange = () => read(cam); pick.onchange = () => read(pick);
+  return [h("h1", {}, "Tabelle utili"), add, two, cam, pick, say, all.map(tableCard)];
+}
+async function tableForm(sub) {
+  let d = S.tabDraft;
+  if (!d && sub.id) d = S.tabDraft = ((await loadTables()).find((x) => x.id === sub.id) || {}).data;
+  if (!d) return [h("h1", {}, "Tabella"), h("p", {}, "Niente da controllare: torna indietro e scegli una foto.")];
+  if (sub.id && !d.title) d.title = "Tabella";
+  const box = h("div"), info = h("div", { class: "note", style: "margin:0 0 4px" });
+  const ti = h("input", { id: "tb_t", value: d.title, oninput: () => { d.title = ti.value; } }), su = h("input", { id: "tb_s", value: d.sub, placeholder: "Facoltativa", oninput: () => { d.sub = su.value; } });
+  const nt = h("textarea", { id: "tb_n", rows: "3", placeholder: "Facoltativa", oninput: () => { d.note = nt.value; } }, d.note);
+  const draw = () => {
+    info.textContent = (sub.id ? "" : "Letta dalla foto. ") + "Confrontala con l’originale e tocca ✏️ per correggere una riga." + (d.doubt.length ? " ⚠️ " + (d.doubt.length === 1 ? "C’è 1 valore letto male" : "Ci sono " + d.doubt.length + " valori letti male") + ": controlla le righe segnate." : "");
+    box.replaceChildren(...tabBody({ ...d, note: "" }, edit).filter(Boolean),
+      h("button", { type: "button", class: "ghost", onclick: () => { d.rows.push(d.cols.map(() => "")); edit(d.rows.length - 1); } }, "➕ Aggiungi riga"),
+      h("button", { type: "button", class: "ghost", style: "margin-left:16px", onclick: () => edit(-1) }, "✏️ Nomi delle colonne"));
+  };
+  const edit = (i) => {   // i = -1: nomi delle colonne
+    const cur = i < 0 ? d.cols : d.rows[i], ins = cur.map((v, k) => h("input", { id: "tb_c" + k, value: v }));
+    const done = () => { const v = ins.map((x) => x.value.trim()); if (i < 0) d.cols = v; else { d.doubt = d.doubt.filter((q) => q[0] !== i); if (v.some(Boolean)) d.rows[i] = v; else rm(i); } ov.remove(); draw(); };
+    const rm = (n) => { d.rows.splice(n, 1); d.doubt = d.doubt.filter((q) => q[0] !== n).map((q) => [q[0] > n ? q[0] - 1 : q[0], q[1]]); };
+    const ov = h("div", { style: "position:fixed;inset:0;z-index:80;background:rgba(10,20,40,.45);display:flex;align-items:flex-end;justify-content:center" }, h("div", { style: "background:#fff;width:100%;max-width:560px;max-height:85vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 16px calc(20px + env(safe-area-inset-bottom))" },
+      h("strong", { style: "font-size:18px" }, i < 0 ? "Nomi delle colonne" : "Correggi la riga"),
+      ins.map((x, k) => [h("label", { for: "tb_c" + k }, (i < 0 ? "" : d.cols[k]) || "Colonna " + (k + 1), i >= 0 && d.doubt.some((q) => q[0] === i && q[1] === k) ? " ⚠️ controlla" : ""), x]),
+      h("button", { type: "button", class: "primary", onclick: done }, "Fatto"),
+      i >= 0 ? h("button", { type: "button", class: "danger", onclick: () => { if (d.rows.length < 2) { alert("È l'unica riga: non si può togliere."); return; } rm(i); ov.remove(); draw(); } }, "Togli la riga") : null));
+    document.body.append(ov); window.addEventListener("popstate", () => ov.remove(), { once: true });
+  };
+  draw();
+  return [h("h1", {}, sub.id ? "Modifica la tabella" : "Controlla la tabella"), info,
+    h("label", { for: "tb_t" }, "Titolo"), ti, h("label", { for: "tb_s" }, "Descrizione breve"), su, h("div", { style: "height:14px" }), box,
+    h("label", { for: "tb_n" }, "Nota sotto la tabella"), nt,
+    h("button", { class: "primary", onclick: async (e) => {
+      if (d.doubt.length && !confirm("Ci sono ancora valori segnati ⚠️ da controllare. Salvo lo stesso? Resteranno segnati anche nella tabella.")) return;
+      e.target.disabled = true; const ok = await attempt(async () => {
+        const title = d.title.trim(); if (!title) throw new Error("Scrivi il titolo");
+        const row = { category: TAB_CAT, title, note: JSON.stringify({ ...d, title }), ocr_text: [d.sub, d.cols.join(" | "), ...d.rows.map((x) => x.join(" | ")), d.note].filter(Boolean).join("\n") };
+        if (sub.id) chk(await sb.from("library").update(row).eq("id", sub.id)); else chk(await sb.from("library").insert({ ...row, company_id: S.p.company_id })); });
+      if (ok) { S.tabDraft = null; back(); } else e.target.disabled = false; } }, "Salva"),
+    sub.id ? delBtn("Eliminare questa tabella?", async () => { chk(await sb.from("library").delete().eq("id", sub.id)); S.tabDraft = null; }) : null];
 }
 async function libraryView() {
   let cat = S.libCat || "all", q = S.libQ || "", favOnly = !!S.libFav, brand = S.libBrand || "";
   const list = h("div"), inp = h("input", { placeholder: "Cerca marca, modello o una parola dentro il manuale…", value: q });
   const load = async () => {
-    let qq = sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,fav,created_at,schemas").order("category").order("title");
+    let qq = sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,fav,created_at,schemas").neq("category", TAB_CAT).order("category").order("title");
     if (cat !== "all") qq = qq.eq("category", cat);
     if (favOnly) qq = qq.eq("fav", true);
     if (brand === "__none") qq = qq.is("brand", null); else if (brand) qq = qq.ilike("brand", brand.replace(/[\\%_]/g, "\\$&"));
@@ -1915,10 +2003,10 @@ async function libraryView() {
     const LCI = { "Cancelli e automazioni": "🚪", "Antenne e TV": "📡", "Quadri elettrici": "🗄️", "Allarmi": "🚨", "Centraline": "🎛️", "Orologi e timer": "⏱️", "Termostati": "🌡️", "Moduli e relè": "🔌", "Router e rete": "🌐", "Telecamere": "📹", "Sensori": "📟", "Altro": "📎" };
     const libGo = (c, b) => { S.stack.push(snap()); history.pushState({}, ""); S.libCat = c; S.libBrand = b; render(); window.scrollTo(0, 0); };
     if (!brand && !favOnly && !t && cat === "all") {
-      const all = chk(await sb.from("library").select("category")), by = {};
-      for (const x of all) { const k = x.category || "Altro"; by[k] = (by[k] || 0) + 1; }
+      const all = chk(await sb.from("library").select("category")), nT = TABLES.length + all.filter((x) => x.category === TAB_CAT).length, by = {};
+      for (const x of all) { if (x.category === TAB_CAT) continue; const k = x.category || "Altro"; by[k] = (by[k] || 0) + 1; }
       const ks = Object.keys(by).sort((a, b) => (a === "Altro") - (b === "Altro") || a.localeCompare(b, "it"));
-      const tabSq = h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto;grid-column:1/-1", onclick: () => go({ t: "table" }) }, h("span", { class: "ic" }, "📐"), h("span", {}, "Tabelle utili"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, TABLES.length + (TABLES.length === 1 ? " tabella" : " tabelle")));
+      const tabSq = h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto;grid-column:1/-1", onclick: () => go({ t: "table" }) }, h("span", { class: "ic" }, "📐"), h("span", {}, "Tabelle utili"), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, nT + (nT === 1 ? " tabella" : " tabelle")));
       list.replaceChildren(h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, tabSq, ks.map((k) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(k, "") }, h("span", { class: "ic" }, LCI[k] || "📁"), h("span", {}, k), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, by[k] + (by[k] === 1 ? " scheda" : " schede"))))), ...(ks.length ? [] : [h("p", { style: "margin-top:12px" }, "Ancora nessuna scheda: aggiungi la prima.")]));
       return;
     }
@@ -1929,7 +2017,7 @@ async function libraryView() {
       list.replaceChildren(...(arr.length ? [h("div", { class: "grid", style: "grid-template-columns:repeat(2,1fr)" }, arr.map((b) => h("button", { class: "sq", style: "min-height:104px;aspect-ratio:auto", onclick: () => libGo(cat, b.key) }, h("span", { class: "ic" }, b.key === "__none" ? "📁" : brandIcon(b.name, 44)), h("span", {}, b.name), h("span", { class: "muted", style: "font-weight:500;font-size:12px" }, b.n + (b.n === 1 ? " scheda" : " schede")))))] : [h("p", {}, "Nessuna scheda in questa categoria.")]));
       return;
     }
-    const rows = chk(await qq.limit(80)), tabs = t && !brand && !favOnly && cat === "all" ? findTables(q) : [];
+    const rows = chk(await qq.limit(80)), tabs = t && !brand && !favOnly && cat === "all" ? await findTables(q) : [];
     list.replaceChildren(...tabs.map(tableCard), ...(brand ? [h("div", { style: "display:flex;gap:10px;align-items:center;justify-content:flex-start;flex-wrap:wrap;margin-bottom:10px" }, h("button", { class: "secondary", style: "flex:0 0 auto", onclick: () => history.back() }, "← Marche"), brandIcon(brand === "__none" ? "?" : brand, 36), h("strong", { style: "font-size:20px;min-width:0;word-break:break-word" }, brand === "__none" ? "Senza marca" : brand)), brand !== "__none" ? h("button", { class: "primary", style: "margin:0 0 10px", onclick: () => { S.libNewBrand = brand; go({ t: "libForm" }); } }, "+ Aggiungi scheda " + brand) : null].filter(Boolean) : []), ...(rows.length ? rows.map((r) => h("div", { class: "card" },
       h("div", { class: "row" }, h("div", { class: "tap", style: "flex:1", onclick: () => go({ t: "libForm", id: r.id }) }, h("strong", {}, r.title), h("div", { class: "muted" }, [r.category, r.brand, r.model].filter(Boolean).join(" · "))),
         h("button", { class: "ghost", style: "font-size:22px", "aria-label": "Preferito", onclick: async () => { if (await attempt(async () => { chk(await sb.from("library").update({ fav: !r.fav }).eq("id", r.id)); })) load().catch(() => {}); } }, r.fav ? "★" : "☆")),
@@ -1941,7 +2029,7 @@ async function libraryView() {
   const chips = h("div", { class: "chips" }); let allC = [...LIB_CATS];
   const drawChips = () => chips.replaceChildren(
     h("button", { class: "chip" + (favOnly ? " on" : ""), onclick: () => { favOnly = !favOnly; S.libFav = favOnly; drawChips(); load().catch(() => {}); } }, "★ Preferiti"),
-    h("button", { class: "chip", onclick: () => { const n = titleCase(prompt("Nome della nuova categoria:") || ""); if (!n) return; S.libNewCat = n; go({ t: "libForm" }); } }, "➕ Aggiungi categoria"));
+    h("button", { class: "chip", onclick: () => { const n = titleCase(prompt("Nome della nuova categoria:") || ""); if (!n) return; if (normT(n) === normT(TAB_CAT)) return go({ t: "table" }); S.libNewCat = n; go({ t: "libForm" }); } }, "➕ Aggiungi categoria"));
   drawChips(); setTimeout(() => load().catch(() => {}), 0);
   setTimeout(async () => { try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && !allC.includes(x.category)) allC.push(x.category); drawChips(); } catch { /* resta l'elenco base */ } }, 0);
   return [h("h1", {}, cat !== "all" ? cat : "Biblioteca tecnica"), h("button", { class: "primary", style: "margin-top:0", onclick: () => go({ t: "libForm" }) }, "+ Aggiungi scheda o manuale"), h("div", { style: "margin-top:12px" }, inp), chips, list];
@@ -2000,7 +2088,7 @@ async function libForm(sub) {
   const r = sub.id ? chk(await sb.from("library").select("id,category,brand,model,title,note,url,file_path,file_name,schemas").eq("id", sub.id).single()) : {};
   const say = h("p", { class: "muted" });
   let cats = [...LIB_CATS];
-  try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && !cats.includes(x.category)) cats.push(x.category); } catch { /* resta l'elenco base */ }
+  try { for (const x of chk(await sb.from("library").select("category"))) if (x.category && x.category !== TAB_CAT && !cats.includes(x.category)) cats.push(x.category); } catch { /* resta l'elenco base */ }
   const curC = r.category || S.libNewCat || "Centraline"; S.libNewCat = ""; const preBrand = !sub.id && S.libNewBrand ? S.libNewBrand : ""; S.libNewBrand = "";
   if (!cats.includes(curC)) cats.push(curC);
   const newC = h("input", { id: "l_cn", placeholder: "Nome della nuova categoria", style: "display:none;margin-top:8px" });
@@ -2104,7 +2192,7 @@ async function libForm(sub) {
     h("label", { for: "l_n" }, "Note tue (trucchi, errori comuni…)"), h("textarea", { id: "l_n", rows: "4" }, P.head),
     h("label", { for: "l_u" }, "Link (video o pagina del produttore)"), h("input", { id: "l_u", type: "url", value: r.url || "", placeholder: "https://…" }),
     h("button", { class: "primary", onclick: async (e) => { e.target.disabled = true; const ok = await attempt(async () => {
-      const title = $("l_t").value.trim(); if (!title) throw new Error("Scrivi il titolo");
+      const title = $("l_t").value.trim(); if (!title) throw new Error("Scrivi il titolo"); if ($("l_c").value === "__new" && normT($("l_cn").value).trim() === normT(TAB_CAT)) throw new Error("«Tabelle utili» è una sezione a parte: scegli un altro nome");
       const row = { category: ($("l_c").value === "__new" ? titleCase($("l_cn").value) : $("l_c").value) || "Altro", brand: $("l_b").value.trim() || null, model: $("l_m").value.trim() || null, title, note: libPack($("l_n").value, secs) || null, url: $("l_u").value.trim() || null };
       const fin = [];
       for (const z of schemi) {
@@ -3099,15 +3187,16 @@ async function searchNodes(raw) {
   const q = async (tbl, sel, cols, lim) => { try { return chk(await sb.from(tbl).select(sel).or(lk2(cols)).limit(lim || 6)); } catch { return []; } };
   const [jobs, cl, docs, lib, stock, assets, reps, posts] = await Promise.all([
     q("jobs", "id,title,address", ["title", "address", "description"]), q("clients", "id,name,phone,address", ["name", "phone", "address", "email"]),
-    q("documents", "id,title,file_name,file_path,counterparty,kind", ["title", "file_name", "counterparty", "ocr_text", "doc_number"]), q("library", "id,title,brand,model,file_path,url", ["title", "brand", "model", "note", "ocr_text"]),
+    q("documents", "id,title,file_name,file_path,counterparty,kind", ["title", "file_name", "counterparty", "ocr_text", "doc_number"]), q("library", "id,category,title,brand,model,file_path,url", ["title", "brand", "model", "note", "ocr_text"]),
     q("stock", "id,description,code,quantity,unit", ["description", "code", "location"]), q("assets", "id,title", ["title", "notes", "address_url"]), q("reports", "id,day,summary", ["summary"]), q("posts", "id,body", ["body"])]);
+  const tabs = await findTables(raw);
   const apps = await q("appointments", "id,title,notes,start_at", ["title", "notes"], 5);
   return [
     sec("🔔 Miei appuntamenti", apps.map((a) => item(a.title, new Date(a.start_at).toLocaleString("it-IT", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), () => go({ t: "apptForm", id: a.id })))),
     sec("Lavori", jobs.map((j) => item(j.title, null, () => go({ t: "job", id: j.id }), j.address))), sec("Clienti", cl.map((c) => item(c.name, c.phone, () => go({ t: "client", id: c.id }), c.address))),
     sec("Documenti", docs.map((d) => item(d.file_name || d.title || "Documento", [KINDS[d.kind], d.counterparty].filter(Boolean).join(" · "), () => openDoc(d)))),
-    sec("Tabelle utili", findTables(raw).map(tableCard)),
-    sec("Biblioteca tecnica", lib.map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
+    sec("Tabelle utili", tabs.map(tableCard)),
+    sec("Biblioteca tecnica", lib.filter((l) => l.category !== TAB_CAT).map((l) => item(l.title, [l.brand, l.model].filter(Boolean).join(" "), () => (l.file_path ? openDoc(l) : l.url ? window.open(l.url, "_blank") : go({ t: "libForm", id: l.id }))))),
     sec("Magazzino", stock.map((s2) => item(s2.description, (s2.code ? s2.code + " · " : "") + Number(s2.quantity) + (s2.unit ? " " + s2.unit : ""), () => go({ t: "stockForm", id: s2.id })))), sec("Impianti", assets.map((a2) => item(a2.title, "", () => go({ t: "assetForm", id: a2.id })))),
     sec("Rapportini", reps.map((r) => item(dayLabel(r.day), (r.summary || "").slice(0, 100), () => go({ t: "reports" }))))
   ].filter(Boolean).flat(Infinity);
@@ -3570,7 +3659,7 @@ async function mailAccView() {
 
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
-  reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, table: tableView, libForm, assets: assetsView, assetForm,
+  reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, table: tableView, tableForm, libForm, assets: assetsView, assetForm,
   sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, notes: notesView, note: noteView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
