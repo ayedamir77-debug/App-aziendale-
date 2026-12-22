@@ -65,24 +65,26 @@ async function askGeminiWeb(prompt: string): Promise<{ text: string; src: string
   if (!key) throw new Error("Chiave Gemini non configurata su Supabase");
   const models = [Deno.env.get("GEMINI_MODEL"), "gemini-3.8-flash", "gemini-3.5-flash"].filter((m, i, a) => m && a.indexOf(m) === i) as string[];
   let err = "Ricerca non riuscita";
+  for (const useSearch of [true, false]) {
   for (const model of models) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`, {
         method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(40000),
-        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { maxOutputTokens: 1200 } }),
+        body: JSON.stringify({ contents: [{ role: "user", parts: [{ text: prompt }] }], ...(useSearch ? { tools: [{ google_search: {} }] } : {}), generationConfig: { maxOutputTokens: 1200 } }),
       });
       const j = await r.json().catch(() => ({}));
       if (r.ok) {
         const text = (j.candidates?.[0]?.content?.parts || []).map((p: { text?: string }) => p.text || "").join("").trim();
         const seen = new Set<string>(); const src: string[] = [];
         for (const c of (j.candidates?.[0]?.groundingMetadata?.groundingChunks || []) as { web?: { uri?: string } }[]) { const u = c?.web?.uri; if (u && !seen.has(u)) { seen.add(u); src.push(u); } }
-        return { text, src: src.slice(0, 4) };
+        return { text: useSearch ? text : text + "\n\n(Ricerca in rete non disponibile ora: risposta dalla conoscenza dell'assistente, può essere meno precisa.)", src: src.slice(0, 4) };
       }
       const m = j?.error?.message || "Errore Gemini";
       if (!/no longer available|not found|is not supported/i.test(m)) err = model + " (" + r.status + "): " + m;
       if ((r.status === 429 || r.status === 503) && attempt < 1) { await new Promise((res) => setTimeout(res, 4000)); continue; }
       break;
     }
+  }
   }
   throw new Error(err);
 }
