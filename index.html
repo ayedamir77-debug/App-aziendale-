@@ -3935,14 +3935,18 @@ function recoveryScreen(err) {
     } }, "Salva password"));
 }
 /* elenco articoli: la Segretaria legge le righe delle bolle e salva cos'è ogni articolo, così risponde subito sui prezzi (in silenzio, in background) */
-async function secIndex() {
-  if (SEC.indexing) return; SEC.indexing = true;
+async function secIndex(force) {
+  if (SEC.indexing) return;
+  /* se l'IA non risponde (limite giornaliero), non riprova per 6 ore; all'apertura dell'app al massimo una volta all'ora */
+  try { const b = Number(localStorage.getItem("secIdxBlock") || 0), l = Number(localStorage.getItem("secIdxLast") || 0); if (Date.now() - b < 6 * 3600000 || (!force && Date.now() - l < 3600000)) return; localStorage.setItem("secIdxLast", String(Date.now())); } catch { /* ok */ }
+  SEC.indexing = true;
   try {
     for (let i = 0; i < 30; i++) {
       const { data: { session } } = await sb.auth.getSession(); const tk = session && session.access_token; if (!tk) break;
       const r = await fetch(SUPABASE_URL + "/functions/v1/telegram-segretaria?app=1&index=1", { method: "POST", signal: AbortSignal.timeout(60000), headers: { "content-type": "application/json", authorization: "Bearer " + tk, apikey: SUPABASE_KEY }, body: "{}" });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.error || !j.done || !j.left) break;
+      if (!r.ok || j.error) { try { localStorage.setItem("secIdxBlock", String(Date.now())); } catch { /* ok */ } break; }
+      if (!j.done || !j.left) break;
     }
   } catch { /* silenzioso */ } finally { SEC.indexing = false; }
 }
@@ -5692,7 +5696,7 @@ async function docMulti(jobId) {
     }
     saving = false; draw();
     try { if (saved.length) { const rr = await sb.from("documents").select("id,file_path,job_id").in("id", saved.map((z) => z.id)); const got = new Map((rr.data || []).map((d) => [d.id, d])); const sg = await sb.storage.from("docs").createSignedUrls(saved.map((z) => z.path), 60); for (const [i, z] of saved.entries()) { const d = got.get(z.id); if (!d) warn.push("⚠️ Controllo: " + z.name + " non risulta nell'archivio. Riprova a caricarlo."); else if ((d.job_id || null) !== (z.job || null)) warn.push("⚠️ Controllo: " + z.name + " è stato salvato su un lavoro diverso da quello scelto."); else if (!sg.error && sg.data && sg.data[i] && !sg.data[i].signedUrl) warn.push("⚠️ Controllo: il file di " + z.name + " non risulta caricato. Riprova."); } } } catch { /* il controllo non blocca */ }
-    try { if (okKinds.length && co().ai_enabled) secIndex(); } catch { /* ignora */ }
+    try { if (okKinds.length && co().ai_enabled) secIndex(true); } catch { /* ignora */ }
     try { const fat = okKinds.filter((k) => k === "fattura").length, altri = okKinds.length - fat; if (altri) pushNotify("tutti", "📄 Nuovi documenti", chiSono() + " ha caricato " + (altri === 1 ? "1 documento" : altri + " documenti"), "documento"); if (fat) pushOwner("📄 Nuove fatture", chiSono() + " ha caricato " + (fat === 1 ? "1 fattura" : fat + " fatture"), "documento"); } catch { /* ok */ }
     if (warn.length) alert(warn.join("\n"));
     if (!bad.length) { toast(ok + (ok === 1 ? " file salvato" : " file salvati")); if (!files.length) back(); else draw(); }

@@ -3,6 +3,7 @@ type Deps = { loadRules: (sb: any, company: string, chat: number) => Promise<{ i
 const num = (v: unknown) => { const n = Number(v); return v === null || v === undefined || v === "" || !isFinite(n) ? null : n; };
 const ymd = (v: unknown) => { const m = String(v || "").match(/^\d{4}-\d{2}-\d{2}/); return m ? m[0] : null; };
 
+import { hint } from "./glossary.ts";
 // ---------- prezzi letti dai documenti (calcolati dal programma, non dall'IA) ----------
 const PRICE_Q = /prezz|quanto\s+(costa|costano|ho\s+pagat|l['’]?ho\s+pagat|abbiamo\s+pagat|pago|paghiamo|pagavamo|paga)|a\s+quanto\s+(l['’]?|lo\s+|la\s+|le\s+|li\s+)?(ho|abbiamo|comprat|pagat)|\bcosto\s+(di|del|dello|della|dei|degli|delle)\b/i;
 const normTxt = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -25,30 +26,6 @@ const DENY_Q = /^(no|non è (quella|questa|quello|questo))(?=$|[\s,.!?])/i;
 const ASKED_Q = /è questo l['’]articolo/i;
 const eur = (n: number) => n.toLocaleString("it-IT", { minimumFractionDigits: 2, maximumFractionDigits: 3 });
 const addDays = (ymdS: string, n: number) => { const x = new Date(ymdS + "T12:00:00Z"); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
-
-// parole che un elettricista userebbe per una riga di bolla, ricavate dalle sigle (senza IA, sempre disponibili)
-function hint(desc: unknown): string {
-  const t = normTxt(desc), w = new Set(t.match(/[a-z0-9]+/g) || []), out: string[] = [];
-  const has = (...x: string[]) => x.some((y) => w.has(y));
-  if (has("fs17", "fs18", "n07vk", "h07vk", "n07v", "h07v", "fs17450750v") || /\bfs17\b|\bn07v-?k\b|\bh07v-?k\b/.test(t)) out.push("cordina cavo unipolare");
-  else if (/\b(fg16|fg17|fg7|fro?r|h07rn|ftg10|fg16or16|h1z2z2|fror|froh2r|n1vv)/.test(t)) out.push("cavo");
-  if (has("bl", "blu", "bu")) out.push("blu");
-  if (has("ne", "nero")) out.push("nero");
-  if (has("ma", "mr", "marrone")) out.push("marrone");
-  if (has("gr", "grigio")) out.push("grigio");
-  if (has("ro", "rosso")) out.push("rosso");
-  if (has("gv", "giallo") || /\bg\/v\b|giallo\/?verde/.test(t)) out.push("giallo verde");
-  if (has("bi", "bianco")) out.push("bianco");
-  if (has("ar", "arancio")) out.push("arancione");
-  if (has("vi", "viola")) out.push("viola");
-  const sec = t.match(/(?:\b1\s*x\s*|\b)(\d+(?:[.,]\d+)?)\s*(?:mmq|mm2|mm)\b/);
-  if (sec) out.push(sec[1].replace(",", ".") + " mmq");
-  if (/\bpres[ae]\b/.test(t)) out.push("presa");
-  if (/\binterr|\binterruttore\b/.test(t)) out.push("interruttore");
-  if (/\bdiff\b|differenziale/.test(t)) out.push("differenziale salvavita");
-  if (/\bmagn\b|magnetotermico/.test(t)) out.push("magnetotermico");
-  return out.join(" ");
-}
 
 type PLine = { day: string; party: string; kind: string; number: string; desc: string; qty: number | null; unit: string; price: number | null };
 // righe dei documenti che corrispondono ai gruppi di parole; il prezzo unitario è quello scritto o, se manca, totale / quantità
@@ -99,7 +76,7 @@ function priceReport(lines: PLine[], from: string, to: string, label: string, wi
     const ps = ls.map((x) => x.price as number), avg = ps.reduce((a, b) => a + b, 0) / ps.length;
     const wl = ls.filter((x) => x.qty != null && (x.qty as number) > 0), wq = wl.reduce((a, b) => a + (b.qty as number), 0);
     const wavg = wl.length && wq > 0 ? wl.reduce((a, b) => a + (b.price as number) * (b.qty as number), 0) / wq : null;
-    L.push(`MEDIA${byUnit.size > 1 ? " per " + u : ""}: ${eur(avg)} €${u.startsWith("(") ? "" : "/" + u} su ${ls.length} righe (minimo ${eur(Math.min(...ps))}, massimo ${eur(Math.max(...ps))})${wavg != null && wl.length > 1 ? `; media pesata sulle quantità ${eur(wavg)} €` : ""}`);
+    L.push(`MEDIA${byUnit.size > 1 ? " per " + u : ""}: ${eur(avg)} €${u.startsWith("(") ? "" : "/" + u} su ${ls.length} ${ls.length === 1 ? "riga" : "righe"} (minimo ${eur(Math.min(...ps))}, massimo ${eur(Math.max(...ps))})${wavg != null && wl.length > 1 ? `; media pesata sulle quantità ${eur(wavg)} €` : ""}`);
   }
   const bySup = new Map<string, number[]>();
   for (const l of withP) { const k = (l.party || "fornitore non letto") + "|" + (l.unit || ""); bySup.set(k, [...(bySup.get(k) || []), l.price as number]); }
