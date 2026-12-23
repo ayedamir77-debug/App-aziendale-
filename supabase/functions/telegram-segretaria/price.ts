@@ -176,15 +176,24 @@ export async function priceFast(sb: any, company: string, full: boolean, text: s
   const lines = collectLines(docsW, [words], notes);
   if (!lines.length) return null;
   const label = words.join(" ");
-  const rep2 = priceReport(lines, from, today, label, widerFrom, addDays(from, -days)).split("\n").slice(3);
-  const out: string[] = [`Prezzi di «${label}» dal ${from.split("-").reverse().join("/")} a oggi:`];
-  let n = 0;
-  for (const l of rep2) {
-    if (l.startsWith("- ")) { if (n++ < 6) out.push(l.replace(/^- (\d{4})-(\d{2})-(\d{2})/, "• $3/$2/$1")); continue; }
-    if (l.startsWith("(altre")) continue;
-    out.push(l === "Nessuna riga con prezzo nel periodo." ? "Ho trovato l'articolo, ma sulle bolle del periodo non c'è scritto il prezzo." : l);
-  }
-  const seen = [...new Set(lines.map((l) => l.desc))].slice(0, 3);
-  out.push(`Ho cercato tra le righe: ${seen.map((x) => "«" + x + "»").join(", ")}. Se non è l'articolo giusto dimmelo.`);
+  const inP = lines.filter((l) => l.day >= from && l.day <= today).sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
+  const withP = inP.filter((l) => l.price != null), noP = inP.length - withP.length, older = lines.filter((l) => l.day < from).length;
+  const dm = (d: string) => d.slice(8, 10) + "/" + d.slice(5, 7);
+  const sup = (p: string) => (p.replace(/\b(s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?)(?=\s|$)/gi, "").replace(/\s+/g, " ").trim() || "fornitore non letto");
+  const nice = (x: number) => eur(x) + " €";
+  const out: string[] = [`${label.charAt(0).toUpperCase() + label.slice(1)} · ultimi ${days} giorni`];
+  if (!withP.length) out.push("", "Ho trovato l'articolo, ma sulle bolle del periodo non c'è scritto il prezzo.");
+  for (const l of withP.slice(0, 6)) out.push("", `${dm(l.day)} · ${sup(l.party)}`, l.desc, `${l.qty != null ? l.qty + " " + (l.unit || "pz") + " × " : ""}${nice(l.price as number)}${l.unit ? " / " + l.unit : ""}`);
+  if (withP.length > 6) out.push("", `(altre ${withP.length - 6} righe non mostrate)`);
+  const byU = new Map<string, PLine[]>(); for (const l of withP) byU.set(l.unit || "pz", [...(byU.get(l.unit || "pz") || []), l]);
+  const avgs: string[] = [];
+  for (const [u, ls] of byU) if (ls.length > 1) { const ps = ls.map((x) => x.price as number); avgs.push(`Media: ${nice(ps.reduce((x, y) => x + y, 0) / ps.length)} / ${u} (${ls.length} acquisti, da ${eur(Math.min(...ps))} a ${eur(Math.max(...ps))})`); }
+  for (const [u, ls] of byU) { const sp = new Map<string, number[]>(); for (const l of ls) sp.set(sup(l.party), [...(sp.get(sup(l.party)) || []), l.price as number]); if (sp.size > 1) { const best = [...sp].map(([k, v]) => [k, v.reduce((x, y) => x + y, 0) / v.length] as [string, number]).sort((x, y) => x[1] - y[1])[0]; avgs.push(`Più economico (${u}): ${best[0]} a ${nice(best[1])}`); } }
+  if (avgs.length) out.push("", ...avgs);
+  const notes2: string[] = [];
+  if (noP) notes2.push(`${noP} ${noP === 1 ? "riga senza prezzo scritto" : "righe senza prezzo scritto"}`);
+  if (older) notes2.push(`${older} ${older === 1 ? "più vecchia" : "più vecchie"} del periodo`);
+  if (notes2.length) out.push("", notes2.join(" · ") + (older ? ". Vuoi che allarghi il periodo?" : "."));
+  out.push("", "Non è l'articolo giusto? Dimmi come si chiama sulla bolla.");
   return out.join("\n");
 }
