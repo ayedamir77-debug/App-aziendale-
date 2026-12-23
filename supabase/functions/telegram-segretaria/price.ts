@@ -156,7 +156,16 @@ REGOLE (insegnate dal titolare):\n${rules.map((r) => "- " + r.body).join("\n") |
 
 // ---------- risposta rapida sui prezzi: niente IA, solo il programma sull'elenco articoli già pronto ----------
 const STOP = new Set("quanto costa costano il lo la le li i gli un una uno di del dello della dei degli delle ho hai abbiamo pagato pagata pagati pagate pago paghiamo pagavamo prezzo prezzi costo a da per che e ultimo ultima ultimi ultime mese mesi anno giorni giorno settimana scorso scorsa adesso ora oggi al alla ai nel nella in mi puoi dimmi sai era sono stato stata metro metri pezzo pezzi l un'".split(" "));
-export async function priceFast(sb: any, company: string, full: boolean, text: string, today: string): Promise<string | null> {
+export async function priceFast(sb: any, company: string, full: boolean, text0: string, today: string, conv = ""): Promise<string | null> {
+  // risposte brevi a una risposta precedente: "sì" / "allarga" (allarga il periodo), "ultimi 3 mesi", "quest'anno"
+  let text = text0;
+  const ix = conv.lastIndexOf("Tu:"), lastBot = ix >= 0 ? conv.slice(ix) : "";
+  const mh = lastBot.match(/^Tu:\s*([^\n]+?) \u00b7 (?:ultimi \d+ (?:giorni|mesi)|tutto il periodo)/);
+  if (mh) {
+    const w = text0.trim();
+    if (/allarghi il periodo/.test(lastBot) && /^(s[i\u00ec]|ok|vai|certo|allarga\w*|tutto|sempre)\b/i.test(w)) text = `prezzo ${mh[1]} dall'inizio`;
+    else if (!PRICE_Q.test(w) && /^(ultim[ie]\s+\d+\s+(mes[ei]|giorn[oi])|ultimo mese|quest['\u2019]?\s*anno|dall['\u2019]?\s*inizio)/i.test(w)) text = `prezzo ${mh[1]} ${w}`;
+  }
   if (!full || !PRICE_Q.test(text)) return null;
   let days = 15, t = text;
   const rep = (re: RegExp, f: (m: RegExpMatchArray) => number) => { const m = t.match(re); if (m) { days = f(m); t = t.replace(re, " "); } };
@@ -186,7 +195,7 @@ export async function priceFast(sb: any, company: string, full: boolean, text: s
   const dm = (d: string) => d.slice(8, 10) + "/" + d.slice(5, 7);
   const sup = (p: string) => (p.replace(/\b(s\.?\s?p\.?\s?a\.?|s\.?\s?r\.?\s?l\.?|s\.?\s?n\.?\s?c\.?)(?=\s|$)/gi, "").replace(/\s+/g, " ").trim() || "fornitore non letto");
   const nice = (x: number) => eur(x) + " €";
-  const out: string[] = [`${label.charAt(0).toUpperCase() + label.slice(1)} · ultimi ${days} giorni`];
+  const out: string[] = [`${label.charAt(0).toUpperCase() + label.slice(1)} · ${days >= 3650 ? "tutto il periodo" : days >= 60 ? "ultimi " + Math.round(days / 30) + " mesi" : "ultimi " + days + " giorni"}`];
   if (!withP.length) out.push("", "Ho trovato l'articolo, ma sulle bolle del periodo non c'è scritto il prezzo.");
   for (const l of withP.slice(0, 6)) out.push("", `${dm(l.day)} · ${sup(l.party)}`, l.desc, `${l.qty != null ? l.qty + " " + (l.unit || "pz") + " × " : ""}${nice(l.price as number)}${l.unit ? " / " + l.unit : ""}`);
   if (withP.length > 6) out.push("", `(altre ${withP.length - 6} righe non mostrate)`);

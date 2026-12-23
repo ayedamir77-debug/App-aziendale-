@@ -6,6 +6,7 @@
 import { priceBlock, priceFast } from "./price.ts";
 import { docFast } from "./docs.ts";
 import { teachFast } from "./teach.ts";
+import { fastAnswer } from "./fast.ts";
 import { callAI, askWeb } from "./ai.ts";
 
 const SYSTEM = `Sei la segretaria di un'azienda di impianti elettrici e fotovoltaici e stai chattando con un collega (su Telegram o nell'app). Parla come una persona vera, in italiano, in modo naturale, diretto e cordiale, con frasi brevi (di solito 1-3 righe). Regole:
@@ -118,7 +119,7 @@ async function loadRules(sb: any, company: string, chat: number): Promise<{ id: 
 const scopeLabel = (sc: string) => (sc === "azienda" ? "tutta l'azienda" : sc === "cliente" ? "modalità cliente (come rispondere ai clienti)" : "solo chi scrive");
 
 // ---------- contesto ----------
-async function buildContext(sb: any, company: string, companyName: string, full: boolean, chat: number) {
+async function buildContext(sb: any, company: string, companyName: string, full: boolean, chat: number, who: { me: string; owner: boolean } = { me: "", owner: true }) {
   const rn = romeNow();
   const since120 = new Date(Date.now() - 120 * 86400000).toISOString().slice(0, 10);
   const T = (tb: string, cols: string, f?: (q: any) => any) => { let q = sb.from(tb).select(cols).eq("company_id", company); if (f) q = f(q); return q.then((r: any) => (r.data || []) as Record<string, any>[]); };
@@ -151,6 +152,7 @@ async function buildContext(sb: any, company: string, companyName: string, full:
         T("telegram_requests", "created_at, kind, name, phone, address, description, status", (q) => q.order("created_at", { ascending: false }).limit(30)),
       ])
     : [[], [], []];
+  if (!who.owner) { for (const r of reps) if (r.user_id !== who.me) { r.minutes = null; r.t_from = null; r.t_to = null; } for (let i = times.length - 1; i >= 0; i--) if (times[i].user_id !== who.me) times.splice(i, 1); }
   const name = new Map<string, string>(team.map((p) => [p.id, p.full_name]));
   const cli = new Map<string, string>(clients.map((c) => [c.id, c.name]));
   const jt = new Map<string, string>(jobs.map((j) => [j.id, j.title]));
@@ -159,6 +161,7 @@ async function buildContext(sb: any, company: string, companyName: string, full:
   const L: string[] = [`L'azienda si chiama "${companyName}".`, `Adesso è ${rn.day}, ore ${rn.time} (ora italiana). Data di oggi: ${rn.iso}.`, "", "REGOLE (numero | valida per | testo):"];
   if (!rules.length) L.push("- nessuna regola insegnata finora");
   rules.forEach((r, i) => L.push(`- R${i + 1} | ${scopeLabel(r.scope)} | ${s(r.body, 500)}`));
+  if (!who.owner) L.push("", "PRIVACY: le ore e gli orari di lavoro dei colleghi li vede solo il titolare. Se chi scrive li chiede, rispondi che li vede solo il titolare; puoi dire solo le sue.");
   L.push("", "PERSONE:");
   for (const p of team) L.push(`- ${p.full_name} (${p.role === "owner" ? "titolare" : "dipendente"}, ${p.status})`);
   L.push("", "CLIENTI (nome | telefono | email | indirizzo | categoria | note):");
@@ -437,14 +440,15 @@ export async function converse(sb: any, out: Out, chat: number, p: any, c: any, 
   await out.typing();
   const since = romeToIso(romeNow().iso) as string; // la memoria della chat riparte da zero ogni giorno
   const [ctxR, hist] = await Promise.all([
-    buildContext(sb, p.company_id, c.name, full, chat),
+    buildContext(sb, p.company_id, c.name, full, chat, { me: p.id, owner: p.role === "owner" }),
     sb.from("telegram_msgs").select("role, body").eq("chat_id", chat).gte("created_at", since).order("created_at", { ascending: false }).limit(10),
   ]);
   const conv = (hist.data || []).reverse().map((x: { role: string; body: string }) => `${x.role === "user" ? first : "Tu"}: ${x.body}`).join("\n");
   const msg = text === "/start" ? "Ciao" : text.slice(0, 1000);
   try { if (await teachFast(sb, out, p.company_id, full, msg, conv)) { await remember(msg, "(imparato)"); return; } } catch { /* ripiega */ }
   try { if (await docFast(sb, out, p.company_id, full, msg, romeNow().iso)) { await remember(msg, "(documenti inviati)"); return; } } catch { /* ripiega */ }
-  try { const fast = await priceFast(sb, p.company_id, full, msg, romeNow().iso); if (fast) { await out.text(fast); await remember(msg, fast); return; } } catch { /* ripiega sul percorso con IA */ }
+  try { const fast = await priceFast(sb, p.company_id, full, msg, romeNow().iso, conv); if (fast) { await out.text(fast); await remember(msg, fast); return; } } catch { /* ripiega sul percorso con IA */ }
+  try { const fa = await fastAnswer(sb, p, chat, full, msg, romeNow().iso); if (fa) { await out.text(fa); await remember(msg, fa); return; } } catch { /* ripiega sul percorso con IA */ }
   let priceTxt = ""; try { priceTxt = await priceBlock({ loadRules, callAI, romeNow, askWeb }, sb, c, p.company_id, chat, full, msg, conv); } catch { priceTxt = ""; }
   const prompt = `Dati dell'azienda:\n${ctxR.text}\n\nStai chattando con ${p.full_name}${full ? " (accesso completo)" : ""}.\n${conv ? `Conversazione finora:\n${conv}\n\n` : "Questo è l'inizio della conversazione.\n\n"}${isTap ? `${first} ha toccato il pulsante: ${msg}` : `Ultimo messaggio di ${first}: ${msg}`}${priceTxt}\n\nRispondi tu, con il JSON.`;
   const raw = await callAI(c.ai_provider, prompt, SYSTEM);

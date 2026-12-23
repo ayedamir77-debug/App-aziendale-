@@ -34,7 +34,7 @@ const P3 = /^(?:[eè]|sono|si\s+chiama|si\s+scrive|vuol\s+dire|intendo)\s+(.{2,8
 export async function teachFast(sb: any, out: any, company: string, full: boolean, text: string, conv: string): Promise<boolean> {
   const t = text.trim();
   if (t.length > 160 || t.includes("?")) return false;
-  const lastBot = (conv.split("\n").reverse().find((l) => l.startsWith("Tu:")) || "");
+  const ix = conv.lastIndexOf("Tu:"), lastBot = ix >= 0 ? conv.slice(ix) : "";
   const asked = /lo imparo/i.test(lastBot);
   let x = "", y = "";
   let m = t.match(P1);
