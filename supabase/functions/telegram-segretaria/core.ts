@@ -5,6 +5,7 @@
 // deno-lint-ignore-file no-explicit-any
 import { priceBlock, priceFast } from "./price.ts";
 import { docFast } from "./docs.ts";
+import { teachFast } from "./teach.ts";
 import { callAI, askWeb } from "./ai.ts";
 
 const SYSTEM = `Sei la segretaria di un'azienda di impianti elettrici e fotovoltaici e stai chattando con un collega (su Telegram o nell'app). Parla come una persona vera, in italiano, in modo naturale, diretto e cordiale, con frasi brevi (di solito 1-3 righe). Regole:
@@ -441,6 +442,7 @@ export async function converse(sb: any, out: Out, chat: number, p: any, c: any, 
   ]);
   const conv = (hist.data || []).reverse().map((x: { role: string; body: string }) => `${x.role === "user" ? first : "Tu"}: ${x.body}`).join("\n");
   const msg = text === "/start" ? "Ciao" : text.slice(0, 1000);
+  try { if (await teachFast(sb, out, p.company_id, full, msg, conv)) { await remember(msg, "(imparato)"); return; } } catch { /* ripiega */ }
   try { if (await docFast(sb, out, p.company_id, full, msg, romeNow().iso)) { await remember(msg, "(documenti inviati)"); return; } } catch { /* ripiega */ }
   try { const fast = await priceFast(sb, p.company_id, full, msg, romeNow().iso); if (fast) { await out.text(fast); await remember(msg, fast); return; } } catch { /* ripiega sul percorso con IA */ }
   let priceTxt = ""; try { priceTxt = await priceBlock({ loadRules, callAI, romeNow, askWeb }, sb, c, p.company_id, chat, full, msg, conv); } catch { priceTxt = ""; }

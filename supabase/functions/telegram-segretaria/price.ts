@@ -4,6 +4,7 @@ const num = (v: unknown) => { const n = Number(v); return v === null || v === un
 const ymd = (v: unknown) => { const m = String(v || "").match(/^\d{4}-\d{2}-\d{2}/); return m ? m[0] : null; };
 
 import { hint } from "./glossary.ts";
+import { loadSyn, expandGroups } from "./teach.ts";
 // ---------- prezzi letti dai documenti (calcolati dal programma, non dall'IA) ----------
 const PRICE_Q = /prezz|quanto\s+(costa|costano|ho\s+pagat|l['’]?ho\s+pagat|abbiamo\s+pagat|pago|paghiamo|pagavamo|paga)|a\s+quanto\s+(l['’]?|lo\s+|la\s+|le\s+|li\s+)?(ho|abbiamo|comprat|pagat)|\bcost[oi]\b/i;
 const normTxt = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -174,9 +175,12 @@ export async function priceFast(sb: any, company: string, full: boolean, text: s
   const notes = new Map<string, string>((nt || []).map((n: any) => [n.key, `${n.what || ""} ${n.kw || ""}`]));
   const widerFrom = addDays(today, -Math.max(days, 400)), from = addDays(today, -days);
   const docsW = (data || []).filter((d: any) => (ymd(d.doc_date) || ymd(d.created_at) || "") >= widerFrom);
-  const lines = collectLines(docsW, [words], notes);
-  if (!lines.length) return null;
+  const lines = collectLines(docsW, expandGroups(words, await loadSyn(sb, company)), notes);
   const label = words.join(" ");
+  if (!lines.length) {
+    const sim = candidateLines(docsW, [words]).slice(0, 3);
+    return `Non trovo «${label}» sulle bolle degli ultimi ${Math.round(Math.max(days, 400) / 30)} mesi.${sim.length ? "\n\nForse intendi:\n" + sim.map((c) => "• " + c.desc).join("\n") : ""}\n\nDimmi cos'è e lo imparo, per esempio: «${label} è FS17 1X6».`;
+  }
   const inP = lines.filter((l) => l.day >= from && l.day <= today).sort((x, y) => (x.day < y.day ? 1 : x.day > y.day ? -1 : 0));
   const withP = inP.filter((l) => l.price != null), noP = inP.length - withP.length, older = lines.filter((l) => l.day < from).length;
   const dm = (d: string) => d.slice(8, 10) + "/" + d.slice(5, 7);
