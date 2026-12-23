@@ -5,13 +5,14 @@ const ymd = (v: unknown) => { const m = String(v || "").match(/^\d{4}-\d{2}-\d{2
 
 import { hint } from "./glossary.ts";
 // ---------- prezzi letti dai documenti (calcolati dal programma, non dall'IA) ----------
-const PRICE_Q = /prezz|quanto\s+(costa|costano|ho\s+pagat|l['’]?ho\s+pagat|abbiamo\s+pagat|pago|paghiamo|pagavamo|paga)|a\s+quanto\s+(l['’]?|lo\s+|la\s+|le\s+|li\s+)?(ho|abbiamo|comprat|pagat)|\bcosto\s+(di|del|dello|della|dei|degli|delle)\b/i;
+const PRICE_Q = /prezz|quanto\s+(costa|costano|ho\s+pagat|l['’]?ho\s+pagat|abbiamo\s+pagat|pago|paghiamo|pagavamo|paga)|a\s+quanto\s+(l['’]?|lo\s+|la\s+|le\s+|li\s+)?(ho|abbiamo|comprat|pagat)|\bcost[oi]\b/i;
 const normTxt = (v: unknown) => String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 export const keyOf = (v: unknown) => normTxt(v).replace(/[^a-z0-9.,]+/g, " ").trim().slice(0, 120);
 const toks = (v: unknown) => (normTxt(v).match(/\d+(?:[.,]\d+)?|[a-z]+/g) || []).map((x) => x.replace(",", "."));
 function tokMatch(q: string, d: string) {
   if (/^\d/.test(q) || /^\d/.test(d)) return q === d;
   if (q === d) return true;
+  if (q.length >= 4 && d.length >= 4 && q.slice(0, -1) === d.slice(0, -1) && /[aeio]$/.test(q) && /[aeio]$/.test(d)) return true;
   const stem = q.length >= 5 ? q.slice(0, q.length - 1) : q;
   if (d.startsWith(stem) && d.length <= q.length + 3) return true;
   const dstem = d.length >= 5 ? d.slice(0, d.length - 1) : d;
