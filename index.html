@@ -4389,7 +4389,7 @@ async function calView() {
       h("button", { class: "secondary", "aria-label": "Mese successivo", onclick: () => { S.month = new Date(y, m + 1, 1); S.day = new Date(y, m + 1, 1); render(); } }, "›")),
     h("div", { class: "cal", style: "margin-top:14px" }, cells),
     h("h2", {}, S.day.toLocaleDateString("it-IT", { weekday: "long", day: "numeric", month: "long" })),
-    h("h3", { style: "margin:14px 0 6px;color:#5B2FC9" }, "🔔 I miei appuntamenti (solo tuoi)"),
+    h("h3", { style: "margin:14px 0 6px;color:#5B2FC9" }, "🔔 Appuntamenti"),
     ...(appts.filter((a) => sameDay(D(a.start_at), S.day)).map(apptCard)), appts.some((a) => sameDay(D(a.start_at), S.day)) ? null : h("p", { class: "muted" }, "Nessun appuntamento in questo giorno."),
     h("button", { class: "secondary", style: "width:100%;margin:0 0 6px;border-color:#7A3FF2;color:#5B2FC9", onclick: () => go({ t: "apptForm", day: isoDay(S.day) }) }, "➕ Nuovo appuntamento"),
     h("h3", { style: "margin:14px 0 6px" }, "✅ Fatto (rapportini)"),
@@ -4403,20 +4403,37 @@ async function calView() {
     nextAp.length ? [h("h2", { style: "margin-top:22px;color:#5B2FC9" }, "🗓️ Prossimi appuntamenti"), ...nextAp.map((a) => apptCard(a, true))] : null
   ];
 }
-/* ---------- appuntamenti personali: li vede solo chi li crea, con promemoria sul telefono ---------- */
+/* ---------- appuntamenti: personali o per altri (chi li crea sceglie per chi), con promemoria sul telefono ---------- */
 const APREM = [["morning", "☀️ Al mattino (8:00)"], ["60", "1 ora prima"], ["30", "30 min prima"], ["15", "15 min prima"], ["0", "All'ora"]];
 const aDay = (d) => d.toLocaleDateString("it-IT", { weekday: "short", day: "numeric", month: "short" });
 function apptCard(a, withDay) {
   const d = new Date(a.start_at), rem = (a.remind || []).length ? "🔔 " + APREM.filter((x) => a.remind.includes(x[0])).map((x) => x[1].replace(/^☀️ /, "")).join(", ") : "";
   return h("div", { class: "card tap", role: "button", tabindex: "0", style: "border-left:5px solid #7A3FF2", onclick: () => go({ t: "apptForm", id: a.id }) },
     h("div", { class: "row" }, h("strong", { style: "color:#5B2FC9" }, (withDay ? aDay(d) + " · " : "") + d.toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" })), h("span", { class: "muted", style: "font-size:12px" }, rem)),
-    h("div", { style: "margin-top:2px;font-weight:600" }, a.title), a.notes ? h("div", { class: "muted", style: "white-space:pre-wrap" }, a.notes) : null);
+    h("div", { style: "margin-top:2px;font-weight:600" }, a.title), a.notes ? h("div", { class: "muted", style: "white-space:pre-wrap" }, a.notes) : null, apptWho(a) ? h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, apptWho(a)) : null);
+}
+function apptWho(a) {
+  if (a.user_id !== S.p.id) return "👤 Creato da " + (nameOf(a.user_id) || "un collega");
+  if (a.for_all) return "👥 Per tutti";
+  const o = (a.for_users || []).filter((x) => x !== S.p.id);
+  return o.length ? "👥 Per: " + o.map((x) => nameOf(x) || "—").join(", ") : "";
 }
 async function apptForm(sub) {
   const a = sub.id ? chk(await sb.from("appointments").select("*").eq("id", sub.id).single()) : null;
   const d0 = a ? new Date(a.start_at) : (() => { const x = new Date(); x.setMinutes(0, 0, 0); x.setHours(x.getHours() + 1); return x; })();
   const dayV = a ? isoDay(d0) : (sub.day || isoDay(d0)), timeV = String(d0.getHours()).padStart(2, "0") + ":" + String(d0.getMinutes()).padStart(2, "0");
+  await loadTeam();
+  const mine = !a || a.user_id === S.p.id;
   const sel = new Set(a ? a.remind : ["morning", "30", "0"]);
+  let forMode = a && a.for_all ? "all" : a && (a.for_users || []).length ? "pick" : "me";
+  const pick = new Set(a ? a.for_users || [] : []);
+  const whoBox = h("div", { style: "margin-top:6px" }), peopleBox = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px" });
+  const chipSt = (on) => "width:auto;margin:0;height:40px;padding:0 14px;border-radius:20px;font-size:14px;" + (on ? "background:#7A3FF2;color:#fff;border:1px solid #7A3FF2" : "background:#fff;color:#02175A;border:1px solid #02175A");
+  const drawWho = () => {
+    whoBox.replaceChildren(h("div", { style: "display:flex;flex-wrap:wrap;gap:8px" }, ...[["me", "Solo io"], ["pick", "Scelgo io"], ["all", "Tutti"]].map(([k, l]) => h("button", { type: "button", disabled: !mine, style: chipSt(forMode === k), onclick: () => { forMode = k; drawWho(); } }, (forMode === k ? "✓ " : "") + l)));
+    peopleBox.replaceChildren(...(forMode === "pick" ? (S.team || []).map((t) => h("button", { type: "button", disabled: !mine, style: chipSt(pick.has(t.id)), onclick: () => { pick.has(t.id) ? pick.delete(t.id) : pick.add(t.id); drawWho(); } }, (pick.has(t.id) ? "✓ " : "") + (t.full_name || "—"))) : []));
+  };
+  drawWho();
   const ti = h("textarea", { id: "ap_t", rows: "2", placeholder: "Cosa devi ricordare? (es. «Dentista», «Chiamare il geometra»)" }, a ? a.title : "");
   const mic = micButton(ti, () => {});
   const chips = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:6px" });
@@ -4424,19 +4441,21 @@ async function apptForm(sub) {
   drawChips();
   return [
     h("h1", {}, a ? "Appuntamento" : "Nuovo appuntamento"),
-    h("p", { class: "muted", style: "margin-top:-6px" }, "Lo vedi solo tu. I colleghi e il titolare non lo vedono."),
+    h("p", { class: "muted", style: "margin-top:-6px" }, !mine ? "Creato da " + (nameOf(a.user_id) || "un collega") + ". Puoi solo vederlo." : forMode === "me" ? "Lo vedi solo tu." : forMode === "all" ? "Lo vedono tutti, con scritto che l'hai creato tu." : "Lo vedono le persone scelte, con scritto che l'hai creato tu."),
     h("label", { for: "ap_t" }, "Cosa"), ti, mic.btn ? h("div", { style: "display:flex;gap:8px;margin-top:8px" }, mic.btn) : null, mic.st,
     h("div", { class: "sp" }, h("div", {}, h("label", { for: "ap_d" }, "Giorno"), h("input", { id: "ap_d", type: "date", value: dayV })), h("div", {}, h("label", { for: "ap_h" }, "Ora"), h("input", { id: "ap_h", type: "time", value: timeV }))),
     h("label", { for: "ap_n" }, "Note (facoltative)"), h("textarea", { id: "ap_n", rows: "2" }, a && a.notes ? a.notes : ""),
-    h("label", {}, "Quando ti avviso"), chips,
-    h("p", { class: "muted" }, "Il promemoria arriva come notifica sul telefono. Puoi sceglierne più di uno."),
-    h("button", { class: "primary", style: "margin-top:14px", onclick: async (e) => {
+    h("label", {}, "Per chi"), whoBox, peopleBox,
+    h("label", {}, "Quando avvisare"), chips,
+    h("p", { class: "muted" }, "Il promemoria arriva come notifica sul telefono a chi è interessato. Puoi sceglierne più di uno."),
+    !mine ? null : h("button", { class: "primary", style: "margin-top:14px", onclick: async (e) => {
       const title = $("ap_t").value.trim(), dv = $("ap_d").value, hv = $("ap_h").value; if (!title || !dv || !hv) { alert("Scrivi cosa, giorno e ora."); return; }
       const start = new Date(dv + "T" + hv); if (isNaN(start)) { alert("Data o ora non valide."); return; }
-      e.target.disabled = true; const row = { title, notes: $("ap_n").value.trim() || null, start_at: start.toISOString(), remind: [...sel], sent: [] };
+      if (forMode === "pick" && !pick.size) { alert("Scegli almeno una persona, oppure «Solo io»."); return; }
+      e.target.disabled = true; const row = { title, notes: $("ap_n").value.trim() || null, start_at: start.toISOString(), remind: [...sel], sent: [], for_all: forMode === "all", for_users: forMode === "pick" ? [...pick] : [] };
       const ok = await attempt(async () => { chk(a ? await sb.from("appointments").update(row).eq("id", a.id) : await sb.from("appointments").insert({ ...row, company_id: S.p.company_id })); });
       if (ok) { S.day = start; S.month = new Date(start.getFullYear(), start.getMonth(), 1); back(); } else e.target.disabled = false; } }, "Salva"),
-    a ? h("button", { class: "danger", onclick: async () => { if (!confirm("Eliminare questo appuntamento?")) return; if (await attempt(async () => { chk(await sb.from("appointments").delete().eq("id", a.id)); })) back(); } }, "Elimina") : null
+    a && mine ? h("button", { class: "danger", onclick: async () => { if (!confirm("Eliminare questo appuntamento?")) return; if (await attempt(async () => { chk(await sb.from("appointments").delete().eq("id", a.id)); })) back(); } }, "Elimina") : null
   ];
 }
 const APPT_NEW = /(ricordami|ricorda\s|segna|fissa|metti\s+(in\s+agenda|un\s+promemoria)|aggiungi\s+(un\s+)?(appuntamento|promemoria)|prendi\s+(un\s+)?appuntamento|ho\s+(un\s+)?appuntamento|promemoria\s+per|avvisami)/i;
