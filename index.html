@@ -139,6 +139,37 @@ body{background-color:#F1F4FA;background-image:url("data:image/svg+xml,%3Csvg xm
 </head>
 <body>
 <div id="app"></div>
+<script>
+/* auto-riparazione: se l'app non parte (pagina bianca o bloccata su Caricamento), pulisce la memoria vecchia e si riavvia da sola */
+(function () {
+  var K = "app_heal_n", LOG = "app_heal_log", lastErr = "";
+  function ok() { var a = document.getElementById("app"), t = ((a && a.innerText) || "").replace(/\s+/g, " ").trim(); return t.length > 0 && !/^(💡 ?)?Caricamento…?$/.test(t); }
+  function note(msg) { try { var l = JSON.parse(localStorage.getItem(LOG) || "[]"); l.push({ t: new Date().toISOString(), e: String(msg).slice(0, 300) }); localStorage.setItem(LOG, JSON.stringify(l.slice(-10))); } catch (e) { /* ignora */ } }
+  function box(html) { var d = document.getElementById("heal_box"); if (!d) { d = document.createElement("div"); d.id = "heal_box"; d.style.cssText = "position:fixed;left:12px;right:12px;bottom:24px;z-index:99999;background:#02175A;color:#fff;border-radius:14px;padding:14px 16px;font:15px/1.4 system-ui,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.3)"; document.body.appendChild(d); } d.innerHTML = html; }
+  function wipe() {
+    var p = [];
+    try { if (navigator.serviceWorker) p.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); })); } catch (e) { /* ignora */ }
+    try { if (window.caches) p.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); })); } catch (e) { /* ignora */ }
+    return Promise.all(p).catch(function () { /* ignora */ });
+  }
+  function heal(why) {
+    if (ok()) return;
+    var n = 0; try { n = +(sessionStorage.getItem(K) || 0); } catch (e) { /* ignora */ }
+    note(why + (lastErr ? " | " + lastErr : ""));
+    if (n >= 2) { box("L'app non riesce a partire. <button id='heal_b' style='margin-left:8px;padding:6px 12px;border-radius:8px;border:0'>Riprova</button>"); var b = document.getElementById("heal_b"); if (b) b.onclick = function () { try { sessionStorage.removeItem(K); } catch (e) { /* ignora */ } wipe().then(function () { location.replace(location.pathname + "?r=" + Date.now()); }); }; return; }
+    try { sessionStorage.setItem(K, String(n + 1)); } catch (e) { /* ignora */ }
+    box("Ho trovato un problema e mi sto sistemando da sola…");
+    wipe().then(function () { location.replace(location.pathname + "?r=" + Date.now()); });
+  }
+  var t4 = null;
+  function onErr(m) { lastErr = String(m || "errore"); if (!t4) t4 = setTimeout(function () { t4 = null; heal("errore all'avvio"); }, 4000); }
+  window.addEventListener("error", function (e) { if (e && e.message) onErr(e.message); });
+  window.addEventListener("unhandledrejection", function (e) { onErr(e && e.reason && (e.reason.message || e.reason)); });
+  setTimeout(function () { heal("avvio lento"); }, 9000);
+  setTimeout(function () { heal("avvio bloccato"); }, 18000);
+  window.addEventListener("load", function () { setTimeout(function () { if (ok()) { try { sessionStorage.removeItem(K); } catch (e) { /* ignora */ } } }, 3000); });
+})();
+</script>
 <script type="module">
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
