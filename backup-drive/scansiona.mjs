@@ -1,9 +1,8 @@
 // Una tantum: sostituisce bolle, scontrini e preventivi fotografati con la versione scansionata (stesso scanner dell'app).
-// L'originale viene prima copiato e verificato nell'archivio privato "originali". Nei log solo id abbreviati: il repo è pubblico.
+// Carica solo i file (nome-s.jpg); le righe dei documenti si aggiornano a parte. Al secondo giro toglie dall'archivio dell'app i vecchi gia' sostituiti. L'originale viene prima copiato e verificato nell'archivio privato "originali". Nei log solo id abbreviati: il repo è pubblico.
 import { createServer } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { extname } from "node:path";
-import { randomUUID } from "node:crypto";
 import { chromium } from "playwright-core";
 const URL_ = process.env.SUPABASE_URL.replace(/\/$/, ""), KEY = process.env.SUPABASE_SERVICE_KEY, H = { apikey: KEY, Authorization: "Bearer " + KEY };
 const enc = (p) => p.split("/").map(encodeURIComponent).join("/");
@@ -24,24 +23,27 @@ if (!mk.ok) await need(await fetch(`${URL_}/storage/v1/bucket`, { method: "POST"
 const rows = await (await need(await fetch(`${URL_}/rest/v1/documents?select=id,kind,mime,file_path&or=(kind.in.(bolla,scontrino),and(kind.eq.preventivo,mime.eq.image/jpeg))&order=id`, { headers: H }), "elenco")).json();
 let ok = 0, skip = 0, bad = 0;
 for (const d of rows) {
-  const tag = d.id.slice(0, 6) + " " + d.kind, old = d.file_path; let neu = null, saved = false;
-  if (!old || /-s\.(jpg|pdf)$/.test(old)) { skip++; continue; }
+  const tag = d.id.slice(0, 6) + " " + d.kind, cur = d.file_path || "";
   try {
-    const pdf = /\.pdf$/i.test(old), type = pdf ? "application/pdf" : "image/jpeg", src = await get("docs", old);
+    if (/-s\.(jpg|pdf)$/.test(cur)) {                       // gia' sostituito: tolgo il vecchio, solo se l'originale e' al sicuro
+      const old = cur.replace(/-s\.(jpg|pdf)$/, ".$1"), r = await fetch(`${URL_}/storage/v1/object/docs/${enc(old)}`, { headers: H });
+      if (!r.ok) { skip++; continue; }
+      if (!(await get("originali", old)).equals(Buffer.from(await r.arrayBuffer()))) throw new Error("originale non verificato");
+      if (!(await get("docs", cur)).length) throw new Error("file nuovo vuoto");
+      await need(await fetch(`${URL_}/storage/v1/object/docs/${enc(old)}`, { method: "DELETE", headers: H }), "tolgo il vecchio");
+      ok++; console.log("vecchio tolto", tag); continue;
+    }
+    if (!/\.(jpg|pdf)$/.test(cur)) { skip++; continue; }
+    const pdf = /\.pdf$/.test(cur), type = pdf ? "application/pdf" : "image/jpeg", src = await get("docs", cur);
     const r = await pg.evaluate(([b, t]) => window.__scan(b, t), [src.toString("base64"), type]);
     if (!r.b64 || r.forms.some((f) => d.kind === "bolla" && !f)) { console.log("lasciato com'è", tag); skip++; continue; }
-    const out = Buffer.from(r.b64, "base64");
-    await put("originali", old, src, type, true);
-    if (!(await get("originali", old)).equals(src)) throw new Error("copia originale non verificata");
-    neu = old.slice(0, old.lastIndexOf("/") + 1) + randomUUID() + "-s." + (pdf ? "pdf" : "jpg");
-    await put("docs", neu, out, type);
+    const out = Buffer.from(r.b64, "base64"), neu = cur.replace(/\.(jpg|pdf)$/, "-s.$1");
+    await put("originali", cur, src, type, true);
+    if (!(await get("originali", cur)).equals(src)) throw new Error("copia originale non verificata");
+    await put("docs", neu, out, type, true);
     if (!(await get("docs", neu)).equals(out)) throw new Error("copia nuova non verificata");
-    const u = await (await need(await fetch(`${URL_}/rest/v1/documents?id=eq.${d.id}&file_path=eq.${encodeURIComponent(old)}`, { method: "PATCH", headers: { ...H, "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ file_path: neu, size: out.length, mime: type }) }), "aggiornamento")).json();
-    if (u.length !== 1) throw new Error("riga non aggiornata");
-    saved = true;
-    await need(await fetch(`${URL_}/storage/v1/object/docs/${enc(old)}`, { method: "DELETE", headers: H }), "tolgo il vecchio");
-    ok++; console.log("fatto", tag, r.forms.length + " pag.");
-  } catch (e) { bad++; console.log("NON riuscito", tag, e.message); if (neu && !saved) await fetch(`${URL_}/storage/v1/object/docs/${enc(neu)}`, { method: "DELETE", headers: H }).catch(() => {}); }
+    ok++; console.log("caricato", tag, r.forms.length + " pag.");
+  } catch (e) { bad++; console.log("NON riuscito", tag, e.message); }
 }
-console.log(`Totale ${rows.length}: ${ok} scansionati, ${skip} lasciati, ${bad} errori`);
+console.log(`Totale ${rows.length}: ${ok} fatti, ${skip} lasciati, ${bad} errori`);
 await br.close(); srv.close(); if (bad) process.exitCode = 1;
