@@ -1,0 +1,17 @@
+name: Scansiona i documenti gia' caricati (una tantum)
+on:
+  workflow_dispatch:
+jobs:
+  scansiona:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions: { contents: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: npm i --no-save --ignore-scripts playwright-core@1.49.1
+      - run: node backup-drive/scansiona.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}

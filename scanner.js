@@ -223,6 +223,7 @@ const SCN = (() => {
     return { fn: (u, v) => { u = Math.max(0, Math.min(1, u)); v = Math.max(0, Math.min(1, v)); const e = hp(m, u * N, v * N), a = dT(u), b = dB(1 - u), l = dL(1 - v), q = dR(v); return [(e[0] + a[0] * (1 - v) + b[0] * v + l[0] * (1 - u) + q[0] * u) / r, (e[1] + a[1] * (1 - v) + b[1] * v + l[1] * (1 - u) + q[1] * u) / r]; }, asp: (lf + rt) / (top + bot), px: (top + bot) / 2 / r };
   }
 
+  const LOWOK = 62;
   function scan(img, forms) {                           // img: {data,width,height}
     const sw = img.width, sh = img.height, src = img.data, k = Math.min(1, 1600 / Math.max(sw, sh)), w = Math.round(sw * k), h = Math.round(sh * k);
     const g0 = toGray(src, sw, sh); let gg = g0, cw = sw, ch = sh; while (cw > 2 * w) { gg = resizeG(gg, cw, ch, cw >> 1, ch >> 1); cw >>= 1; ch >>= 1; } const g = cw === w ? gg : resizeG(gg, cw, ch, w, h);
@@ -231,12 +232,22 @@ const SCN = (() => {
     for (const F of forms) { const R = ransac(match(q, F.turn, 0, .86, 80), 24, 2500); if (R && (!best || R.inl.length > best.R.inl.length)) best = { F, R }; }
     let fn, W2 = W, H2 = H, box, name = "";
     if (best && best.R.inl.length >= 30) {
-      const F = best.F; name = F.name; fn = field(best.R.inl, best.R.m, 12); let good = best.R.inl.length;
-      for (const [rad, tol] of [[130, 16], [60, 10], [26, 6], [16, 6]]) {                 // rifinitura: riguardo la pagina gia' raddrizzata
-        const wg = warpG(g, w, h, fn), q2 = feats(wg, 1131, 1600, { levels: [1], cell: 30, per: 9 }), M = match(q2, F.up, rad, rad > 50 ? .84 : .9, rad > 50 ? 70 : 85); if (M.length < 60) { if (rad > 50) continue; break; } good = M.length;
-        const prev = fn, Id = homo([[0, 0, 0, 0], [1131, 0, 1131, 0], [1131, 1600, 1131, 1600], [0, 1600, 0, 1600]]), dl = field(M, Id, tol); fn = (x, y) => { const e = dl(x, y); return prev(e[0], e[1]); };
-      }
-      if (good < 60) return null; box = F.box;
+      const F = best.F; name = F.name; const Id = homo([[0, 0, 0, 0], [1131, 0, 1131, 0], [1131, 1600, 1131, 1600], [0, 1600, 0, 1600]]), HM = field(best.R.inl.slice(0, 0), best.R.m, 12);
+      const tune = (f0, steps) => {                       // rifinitura: riguardo la pagina gia' raddrizzata
+        let f = f0, n = best.R.inl.length, low = 0;
+        for (const [rad, tol] of steps) {
+          const wg = warpG(g, w, h, f), q2 = feats(wg, 1131, 1600, { levels: [1], cell: 30, per: 9 }), M = match(q2, F.up, rad, rad > 50 ? .84 : .9, rad > 50 ? 70 : 85); if (M.length < 60) { if (rad > 50) continue; break; } n = M.length;
+          const prev = f, dl = field(M, Id, tol); f = (x, y) => { const e = dl(x, y); return prev(e[0], e[1]); };
+          if (rad < 30) low = bands(M);
+        }
+        return { f, n, low };
+      };
+      const bands = (M) => { const b = [0, 0, 0, 0]; for (const m of M) { const X = m[2], Y = m[3]; if (Y < 560) b[X < 565 ? 0 : 1]++; else if (Y > 1290) b[X < 565 ? 2 : 3]++; } return Math.min(...b); };   // punti trovati nel quarto messo peggio
+      const F0 = field(best.R.inl, best.R.m, 12), end = [[60, 10], [26, 6], [16, 6]]; let T = tune(F0, [[130, 16], ...end]);
+      for (const [f0, st] of [[F0, [[260, 24], [130, 16], ...end]], [HM, [[260, 24], [130, 16], ...end]], [HM, [[130, 16], [90, 12], ...end]]]) { if (T.low >= LOWOK) break; const t = tune(f0, st); if (t.low > T.low) T = t; }
+      if (globalThis.SCNDBG) console.log("punti " + T.n + " minimo " + T.low);
+      fn = T.f; const good = T.n;
+      if (good < 60 || T.low < 25) return null; box = F.box;
     } else {
       const Q = sheetOf(g, w, h); if (!Q) return null;
       let asp = Q.asp; if (Math.abs(asp - 1.414) < .16) asp = 1.4142; else if (Math.abs(1 / asp - 1.414) < .16) asp = 1 / 1.4142; if (asp > 6 || asp < 1 / 6) return null;
