@@ -5209,6 +5209,63 @@ function buildPdf(pages) {
   return new Blob(parts, { type: "application/pdf" });
 }
 
+/* ---- scanner automatico: raddrizza e pulisce i fogli fotografati (scanner.js, in un worker). Le foto dei lavori non si toccano ---- */
+const NOSCAN = ["foto", "rapporto", "firma"];
+let scnW = null, scnN = 0, scnQ = Promise.resolve();
+const scnMem = new WeakMap();
+const isPdfF = (f) => f.type === "application/pdf" || /\.pdf$/i.test(f.name || "");
+function scnAsk(img) {
+  return new Promise((res, rej) => {
+    if (!scnW) scnW = new Worker("scanner.js");
+    const w = scnW, id = ++scnN, end = (kill) => { clearTimeout(t); w.removeEventListener("message", on); w.removeEventListener("error", bad); if (kill) { w.terminate(); if (scnW === w) scnW = null; } };
+    const on = (e) => { if (e.data.id !== id) return; end(); if (e.data.err) rej(new Error(e.data.err)); else res(e.data.none ? null : e.data); };
+    const bad = () => { end(true); rej(new Error("scanner non disponibile")); };
+    const t = setTimeout(() => { end(true); rej(new Error("scanner troppo lento")); }, 90000);
+    w.addEventListener("message", on); w.addEventListener("error", bad);
+    w.postMessage({ id, img, formsUrl: new URL("scanner-moduli.json", location.href).href }, [img.buf]);
+  });
+}
+/* immagine o tela -> { blob, w, h } del foglio scansionato, oppure null se non c'è un foglio (o se lo scanner non parte) */
+function scanBmp(src, rot) {
+  const go = async () => {
+    try {
+      const k = Math.min(1, 2600 / Math.max(src.width, src.height)), c = document.createElement("canvas"), sw = (rot || 0) % 180 !== 0, w = Math.round(src.width * k), hh = Math.round(src.height * k);
+      c.width = sw ? hh : w; c.height = sw ? w : hh;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.translate(c.width / 2, c.height / 2); g.rotate(((rot || 0) * Math.PI) / 180); g.drawImage(src, -w / 2, -hh / 2, w, hh);
+      const r = await scnAsk({ buf: g.getImageData(0, 0, c.width, c.height).data.buffer, w: c.width, h: c.height });
+      if (!r) return null;
+      c.width = r.w; c.height = r.h; c.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(r.buf), r.w, r.h), 0, 0);
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", 0.82));
+      return blob ? { blob, w: r.w, h: r.h } : null;
+    } catch { return null; }
+  };
+  const p = scnQ.then(go); scnQ = p; return p;
+}
+/* file (foto o PDF fatto di sole foto) -> file scansionato, oppure null se resta com'è */
+function scanFile(f) {
+  if (!scnMem.has(f)) scnMem.set(f, (async () => {
+    try {
+      const base = (f.name || "documento").replace(/\.[^.]+$/, "");
+      if (f.type.startsWith("image/") && f.type !== "image/gif") { const b = await createImageBitmap(f), r = await scanBmp(b); if (b.close) b.close(); return r ? new File([r.blob], base + ".jpg", { type: "image/jpeg" }) : null; }
+      if (!isPdfF(f)) return null;
+      const L = await pdfLib(), pdf = await L.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+      if (pdf.numPages > 12) return null;
+      const out = []; let some = false;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const pg = await pdf.getPage(i), tc = await pg.getTextContent(), op = await pg.getOperatorList();
+        const O = L.OPS, foto = op.fnArray.some((x) => x === O.paintImageXObject || x === O.paintJpegXObject || x === O.paintInlineImageXObject), linee = op.fnArray.filter((x) => x === O.constructPath).length;
+        if (tc.items.map((x) => x.str).join("").replace(/\s/g, "").length > 20 || !foto || linee > 5) return null;   // documento digitale: non si tocca
+        const v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: 2400 / Math.max(v0.width, v0.height) }), cv = document.createElement("canvas"); cv.width = Math.round(vp.width); cv.height = Math.round(vp.height);
+        await pg.render({ canvasContext: cv.getContext("2d"), viewport: vp }).promise;
+        let r = await scanBmp(cv); if (r) some = true; else r = { blob: await new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.8)), w: cv.width, h: cv.height };
+        out.push({ bytes: new Uint8Array(await r.blob.arrayBuffer()), w: r.w, h: r.h });
+      }
+      return some ? new File([buildPdf(out)], base + ".pdf", { type: "application/pdf" }) : null;
+    } catch { return null; }
+  })());
+  return scnMem.get(f);
+}
+
 /* scelta del lavoro: pagina interna (sopra il modulo) con clienti > lavori, poi si torna dove eri */
 function jobOpts(jobs, sel) {
   const urg = [], by = {};
@@ -5431,6 +5488,8 @@ async function docForm(jobId) {
   async function makePdf() {
     const out = [];
     for (const p of pages) {
+      const sc = NOSCAN.includes(kindNow()) ? null : await scanBmp(p.bmp, p.rot);
+      if (sc) { out.push({ bytes: new Uint8Array(await sc.blob.arrayBuffer()), w: sc.w, h: sc.h }); continue; }
       const c = await renderPage(p.bmp, p.rot, filt, 2000, p.quad);
       const blob = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.78));
       out.push({ bytes: new Uint8Array(await blob.arrayBuffer()), w: c.width, h: c.height });
@@ -5467,7 +5526,7 @@ async function docForm(jobId) {
       const ok = await attempt(async () => {
         let f, ext;
         if (pages.length) { const blob = await makePdf(); f = new File([blob], "scansione.pdf", { type: "application/pdf" }); ext = "pdf"; }
-        else { const f0 = $("df").files[0]; if (!f0) throw new Error("Scansiona una pagina o scegli un file"); f = await prepFile(f0); ext = fileExt(); }
+        else { const f0 = $("df").files[0]; if (!f0) throw new Error("Scansiona una pagina o scegli un file"); f = (NOSCAN.includes(kindNow()) ? null : await scanFile(f0)) || await prepFile(f0); ext = fileExt(); }
         if (f.size > 10485760) throw new Error("File troppo grande (max 10 MB): prova con meno pagine o 'Bianco e nero'");
         const m = meta(), name = await uniqueName(stdName(m, ext));
         const path = S.p.company_id + "/" + crypto.randomUUID() + "." + ext;
@@ -5591,6 +5650,13 @@ async function docMulti(jobId) {
     memo[core] = same ? best.n : "="; try { localStorage.setItem(key, JSON.stringify(memo)); } catch { /* ok */ }
     if (same) x.party = best.n;
   }
+  const scnOn = (x) => !!x.kind && !NOSCAN.includes(x.kind);
+  const pic = (x) => (scnOn(x) && x.scUrl) || x.url;
+  function scnGo(x) {
+    if (!scnOn(x) || x.sc) return;
+    x.sc = "go"; scanFile(x.f).then((f) => { x.sc = f ? "ok" : "no"; x.scF = f; if (f && !isPdfF(f)) x.scUrl = URL.createObjectURL(f); }).finally(() => draw());
+  }
+  const srcOf = async (x) => (scnOn(x) ? await scanFile(x.f) : null) || x.f;
   async function readOne(x) {
     x.st = "read"; draw();
     try {
@@ -5603,7 +5669,7 @@ async function docMulti(jobId) {
       x.date = r.date && /^\d{4}-\d{2}-\d{2}$/.test(r.date) ? r.date : ""; x.amount = r.amount != null && isFinite(Number(r.amount)) ? Number(r.amount) : null;
       x.items = ITEMK.includes(kind) && Array.isArray(r.items) ? r.items.filter((i) => i && i.desc).map((i) => ({ desc: String(i.desc).trim(), qty: i.qty != null && isFinite(Number(i.qty)) ? Number(i.qty) : null, unit: i.unit ? String(i.unit) : "", price: prNum(i.price), total: prNum(i.total) })) : [];
       try { await partyFix(x); } catch { /* ok */ }
-      x.st = "ok"; await dupCheck(x);
+      x.st = "ok"; scnGo(x); await dupCheck(x);
     } catch (e) { x.kind = x.kind || ""; x.st = "err"; x.err = (e && e.message) || "lettura non riuscita"; }
   }
   async function readAll() {
@@ -5619,8 +5685,8 @@ async function docMulti(jobId) {
   const gal = h("input", { type: "file", accept: "image/*,application/pdf", multiple: true, style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   const cam = h("input", { type: "file", accept: "image/*", capture: "environment", style: "display:none", onchange: (e) => { add([...e.target.files]); e.target.value = ""; } });
   function viewDoc(x) {
-    const isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name), u = x.url || URL.createObjectURL(x.f);
-    const close = () => { ovDone(ov); if (!x.url) URL.revokeObjectURL(u); };
+    const isPdf = isPdfF(x.f), u0 = pic(x), u = u0 || URL.createObjectURL((scnOn(x) && x.scF) || x.f);
+    const close = () => { ovDone(ov); if (!u0) URL.revokeObjectURL(u); };
     let zoom = false;
     const img = isPdf ? null : h("img", { src: u, alt: "Documento", style: "width:100%;display:block", onclick: () => { zoom = !zoom; img.style.width = zoom ? "260%" : "100%"; } });
     const ov = h("div", { style: "position:fixed;inset:0;background:#111;z-index:99999;display:flex;flex-direction:column" },
@@ -5674,11 +5740,11 @@ async function docMulti(jobId) {
         h("select", { "data-pk": "job", "aria-label": "Cliente o lavoro di questa riga", style: "width:100%;height:38px" + (it.job ? ";border:2px solid #FFB800;background:#FFF9E6" : ""), onchange: (e) => { it.job = e.target.value; draw(); } }, h("option", { value: "" }, "🔧 Come la bolla"), h("option", { value: "__stock", selected: it.job === "__stock" }, "📦 Magazzino"), jobOpts(jobs, it.job))))),
     h("button", { class: "ghost", style: "height:34px;font-size:13px;padding:0 10px", onclick: () => { x.items = x.items || []; x.items.push({ desc: "", qty: null, unit: "", job: "" }); draw(); } }, "+ riga"));
   const card = (x) => h("div", { class: "card", style: "display:flex;gap:10px;align-items:flex-start;padding:10px" },
-    x.url ? h("img", { src: x.url, alt: "Apri il documento", style: "width:52px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #DDE2E6;flex:none;cursor:pointer", onclick: () => viewDoc(x) }) : h("div", { role: "button", "aria-label": "Apri il documento", style: "width:52px;height:60px;border-radius:6px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none;cursor:pointer", onclick: () => viewDoc(x) }, "📄"),
+    x.url ? h("img", { src: pic(x), alt: "Apri il documento", style: "width:52px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #DDE2E6;flex:none;cursor:pointer", onclick: () => viewDoc(x) }) : h("div", { role: "button", "aria-label": "Apri il documento", style: "width:52px;height:60px;border-radius:6px;background:#EEF1F6;display:flex;align-items:center;justify-content:center;font-size:22px;flex:none;cursor:pointer", onclick: () => viewDoc(x) }, "📄"),
     h("div", { style: "flex:1;min-width:0" },
       x.st === "wait" || x.st === "read"
         ? h("div", { class: "muted" }, x.st === "read" ? "Sto leggendo…" : "In attesa…", h("div", { style: "font-size:12px;word-break:break-all" }, x.f.name))
-        : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px" + (x.kind ? "" : ";border:2px solid #C0392B"), onchange: (e) => { x.kind = e.target.value; draw(); } }, [h("option", { value: "", selected: !x.kind }, "— scegli il tipo —"), ...DK.map((k) => h("option", { value: k, selected: k === x.kind }, KINDS[k]))]),
+        : [h("select", { "aria-label": "Tipo", style: "width:100%;height:38px" + (x.kind ? "" : ";border:2px solid #C0392B"), onchange: (e) => { x.kind = e.target.value; scnGo(x); draw(); } }, [h("option", { value: "", selected: !x.kind }, "— scegli il tipo —"), ...DK.map((k) => h("option", { value: k, selected: k === x.kind }, KINDS[k]))]),
           h("input", { value: x.party, "aria-label": "Cliente o fornitore", placeholder: "Cliente / fornitore", style: "width:100%;height:38px;margin-top:6px", oninput: (e) => { x.party = e.target.value; } }),
           h("div", { style: "display:flex;gap:8px;align-items:center;margin-top:6px" }, h("span", { class: "muted", style: "font-size:13px;flex:none" }, "Data:"), h("input", { type: "date", value: x.date || "", "aria-label": "Data del documento", style: "flex:1;min-width:0;height:38px", onchange: (e) => { x.date = e.target.value; draw(); } })),
           dayBox(x),
@@ -5686,7 +5752,7 @@ async function docMulti(jobId) {
           x.dup && !x.dupOk ? h("div", { style: "background:#FFF4D6;border:1px solid #E0B43A;border-radius:8px;padding:8px 10px;margin-top:6px;font-size:13px" }, h("div", { style: "font-weight:700" }, "⚠️ " + (x.dup.here ? "Hai già messo questo documento qui sopra (stesso numero)." : "Già caricato" + (x.dup.d ? " (" + fDay(x.dup.d) + ")" : "") + (x.dup.t ? ": " + x.dup.t : ""))), x.dup.here ? h("div", { class: "muted", style: "font-size:12px" }, "Se è un'altra pagina dello stesso documento, spunta «pagina dello stesso documento».") : null, h("div", { style: "display:flex;flex-direction:column;gap:6px;margin-top:6px" }, h("button", { class: "secondary", style: "width:100%;height:auto;min-height:40px;margin:0;padding:6px 10px", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "Non caricarlo"), h("button", { class: "secondary", style: "width:100%;height:auto;min-height:40px;margin:0;padding:6px 10px", onclick: () => { x.dupOk = true; draw(); } }, "Carica lo stesso"))) : null,
           x.st === "ok" || x.st === "err" ? h("div", { style: "margin-top:6px" }, h("div", { class: "muted", style: "font-size:12px" }, "Questo documento a:"), jobPick("dmj_" + x.id, jobs, x.jobv !== undefined ? x.jobv : (($("dm_job") && $("dm_job").value) || ""), (v) => { x.jobv = v; draw(); }, clients)) : null,
           (() => { const i = files.indexOf(x), p = files[i - 1]; return i > 0 && p && x.url && p.url ? h("label", { style: "display:flex;gap:8px;align-items:center;margin:6px 0 0;font-size:13px;font-weight:600" }, h("input", { type: "checkbox", checked: !!x.join, style: "width:20px;height:20px;flex:none;margin:0", onchange: (e) => { x.join = e.target.checked; if (x.join && x.dup && x.dup.here) x.dup = null; draw(); } }), "Pagina dello stesso documento sopra") : null; })(),
-          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), x.st === "ok" ? itemsEd(x) : null,
+          h("div", { class: "muted", style: "font-size:12px;margin-top:4px" }, x.st === "err" ? "Non l'ho letto (" + x.err + "): scegli tu il tipo." : !x.kind ? "Non capisco che cos'è: scegli tu il tipo." : [x.amount != null ? money(x.amount) : "", x.items.length ? x.items.length + " righe di materiale" : "", x.number ? "N. " + x.number : ""].filter(Boolean).join(" · ") || "letto"), scnOn(x) && x.sc === "go" ? h("div", { class: "muted", style: "font-size:12px" }, "Scansiono il foglio…") : null, x.st === "ok" ? itemsEd(x) : null,
           (x.st === "ok" || x.st === "err") && x.kind && (!x.dup || x.dupOk) && !(x.join && x.url) && !saving ? h("button", { type: "button", class: "primary", style: "width:100%;margin:10px 0 0;height:42px", onclick: () => saveAll(x) }, "💾 Salva solo questo") : null]),
     h("button", { class: "ghost", "aria-label": "Togli", style: "flex:none;width:36px;padding:0", onclick: () => { const i = files.indexOf(x); if (i >= 0) files.splice(i, 1); draw(); } }, "✕"));
   const saveBtn = h("button", { class: "primary", style: "width:100%;margin-top:12px", onclick: () => saveAll() }, "Salva tutto");
@@ -5715,9 +5781,9 @@ async function docMulti(jobId) {
         let isPdf = x.f.type === "application/pdf" || /\.pdf$/i.test(x.f.name), f;
         if (x.more.length) {
           const pg = [];
-          for (const y of [x, ...x.more]) { const bm = await createImageBitmap(await prepFile(y.f)); const c = await renderPage(bm, 0, "orig", 2000, null); const bl = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.78)); pg.push({ bytes: new Uint8Array(await bl.arrayBuffer()), w: c.width, h: c.height }); }
+          for (const y of [x, ...x.more]) { const bm = await createImageBitmap(await srcOf(y)); const c = await renderPage(bm, 0, "orig", 2400, null); const bl = await new Promise((res) => c.toBlob(res, "image/jpeg", 0.78)); pg.push({ bytes: new Uint8Array(await bl.arrayBuffer()), w: c.width, h: c.height }); }
           f = new File([buildPdf(pg)], "documento.pdf", { type: "application/pdf" }); isPdf = true;
-        } else f = isPdf ? x.f : await prepFile(x.f);
+        } else { const sf = scnOn(x) ? await scanFile(x.f) : null; f = sf || (isPdf ? x.f : await prepFile(x.f)); }
         if (f.size > 10485760) throw new Error("file troppo grande (max 10 MB)");
         const ext = isPdf ? "pdf" : (f.type.startsWith("image/") && f.type !== "image/gif" ? "jpg" : ((x.f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin").slice(0, 5));
         const party = (x.kind === "foto" ? ((xjb && xjb.title) || x.party) : (x.party.trim() || (x.kind === "bolla" ? "" : xdef)));
@@ -5867,7 +5933,7 @@ async function sharePdf(blob, name) {
   downloadBlob(blob, name);
 }
 async function uploadDoc(f0, kind, title, jobId, m) {
-  const f = await prepFile(f0); m = m || {};
+  const f = (NOSCAN.includes(kind) ? null : await scanFile(f0)) || await prepFile(f0); m = m || {};
   if (f.size > 10485760) throw new Error("File troppo grande (max 10 MB)");
   const ext = ((f.name.split(".").pop() || "bin").toLowerCase().replace(/[^a-z0-9]/g, "") || "bin").slice(0, 5);
   const date = m.date || isoDay(new Date());
