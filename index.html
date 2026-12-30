@@ -4430,7 +4430,7 @@ async function apptForm(sub) {
   const whoBox = h("div", { style: "margin-top:6px" }), peopleBox = h("div", { style: "display:flex;flex-wrap:wrap;gap:8px;margin-top:8px" });
   const chipSt = (on) => "width:auto;margin:0;height:40px;padding:0 14px;border-radius:20px;font-size:14px;" + (on ? "background:#7A3FF2;color:#fff;border:1px solid #7A3FF2" : "background:#fff;color:#02175A;border:1px solid #02175A");
   const drawWho = () => {
-    whoBox.replaceChildren(h("div", { style: "display:flex;flex-wrap:wrap;gap:8px" }, ...[["me", "Solo io"], ["pick", "Scelgo io"], ["all", "Tutti"]].map(([k, l]) => h("button", { type: "button", disabled: !mine, style: chipSt(forMode === k), onclick: () => { forMode = k; drawWho(); } }, (forMode === k ? "✓ " : "") + l)));
+    whoBox.replaceChildren(h("div", { style: "display:flex;flex-wrap:wrap;gap:8px" }, ...[["me", "Solo io"], ["pick", "Scelgo io"], ["all", "Tutti"]].map(([k, l]) => h("button", { type: "button", disabled: !mine, style: chipSt(forMode === k), onclick: () => { forMode = k; drawWho(); } }, (forMode === k ? "✓ " : "") + l))));
     peopleBox.replaceChildren(...(forMode === "pick" ? (S.team || []).map((t) => h("button", { type: "button", disabled: !mine, style: chipSt(pick.has(t.id)), onclick: () => { pick.has(t.id) ? pick.delete(t.id) : pick.add(t.id); drawWho(); } }, (pick.has(t.id) ? "✓ " : "") + (t.full_name || "—"))) : []));
   };
   drawWho();
