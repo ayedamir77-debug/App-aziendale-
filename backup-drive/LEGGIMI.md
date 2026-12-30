@@ -10,6 +10,8 @@ Ogni notte (03:30) GitHub Actions salva su Drive, nella cartella scelta, tutto i
 - `Magazzino/Bolle/<Negozio>/` (bolle senza lavoro o sul lavoro Magazzino), `Documenti senza lavoro/` (il resto e `Bolle divise tra più lavori/`)
 - `Altri dati/` un file CSV per sezione: Mezzi, Spese, Ferie, Garanzie, Chat, Ore e presenze, Fatture emesse…
 - `Altri file/` (file dell'archivio non collegati a nulla)
+- `_Sicurezza/sistema-completo-AAAA-MM-GG.sql.gz`: TUTTO il database in un file (struttura, regole, funzioni, accessi, tutte le tabelle). Non serve la password del database: usa la funzione `backup_sistema` (schema25_backup_sistema.sql). `_Sicurezza/programma-app-….zip`: il programma dell'app.
+- `Altri file/Originali/`: le foto prima della scansione
 - `_Sicurezza/`: copia completa per il ripristino (`backup-light-project-AAAA-MM-GG.json.gz`, `db-public-….sql.gz`, `db-sistema-utenti-….sql.gz`), ultimi 30
 
 Regole: i file (foto, bolle, PDF) si copiano una sola volta; se nell'app li sposti di lavoro, al backup successivo vengono SPOSTATI nella cartella giusta (mai duplicati). I testi e i CSV si aggiornano solo se cambiano. Niente viene cancellato da Drive, tranne la sostituzione di un testo/CSV con la sua versione nuova e le copie di sicurezza più vecchie di 30.
@@ -21,7 +23,7 @@ Non salvabili (si rifanno a mano): i segreti di Supabase (GEMINI_API_KEY, GEMINI
 SUPABASE_URL, SUPABASE_SERVICE_KEY, SUPABASE_DB_URL, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_REFRESH_TOKEN, DRIVE_FOLDER_ID
 
 ## Ripristino
-Un nuovo progetto Supabase: importare `db-public-*.sql.gz` (gunzip, poi psql), rimettere i file di `files/` nel bucket `docs` (il nome usa `__` al posto di `/`).
+Un nuovo progetto Supabase vuoto: `gunzip` di `sistema-completo-*.sql.gz`, poi `psql "indirizzo" -v ON_ERROR_STOP=1 -f file.sql` (rimette tutto, anche gli accessi), poi i file nel bucket `docs`. In alternativa importare `db-public-*.sql.gz` (gunzip, poi psql), rimettere i file di `files/` nel bucket `docs` (il nome usa `__` al posto di `/`).
 
 ## Secondo e terzo account Google (facoltativi)
 Aggiungere i segreti `GOOGLE_REFRESH_TOKEN_2` e `DRIVE_FOLDER_ID_2` (e per il terzo `_3`). Se presenti, il backup viene caricato anche lì.

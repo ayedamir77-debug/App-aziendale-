@@ -63,9 +63,23 @@ if (!righe) throw new Error("Backup vuoto: controlla SUPABASE_URL e SUPABASE_SER
 const jsonGz = gzipSync(Buffer.from(JSON.stringify(out)));
 console.log("Dati: tabelle", Object.keys(out.tabelle).length, "righe", righe);
 
+/* ---- 1b. copia completa di sistema (un file SQL solo: struttura, regole, funzioni, accessi, tutte le tabelle) + programma dell'app ---- */
+let sysGz = null, appZip = null;
+try {
+  const r = await fetch(`${URL_}/rest/v1/rpc/backup_sistema`, { method: "POST", headers: { ...SB, "Content-Type": "application/json" }, body: "{}" });
+  if (!r.ok) throw new Error("Supabase risponde " + r.status + (r.status === 404 ? " (manca la funzione: eseguire schema25_backup_sistema.sql)" : ""));
+  const t = await r.json();
+  if (typeof t !== "string" || !t.startsWith("-- BACKUP COMPLETO") || !t.trimEnd().endsWith("-- FINE BACKUP")) throw new Error("file incompleto");
+  sysGz = gzipSync(Buffer.from(t)); console.log("Copia completa di sistema:", sysGz.length, "byte");
+} catch (e) { console.log("ERRORE copia di sistema:", e.message); process.exitCode = 1; }
+try { appZip = execFileSync("git", ["archive", "--format=zip", "HEAD"], { maxBuffer: 500 * 1024 * 1024 }); }
+catch (e) { console.log("ERRORE programma dell'app:", String(e.message).slice(0, 200)); process.exitCode = 1; }
+
 async function toDrive() {
 const SEC = await gFolder("_Sicurezza", ROOT);
 await gUpload(`backup-light-project-${day}.json.gz`, jsonGz, SEC, "application/gzip"); await prune("backup-light-project-", SEC);
+if (sysGz) { await gUpload(`sistema-completo-${day}.sql.gz`, sysGz, SEC, "application/gzip"); await prune("sistema-completo-", SEC); }
+if (appZip) { await gUpload(`programma-app-${day}.zip`, appZip, SEC, "application/zip"); await prune("programma-app-", SEC); }
 /* ---- 2. database completo (struttura, regole, funzioni, utenti) ---- */
 for (const [file, nome] of [["/tmp/db-public.sql.gz", "db-public"], ["/tmp/db-sistema.sql.gz", "db-sistema-utenti"]]) {
   if (existsSync(file)) { await gUpload(`${nome}-${day}.sql.gz`, readFileSync(file), SEC, "application/gzip"); console.log("Caricato", nome); await prune(nome + "-", SEC); }
@@ -255,8 +269,8 @@ console.log(`Testi e tabelle: ${txtNew} nuovi, ${txtUp} aggiornati`);
 // 3e. foto e documenti: ogni file va nella cartella giusta; se è già su Drive ma in un altro posto viene spostato (mai duplicato)
 const haveDoc = await listTagged("doc"), haveOther = await listTagged("other"), used = new Set();
 let nuovi = 0, spostati = 0, errori = 0;
-async function copyFile(storagePath, name, folderId, props) {
-  const r = await fetch(`${URL_}/storage/v1/object/${BUCKET}/${storagePath.split("/").map(encodeURIComponent).join("/")}`, { headers: SB });
+async function copyFile(storagePath, name, folderId, props, bucket = BUCKET) {
+  const r = await fetch(`${URL_}/storage/v1/object/${bucket}/${storagePath.split("/").map(encodeURIComponent).join("/")}`, { headers: SB });
   if (!r.ok) throw new Error("download " + r.status);
   await gUploadTagged(name, Buffer.from(await r.arrayBuffer()), folderId, r.headers.get("content-type") || "application/octet-stream", props);
 }
@@ -266,11 +280,11 @@ async function moveFile(have, name, folderId, props) {
   const r = await fetch(`https://www.googleapis.com/drive/v3/files/${have.id}?addParents=${folderId}${rm ? "&removeParents=" + rm : ""}&fields=id`, { method: "PATCH", headers: { ...G, "Content-Type": "application/json" }, body: JSON.stringify({ name, appProperties: props }) });
   if (!r.ok) throw new Error("spostamento " + (await r.text()));
 }
-async function place(map, kind, id, storagePath, name, names) {
+async function place(map, kind, id, storagePath, name, names, bucket = BUCKET) {
   const key = names.join("/"), have = map.get(id), props = { kind, id, v: key };
   if (have && have.v === key) return;
   const folder = await path(ROOT, ...names);
-  if (have) { await moveFile(have, name, folder, props); spostati++; } else { await copyFile(storagePath, name, folder, props); nuovi++; }
+  if (have) { await moveFile(have, name, folder, props); spostati++; } else { await copyFile(storagePath, name, folder, props, bucket); nuovi++; }
 }
 const docSplit = (d) => Array.isArray(d.items) && d.items.filter((x) => x && x.desc).length > 0 && d.items.filter((x) => x && x.desc).every((x) => x.moved);
 for (const d of docsAll) {
@@ -288,13 +302,13 @@ for (const d of docsAll) {
   } catch (e) { errori++; console.log("File non copiato:", d.file_path, e.message); }
 }
 // file dell'archivio che non sono documenti: biblioteca (categoria / marca) e altri file
-async function listObjects(prefix = "") {
+async function listObjects(prefix = "", bucket = BUCKET) {
   const res = [];
   for (let off = 0; ; off += 1000) {
-    const r = await fetch(`${URL_}/storage/v1/object/list/${BUCKET}`, { method: "POST", headers: { ...SB, "Content-Type": "application/json" }, body: JSON.stringify({ prefix, limit: 1000, offset: off }) });
+    const r = await fetch(`${URL_}/storage/v1/object/list/${bucket}`, { method: "POST", headers: { ...SB, "Content-Type": "application/json" }, body: JSON.stringify({ prefix, limit: 1000, offset: off }) });
     if (!r.ok) { console.log("Archivio non leggibile:", r.status); return res; }
     const items = await r.json();
-    for (const it of items) { if (it.id) res.push(prefix + it.name); else res.push(...(await listObjects(prefix + it.name + "/"))); }
+    for (const it of items) { if (it.id) res.push(prefix + it.name); else res.push(...(await listObjects(prefix + it.name + "/", bucket))); }
     if (items.length < 1000) break;
   }
   return res;
@@ -307,6 +321,11 @@ for (const p of objs) {
     if (lib) await place(haveOther, "other", p, p, "Libreria_" + safe(lib.title) + "_" + p.slice(-12).replaceAll("/", "_"), ["Biblioteca", safe(lib.category, "Altro"), safe(lib.brand, "Senza marca")]);
     else await place(haveOther, "other", p, p, p.replaceAll("/", "__"), ["Altri file"]);
   } catch (e) { errori++; console.log("File non copiato:", p, e.message); }
+}
+// foto originali, prima della scansione
+for (const p of await listObjects("", "originali")) {
+  try { await place(haveOther, "other", "originali:" + p, p, p.replaceAll("/", "__"), ["Altri file", "Originali"], "originali"); }
+  catch (e) { errori++; console.log("Originale non copiato:", p, e.message); }
 }
 console.log(`File: ${docsAll.length} documenti, ${nuovi} nuovi, ${spostati} spostati nella cartella giusta, ${errori} errori`);
 if (errori) process.exitCode = 1;

@@ -1,5 +1,3 @@
-// Funzione "send-push": manda le notifiche al telefono (anche a schermo spento).
-// Genera da sola le chiavi la prima volta: non servono segreti da inserire.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
 
@@ -34,7 +32,10 @@ Deno.serve(async (req) => {
     if (body.task === "send") {
       webpush.setVapidDetails("mailto:noreply@lightproject.app", cfg.public_key, cfg.private_key);
       let q = admin.from("push_subs").select("*").eq("company_id", p.company_id);
-      if (Array.isArray(body.to)) q = q.in("user_id", body.to.slice(0, 50));
+      if (body.toOwner) {
+        const { data: ow } = await admin.from("profiles").select("id").eq("company_id", p.company_id).eq("role", "owner");
+        q = q.in("user_id", (ow || []).map((x: { id: string }) => x.id));
+      } else if (Array.isArray(body.to)) q = q.in("user_id", body.to.slice(0, 50));
       if (!body.includeSelf) q = q.neq("user_id", u.user.id);
       const { data: subs } = await q;
       const payload = JSON.stringify({ title: String(body.title || "Light Project").slice(0, 80), body: String(body.body || "").slice(0, 180), url: String(body.url || "./") });
