@@ -1072,8 +1072,8 @@ const decoWhich = (d = new Date()) => {
   const diff = Math.round((day - pasqua) / 864e5);
   if (diff >= -7 && diff <= 1) return "pasqua";
   if (diff >= -54 && diff <= -47) return "carnevale";
-  if (md >= 1231 || md <= 101) return "capodanno";
-  if (md >= 1208 || md <= 106) return "natale";
+  if (md === 101) return "capodanno";
+  if (md >= 1208 && md <= 1226) return "natale";
   if (md >= 810 && md <= 816) return "ferragosto";
   if (md >= 1024 && md <= 1101) return "halloween";
   if (md >= 320 && md <= 620) return "primavera";
