@@ -892,7 +892,7 @@ function menuGroups() {
   const A = (a) => a.filter(Boolean);
   return [
     ["Lavoro", A([G("🗓️", "Segretaria", "sec"), G("📈", "Andamento", "trend"), T("🔧", "Lavori", "jobs"), T("📅", "Agenda", "cal"), T("👤", "Clienti", "clients"), G("📝", "Rapportini", "reports"), G("📒", "Appunti", "notes")])],
-    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), F("📐", "Schemi e manuali", () => openDocCat("tec")), F("📷", "Foto", () => openDocCat("foto")), G("📚", "Biblioteca", "library"), G("🧰", "Lista materiali", "matai"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
+    ["Documenti e pratiche", A([T("🗂️", "Documenti", "docs"), G("📁", "File", "files"), F("📐", "Schemi e manuali", () => openDocCat("tec")), F("📷", "Foto", () => openDocCat("foto")), G("📚", "Biblioteca", "library"), G("🧰", "Lista materiali", "matai"), own ? T("💼", "Ufficio", "office") : null, own ? G("✉️", "Solleciti", "chase") : null, own ? G("📩", "Richieste clienti", "requests") : null])],
     ["Impianti, mezzi e magazzino", A([G("🏠", "Impianti", "assets"), G("🚐", "Mezzi", "vehicles"), G("📦", "Magazzino", "stock")])],
     ["Pranzo", A([G("🍝", "Dove mangio", "lunch")])],
     ["Persone", A([G("🏖️", "Ferie e permessi", "leave"), own ? T("👥", "Team", "team") : null, G("💬", "Chat", "chat"), G("💡", "Idee e modifiche", "ideas")])],
@@ -1652,6 +1652,72 @@ async function reportForm(sub) {
       if (ok) { toast("✅ Rapportino salvato" + (minutes != null ? " · " + dur(minutes * 60000) : "")); back(); } else e.target.disabled = false;
     } }, "Salva rapportino")
   ];
+}
+
+/* ---------- archivio file: cartelle come su Drive (ognuno vede solo quello che può già vedere nell'app) ---------- */
+const FX_TYPE = { privato: "Privati", azienda: "Aziende", comune: "Comuni", condominio: "Condomini" };
+const FX_KIND = { foto: "Foto", bolla: "Bolle", fattura: "Fatture", preventivo: "Preventivi", schema: "Schemi", scontrino: "Scontrini", conformita: "Conformità", contratto: "Contratti", firma: "Firme", rapporto: "Rapporti", manuale: "Manuali", appunto: "Appunti" };
+const FX_IC = { Lavori: "🔧", Magazzino: "📦", Biblioteca: "📚", "Documenti senza lavoro": "🗂️" };
+async function fxAll(q) { const out = []; for (let i = 0; ; i += 1000) { const r = chk(await q().range(i, i + 999)); out.push(...r); if (r.length < 1000) return out; } }
+async function fxLoad() {
+  const [docs, jobs, lib] = await Promise.all([
+    fxAll(() => sb.from("documents").select("id,kind,title,file_name,file_path,mime,size,doc_date,created_at,counterparty,doc_number,job_id,items").not("file_path", "is", null).order("id")),
+    fxAll(() => sb.from("jobs").select("id,title,status,client_id,clients(name,category)").order("id")),
+    fxAll(() => sb.from("library").select("id,category,brand,model,title,file_name,file_path,created_at,schemas").order("id"))]);
+  const sf = (x, fb) => (String(x || "").replace(/[\\/:*?"<>|\r\n]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80)) || fb || "Senza nome";
+  const isMag = (j) => /^\s*(?:📦\s*)?Magazzino/iu.test(j.title || ""), jm = {}, seen = {}, files = [];
+  jobs.forEach((j) => { const k = (j.client_id || "-") + "|" + sf(j.title).toLowerCase(); (seen[k] = seen[k] || []).push(j); });
+  Object.values(seen).forEach((a) => a.forEach((j) => { jm[j.id] = { ...j, dir: sf(j.title) + (a.length > 1 ? " (" + j.id.slice(0, 4) + ")" : "") }; }));
+  for (const d of docs) {
+    const kn = FX_KIND[d.kind] || "Altro", j = jm[d.job_id], c = j && j.clients, its = (Array.isArray(d.items) ? d.items : []).filter((x) => x && x.desc); let p;
+    if (j && !isMag(j)) p = ["Lavori", c ? FX_TYPE[c.category] || "Altri" : "Altri", c ? sf(c.name, "Cliente") : "Senza cliente", j.status === "done" || j.status === "void" ? "Completati" : j.status === "todo" ? "Da fare" : "In corso", j.dir, kn];
+    else if (d.kind === "bolla" || d.kind === "scontrino") p = its.length && its.every((x) => x.moved) ? ["Documenti senza lavoro", "Bolle divise tra più lavori", sf(d.counterparty, "Senza negozio")] : ["Magazzino", kn, sf(d.counterparty, "Senza negozio")];
+    else if (d.kind === "fattura") p = ["Documenti senza lavoro", kn, sf(d.counterparty, "Senza negozio")];
+    else p = ["Documenti senza lavoro", kn];
+    files.push({ ...d, items: null, p, ic: d.kind, nm: d.title || d.file_name || kn, day: String(d.doc_date || d.created_at || "").slice(0, 10) });
+  }
+  for (const l of lib) {
+    const p = ["Biblioteca", sf(l.category, "Altro"), sf(l.brand, "Senza marca")], day = String(l.created_at || "").slice(0, 10), nm = [l.title, l.model && !String(l.title || "").includes(l.model) ? l.model : ""].filter(Boolean).join(" ") || l.file_name || "Scheda";
+    if (l.file_path) files.push({ id: l.id, title: nm, file_name: l.file_name, file_path: l.file_path, p, nm, day });
+    (Array.isArray(l.schemas) ? l.schemas : []).forEach((x, i) => { if (x && x.path) files.push({ id: l.id + "-" + i, title: nm + " – schema " + (i + 1), file_name: null, file_path: x.path, p, nm: nm + " – schema " + (i + 1), day }); });
+  }
+  const extOf = (f) => ((f.file_name || "").match(/\.[A-Za-z0-9]{2,5}$/) || (f.file_path || "").match(/\.[A-Za-z0-9]{2,5}$/) || [""])[0];
+  files.forEach((f) => { f.ext = extOf(f).slice(1).toUpperCase(); f.file_name = (f.day ? f.day + "_" : "") + sf([f.nm, f.counterparty && !f.nm.includes(f.counterparty) ? f.counterparty : ""].filter(Boolean).join(" ").replace(/\.[A-Za-z0-9]{2,5}$/, "")) + extOf(f); });
+  return files;
+}
+async function filesView(sub) {
+  const p = sub.p || [];
+  if (!S.fx || !p.length || Date.now() - S.fx.at > 300000) S.fx = { at: Date.now(), f: await fxLoad() };
+  const all = S.fx.f, here = all.filter((f) => p.every((x, i) => f.p[i] === x)), say = h("p", { class: "muted", role: "status", style: "margin:8px 0 0" }), box = h("div", {});
+  const nFile = (n) => n + " file", dir = (n) => go({ t: "files", p: [...p, n] });
+  const zip = async (list, name, base) => {
+    say.textContent = "Preparo lo ZIP…";
+    try { await zipDocs(list, (f) => f.p.slice(base).map((x) => x + "/").join(""), name.replace(/[^\p{L}\p{N} ._-]+/gu, "").trim() + ".zip", (m) => { say.textContent = m; }); say.textContent = "✅ ZIP scaricato."; }
+    catch (e) { say.textContent = "Non riesco: " + (e.message || e); }
+  };
+  const line = "display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid #EAEDEF", bt = "flex:none;width:44px;height:44px;padding:0;background:#E8ECF8;color:#02175A;font-size:18px";
+  const th = "flex:none;width:44px;height:44px;border-radius:10px;overflow:hidden;background:#E8ECF8;display:flex;align-items:center;justify-content:center;font-size:22px";
+  const txt = (a, b, tap) => h("div", { class: "tap", role: "button", tabindex: "0", style: "flex:1;min-width:0", onclick: tap, onkeydown: (e) => { if (e.key === "Enter") tap(); } }, h("div", { style: "font-weight:600;overflow-wrap:anywhere;line-height:1.3" }, a), h("div", { class: "muted", style: "font-size:13px;overflow-wrap:anywhere" }, b));
+  const fRow = (f, path) => { const t = h("div", { style: th }, f.ext === "PDF" ? "📄" : /^(JPE?G|PNG|WEBP)$/.test(f.ext) ? "🖼️" : "📎"); lazyThumb(t, f);
+    return h("div", { style: line }, t, txt(f.nm, path ? f.p.join(" › ") : [f.day ? fdate(f.day) : "", f.ext, f.size ? MB(f.size) : ""].filter(Boolean).join(" · "), () => openDoc(f)), h("button", { style: bt, title: "Scarica", "aria-label": "Scarica " + f.nm, onclick: () => downloadDoc(f) }, "⬇️")); };
+  const byDay = (a, b) => (b.day || "").localeCompare(a.day || "") || a.nm.localeCompare(b.nm, "it");
+  const draw = (q) => {
+    const w = q.toLowerCase().split(/\s+/).filter(Boolean);
+    if (w.length) {
+      const r = here.filter((f) => { const t = [f.nm, f.file_name, f.counterparty, f.doc_number, ...f.p].join(" ").toLowerCase(); return w.every((x) => t.includes(x)); }).sort(byDay);
+      box.replaceChildren(h("div", { class: "card", style: "padding-top:4px;padding-bottom:4px" }, r.length ? r.slice(0, 100).map((f) => fRow(f, true)) : h("p", { class: "muted", style: "margin:10px 0" }, "Nessun file trovato.")), r.length > 100 ? h("p", { class: "muted" }, "Ne vedi 100 su " + r.length + ": scrivi qualche parola in più.") : ""); return;
+    }
+    const sub1 = {}; here.forEach((f) => { const n = f.p[p.length]; if (n) (sub1[n] = sub1[n] || []).push(f); });
+    const names = Object.keys(sub1).sort((a, b) => a.localeCompare(b, "it")), fs = here.filter((f) => f.p.length === p.length).sort(byDay);
+    box.replaceChildren(h("div", { class: "card", style: "padding-top:4px;padding-bottom:4px" },
+      names.map((n) => h("div", { style: line }, h("div", { style: th + ";background:#FFF1C2", "aria-hidden": "true" }, (!p.length && FX_IC[n]) || "📁"), txt(n, nFile(sub1[n].length), () => dir(n)), h("button", { style: bt, title: "Scarica la cartella", "aria-label": "Scarica la cartella " + n, onclick: () => zip(sub1[n], n, p.length + 1) }, "⬇️"))),
+      fs.map((f) => fRow(f)), here.length ? null : h("p", { class: "muted", style: "margin:10px 0" }, "Qui non ci sono file.")));
+  };
+  const crumb = h("div", { style: "display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;margin-bottom:10px;font-size:14px" }, ["File", ...p].flatMap((n, i) => [i ? h("span", { class: "muted" }, "›") : null, i === p.length ? h("strong", {}, n) : h("button", { class: "ghost", style: "font-size:14px;padding:6px 0", onclick: () => go({ t: "files", p: p.slice(0, i) }) }, n)]));
+  const qi = h("input", { type: "search", placeholder: p.length ? "Cerca in questa cartella" : "Cerca un file", "aria-label": "Cerca", style: "margin-bottom:12px", oninput: () => draw(qi.value) });
+  draw("");
+  return [h("h1", { style: "overflow-wrap:anywhere" }, p.length ? p[p.length - 1] : "File"), p.length ? crumb : null, qi, box, say,
+    p.length && here.length > 1 ? h("button", { class: "secondary", style: "width:100%;margin-top:4px", onclick: () => zip(here, p[p.length - 1], p.length) }, "⬇️ Scarica tutta la cartella (" + nFile(here.length) + ")") : null];
 }
 
 /* ---------- backup (titolare) ---------- */
@@ -3714,7 +3780,7 @@ async function mailAccView() {
 /* ---------- elenco delle nuove pagine ---------- */
 const NEWROUTES = { apptForm, lunch: lunchView, export: exportView, trend: trendView, sketch: sketchView, manca: missingView, matai: matListView,
   reports: reportsView, reportForm, stock: stockView, stockForm, stockImport: async () => stockImport(), library: libraryView, table: tableView, tableForm, libForm, assets: assetsView, assetForm,
-  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, notes: notesView, note: noteView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
+  sec: secView, chat: chatView, ideas: ideasView, backup: backupView, files: filesView, warr: warrView, chase: chaseView, requests: requestsView, plans: plansView, plan: planView, notes: notesView, note: noteView, vehicles: vehiclesView, vehicle: vehicleView, vehForm, vdlForm, fuelForm, warrForm, posts: postsView, leave: leaveView, km: kmView, tpls: tplsView, profile: profileView, docView, jobSummary: jobSummaryView, urgent: urgentView, urgentForm, signoff: signoffView, radio: radioView, mail: mailAccView, search: searchView, news: newsView, extra: extraView, info: async () => infoView()
 };
 
 
