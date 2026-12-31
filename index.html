@@ -3897,7 +3897,11 @@ function chatBox(limit, tall) {
   const list = h("div", { style: "max-height:" + (tall ? "60vh" : "280px") + ";overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px" });
   const inp = h("input", { placeholder: "Scrivi a tutti…", style: "flex:1;min-width:0", "aria-label": "Messaggio", maxlength: "2000" });
   const msg = h("p", { class: "muted", style: "margin:6px 0 0" });
-  const box = h("div", {}, list, h("div", { style: "display:flex;gap:8px;margin-top:10px" }, inp, h("button", { class: "ok", style: "height:48px", onclick: () => send() }, "Invia")), msg);
+  let pending = null; const urlCache = {};
+  const picLbl = h("span", { class: "muted", style: "font-size:13px" });
+  const picBar = h("div", { style: "display:none;align-items:center;gap:8px;margin-top:8px" }, picLbl, h("button", { class: "ghost", style: "padding:0 6px;color:#A32121", "aria-label": "Togli la foto", onclick: () => { pending = null; picBar.style.display = "none"; } }, "✕"));
+  const pic = h("input", { type: "file", accept: "image/*", style: "display:none", onchange: (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { pending = f; picLbl.textContent = "📷 Foto pronta da inviare"; picBar.style.display = "flex"; } } });
+  const box = h("div", {}, list, h("div", { style: "display:flex;gap:8px;margin-top:10px" }, inp, h("button", { class: "secondary", style: "height:48px;flex:0 0 52px;padding:0", "aria-label": "Allega una foto", onclick: () => pic.click() }, "📷"), h("button", { class: "ok", style: "height:48px", onclick: () => send() }, "Invia")), picBar, pic, msg);
   let last = null, busy = false, teamOk = false;
   const draw = (rows) => {
     const sig = rows.map((r) => r.id).join();
@@ -3906,21 +3910,39 @@ function chatBox(limit, tall) {
     list.replaceChildren(...(rows.length ? rows.map((r) => { const mine = r.user_id === S.p.id;
       return h("div", { style: "align-self:" + (mine ? "flex-end" : "flex-start") + ";max-width:85%;background:" + (mine ? "#DCEFF5" : "#EEF0F2") + ";border-radius:12px;padding:8px 12px" },
         h("div", { class: "muted", style: "font-size:12px" }, (mine ? "Tu" : who(r.user_id)) + " · " + (sameDay(D(r.created_at), new Date()) ? fTime(r.created_at) : fDT(r.created_at))),
-        h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
-        (mine || OWNER()) ? h("button", { class: "ghost", style: "font-size:12px;color:#A32121;padding:2px 0", onclick: async () => { if (confirm("Eliminare il messaggio?") && await attempt(async () => { chk(await sb.from("chat_messages").delete().eq("id", r.id)); })) load(); } }, "Elimina") : null); })
+        r.image_path && urlCache[r.image_path] ? h("a", { href: urlCache[r.image_path], target: "_blank", rel: "noopener" }, h("img", { src: urlCache[r.image_path], alt: "Foto", loading: "lazy", style: "display:block;max-width:100%;max-height:220px;border-radius:8px;margin:4px 0" })) : (r.image_path ? h("div", { class: "muted" }, "📷 Foto non disponibile") : null),
+        r.image_path && r.body === "📷 Foto" ? null : h("div", { style: "white-space:pre-wrap;word-break:break-word" }, r.body),
+        (mine || OWNER()) ? h("button", { class: "ghost", style: "font-size:12px;color:#A32121;padding:2px 0", onclick: async () => { if (confirm("Eliminare il messaggio?") && await attempt(async () => { chk(await sb.from("chat_messages").delete().eq("id", r.id)); if (r.image_path) { try { await sb.storage.from("docs").remove([r.image_path]); } catch { /* resta nel deposito */ } } })) load(); } }, "Elimina") : null); })
       : [h("p", { class: "muted", style: "margin:0" }, "Nessun messaggio: scrivi il primo.")]));
     if (atEnd || rows.length) list.scrollTop = list.scrollHeight;
   };
   async function load() {
     if (busy) return; busy = true;
-    try { if (!teamOk) { await loadTeam(); teamOk = true; } const rows = chk(await sb.from("chat_messages").select("*").order("created_at", { ascending: false }).limit(limit)); draw(rows.reverse()); msg.textContent = ""; }
+    try { if (!teamOk) { await loadTeam(); teamOk = true; } const rows = chk(await sb.from("chat_messages").select("*").order("created_at", { ascending: false }).limit(limit));
+      const need = rows.filter((r) => r.image_path && !urlCache[r.image_path]).map((r) => r.image_path);
+      if (need.length) { try { const sg = await sb.storage.from("docs").createSignedUrls(need, 3600); (sg.data || []).forEach((x) => { if (x.signedUrl) urlCache[x.path] = x.signedUrl; }); last = null; } catch { /* anteprime non disponibili */ } }
+      draw(rows.reverse()); msg.textContent = ""; }
     catch (e) { msg.textContent = /chat_messages|permission/i.test(String(e.message || e)) ? "La chat non è ancora attiva (manca un passaggio su Supabase)." : "Chat non disponibile ora."; }
     busy = false;
   }
   async function send() {
-    const body = inp.value.trim(); if (!body) return;
+    const txt = inp.value.trim(); if (!txt && !pending) return;
+    const body = txt || "📷 Foto", file = pending;
     inp.value = ""; 
-    try { chk(await sb.from("chat_messages").insert({ company_id: S.p.company_id, user_id: S.p.id, body })); pushNotify("tutti", "💬 " + (S.p.full_name || "Chat"), body.slice(0, 120), "chat"); await load(); } catch (e) { inp.value = body; alert(translate(e.message || e)); }
+    try {
+      let image_path = null;
+      if (file) {
+        msg.textContent = "Invio la foto…";
+        const bmp = await createImageBitmap(file), k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height)), c = document.createElement("canvas");
+        c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+        const blob = await new Promise((rs) => c.toBlob(rs, "image/jpeg", 0.82));
+        image_path = S.p.company_id + "/chat/" + (crypto.randomUUID ? crypto.randomUUID() : Date.now() + "" + Math.random().toString(36).slice(2)) + ".jpg";
+        const up = await sb.storage.from("docs").upload(image_path, blob, { contentType: "image/jpeg" }); if (up.error) throw up.error;
+      }
+      chk(await sb.from("chat_messages").insert({ company_id: S.p.company_id, user_id: S.p.id, body, image_path }));
+      pending = null; picBar.style.display = "none"; msg.textContent = "";
+      pushNotify("tutti", "💬 " + (S.p.full_name || "Chat"), (file ? "📷 " : "") + body.slice(0, 120), "chat"); await load();
+    } catch (e) { inp.value = txt; msg.textContent = ""; alert(translate(e.message || e)); }
   }
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } });
   load();
